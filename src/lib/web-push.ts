@@ -28,7 +28,7 @@ function getVapidPrivateKey(): string | null {
 
 function getVapidSubject(): string {
   const raw = process.env.VAPID_SUBJECT?.trim();
-  if (!raw) return 'mailto:toolroom@ypti.co.id';
+  if (!raw) return 'mailto:sinergipresisi.2026@gmail.com';
   if (raw.startsWith('mailto:') || raw.startsWith('https://')) return raw;
   return `mailto:${raw}`;
 }
