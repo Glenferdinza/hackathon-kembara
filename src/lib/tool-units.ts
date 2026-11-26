@@ -35,7 +35,7 @@ export async function generateToolUnitsTx(
     }
   }
 
-  const createdUnits = [];
+  const batchData: Prisma.ToolUnitCreateManyInput[] = [];
   for (let i = 0; i < count; i++) {
     maxSeq += 1;
     let candidate = `${toolCode.toUpperCase()}-U${String(maxSeq).padStart(2, '0')}`;
@@ -45,22 +45,19 @@ export async function generateToolUnitsTx(
     }
     usedSet.add(candidate);
 
-    const created = await tx.toolUnit.create({
-      data: {
-        toolId,
-        unitCode: candidate,
-        supplierCode: supplierCodes[i]?.trim() || null,
-        maxLifeMinutes,
-        usedLifeMinutes: 0,
-        remainingLifeMinutes: maxLifeMinutes,
-        resharpenCount: 0,
-        status,
-      },
+    batchData.push({
+      toolId,
+      unitCode: candidate,
+      supplierCode: supplierCodes[i]?.trim() || null,
+      maxLifeMinutes,
+      usedLifeMinutes: 0,
+      remainingLifeMinutes: maxLifeMinutes,
+      resharpenCount: 0,
+      status,
     });
-    createdUnits.push(created);
   }
 
-  return createdUnits;
+  return tx.toolUnit.createManyAndReturn({ data: batchData });
 }
 
 /**

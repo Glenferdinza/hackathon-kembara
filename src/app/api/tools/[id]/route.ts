@@ -259,15 +259,18 @@ export async function DELETE(request: Request, context: { params: Promise<{ id: 
 
     const tool = await prisma.tool.findUnique({
       where: { id },
-      include: { loanItems: true },
+      include: {
+        loanItems: { take: 1, select: { id: true } },
+        requestItems: { take: 1, select: { id: true } },
+      },
     });
 
     if (!tool) {
       return NextResponse.json({ error: 'Tool tidak ditemukan.' }, { status: 404 });
     }
 
-    // Jika sudah pernah dipinjam, lakukan soft delete (status NONAKTIF) untuk menjaga integritas data audit
-    if (tool.loanItems.length > 0 || tool.borrowedStock > 0) {
+    // Jika sudah pernah dipinjam atau diajukan pada LoanRequest, lakukan soft delete untuk menjaga integritas FK & audit
+    if (tool.loanItems.length > 0 || tool.requestItems.length > 0 || tool.borrowedStock > 0) {
       await prisma.tool.update({
         where: { id },
         data: { status: 'NONAKTIF' },

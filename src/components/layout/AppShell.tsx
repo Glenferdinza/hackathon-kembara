@@ -5,7 +5,12 @@ import { usePathname, useRouter } from 'next/navigation';
 import { Sidebar } from './Sidebar';
 import { Header } from './Header';
 import { BottomNavbar } from './BottomNavbar';
-import { fetchHeaderSummary } from '@/lib/dashboard-client';
+import {
+  fetchAuthSessionCached,
+  fetchHeaderSummary,
+  fetchOperatorSummary,
+  fetchWaitingRequestsCount,
+} from '@/lib/dashboard-client';
 
 export interface ActiveUser {
   id: string;
@@ -80,81 +85,73 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       }
 
       try {
-        const authRes = await fetch('/api/auth');
+        const user = await fetchAuthSessionCached();
         if (!active) return;
-        if (authRes.ok) {
-          const authJson = await authRes.json();
-          if (!active) return;
-          if (!authJson.user) {
-            if (typeof window !== 'undefined') {
-              sessionStorage.removeItem('ypti_erp_active_user');
-            }
-            router.replace(pathname.startsWith('/operator') ? '/operator/login' : '/login');
-            return;
-          }
-
-          const user: ActiveUser = authJson.user;
-          setCurrentUser(user);
+        if (!user) {
           if (typeof window !== 'undefined') {
-            sessionStorage.setItem('ypti_erp_active_user', JSON.stringify(user));
+            sessionStorage.removeItem('ypti_erp_active_user');
           }
-
-          if (user.mustChangePassword && pathname !== '/operator/change-password') {
-            router.replace('/operator/change-password');
-            return;
-          }
-          if (!user.mustChangePassword && pathname === '/operator/change-password') {
-            router.replace(user.role === 'OPERATOR' ? '/operator' : '/');
-            return;
-          }
-
-          // Proteksi rute portal Operator
-          if (user.role === 'OPERATOR' && !isOperatorAllowedRoute(pathname)) {
-            router.replace('/operator');
-            return;
-          }
-
-          // Proteksi rute khusus Super Admin (Manajemen Akun Pengguna)
-          if (pathname === '/users' && user.role !== 'SUPER_ADMIN') {
-            router.replace(user.role === 'OPERATOR' ? '/operator' : '/');
-            return;
-          }
-
-          setAuthChecked(true);
-
-          if (user.role === 'OPERATOR') {
-            fetch('/api/operator/summary?countOnly=true')
-              .then((res) => (res.ok ? res.json() : null))
-              .then((json) => {
-                if (active && typeof json?.pendingActionCount === 'number') {
-                  setOperatorPendingCount(json.pendingActionCount);
-                }
-              })
-              .catch(() => {});
-          } else {
-            // Ambil notifikasi keterlambatan secara non-blocking dengan payload ringkas
-            fetchHeaderSummary()
-              .then((json) => {
-                if (active && json?.kpi && typeof json.kpi.overdueLoansCount === 'number') {
-                  setOverdueCount(json.kpi.overdueLoansCount);
-                }
-              })
-              .catch(() => {});
-
-            fetch('/api/loan-requests?countOnly=true')
-              .then((res) => (res.ok ? res.json() : null))
-              .then((json) => {
-                if (active && typeof json?.waitingAdminCount === 'number') {
-                  setPendingRequestsCount(json.waitingAdminCount);
-                }
-              })
-              .catch(() => {});
-          }
-        } else {
           if (!hasLocalSession) {
             router.replace(pathname.startsWith('/operator') ? '/operator/login' : '/login');
-            return;
+          } else {
+            router.replace(pathname.startsWith('/operator') ? '/operator/login' : '/login');
           }
+          return;
+        }
+
+        setCurrentUser(user);
+        if (typeof window !== 'undefined') {
+          sessionStorage.setItem('ypti_erp_active_user', JSON.stringify(user));
+        }
+
+        if (user.mustChangePassword && pathname !== '/operator/change-password') {
+          router.replace('/operator/change-password');
+          return;
+        }
+        if (!user.mustChangePassword && pathname === '/operator/change-password') {
+          router.replace(user.role === 'OPERATOR' ? '/operator' : '/');
+          return;
+        }
+
+        // Proteksi rute portal Operator
+        if (user.role === 'OPERATOR' && !isOperatorAllowedRoute(pathname)) {
+          router.replace('/operator');
+          return;
+        }
+
+        // Proteksi rute khusus Super Admin (Manajemen Akun Pengguna)
+        if (pathname === '/users' && user.role !== 'SUPER_ADMIN') {
+          router.replace(user.role === 'OPERATOR' ? '/operator' : '/');
+          return;
+        }
+
+        setAuthChecked(true);
+
+        if (user.role === 'OPERATOR') {
+          fetchOperatorSummary({ countOnly: true })
+            .then((json) => {
+              if (active && typeof json?.pendingActionCount === 'number') {
+                setOperatorPendingCount(json.pendingActionCount);
+              }
+            })
+            .catch(() => {});
+        } else {
+          // Ambil notifikasi keterlambatan secara non-blocking dengan payload ringkas
+          fetchHeaderSummary()
+            .then((json) => {
+              if (active && json?.kpi && typeof json.kpi.overdueLoansCount === 'number') {
+                setOverdueCount(json.kpi.overdueLoansCount);
+              }
+            })
+            .catch(() => {});
+
+          fetchWaitingRequestsCount()
+            .then((count) => {
+              if (active && typeof count === 'number') {
+                setPendingRequestsCount(count);
+              }
+            })
+            .catch(() => {});
         }
       } catch {
         if (active) setAuthChecked(true);

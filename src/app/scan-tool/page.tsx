@@ -2,14 +2,19 @@
 
 import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
+import dynamic from 'next/dynamic';
 import { ScanBarcode, RotateCcw } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
 import { useToast } from '@/components/ui/Toast';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
-import { BarcodeScannerModal } from '@/components/qr/QrScannerModal';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { useBarcodeScanner } from '@/hooks/useBarcodeScanner';
 import { formatUsageWindowLabel } from '@/lib/usage-time';
+
+const BarcodeScannerModal = dynamic(
+  () => import('@/components/qr/QrScannerModal').then((m) => m.BarcodeScannerModal),
+  { ssr: false }
+);
 
 interface ScannedUnitDetail {
   id: string;
@@ -507,15 +512,17 @@ function ScanToolContent() {
         </div>
       )}
 
-      <BarcodeScannerModal
-        isOpen={isScannerOpen}
-        onClose={() => setIsScannerOpen(false)}
-        onScan={(code) => {
-          setIsScannerOpen(false);
-          lookupUnit(code);
-        }}
-        title="Pindai Barcode Wadah Tool"
-      />
+      {isScannerOpen && (
+        <BarcodeScannerModal
+          isOpen={true}
+          onClose={() => setIsScannerOpen(false)}
+          onScan={(code) => {
+            setIsScannerOpen(false);
+            lookupUnit(code);
+          }}
+          title="Pindai Barcode Wadah Tool"
+        />
+      )}
     </AppShell>
   );
 }

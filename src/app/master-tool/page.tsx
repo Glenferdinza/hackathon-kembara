@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
+import dynamic from 'next/dynamic';
 import { Barcode } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
 import { useToast } from '@/components/ui/Toast';
@@ -10,8 +11,16 @@ import { SkeletonTable } from '@/components/ui/SkeletonTable';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { RefreshButton } from '@/components/ui/RefreshButton';
 import { ExpandableMetaLine } from '@/components/ui/ExpandableMetaLine';
-import { ImportExcelModal } from '@/components/modals/ImportExcelModal';
-import { BarcodeStickerModal, PrintableToolUnit } from '@/components/qr/QrStickerModal';
+import type { PrintableToolUnit } from '@/components/qr/QrStickerModal';
+
+const ImportExcelModal = dynamic(
+  () => import('@/components/modals/ImportExcelModal').then((m) => m.ImportExcelModal),
+  { ssr: false }
+);
+const BarcodeStickerModal = dynamic(
+  () => import('@/components/qr/QrStickerModal').then((m) => m.BarcodeStickerModal),
+  { ssr: false }
+);
 
 interface ToolUnitItem extends PrintableToolUnit {
   toolId: string;
@@ -1216,11 +1225,13 @@ export default function MasterToolPage() {
       )}
 
       {/* Modal Import Excel */}
-      <ImportExcelModal
-        isOpen={isImportOpen}
-        onClose={() => setIsImportOpen(false)}
-        onSuccess={fetchTools}
-      />
+      {isImportOpen && (
+        <ImportExcelModal
+          isOpen={true}
+          onClose={() => setIsImportOpen(false)}
+          onSuccess={fetchTools}
+        />
+      )}
     </AppShell>
   );
 }

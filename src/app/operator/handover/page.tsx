@@ -14,6 +14,11 @@ import {
   computeMinutesFromTimePair,
   formatUsageWindowLabel,
 } from '@/lib/usage-time';
+import {
+  fetchAuthSessionCached,
+  fetchOperatorSummary,
+  invalidateOperatorSummaryCache,
+} from '@/lib/dashboard-client';
 
 interface HeldItem {
   id: string;
@@ -117,22 +122,19 @@ export default function OperatorHandoverPage() {
   const [submitting, setSubmitting] = useState(false);
 
   const fetchHandoverBundle = useCallback(async () => {
-    const [authRes, sumRes, empRes, hovRes] = await Promise.all([
-      fetch('/api/auth'),
-      fetch('/api/operator/summary'),
+    const [authUser, sumJson, empRes, hovRes] = await Promise.all([
+      fetchAuthSessionCached(),
+      fetchOperatorSummary<{ heldItems?: HeldItem[] }>(),
       fetch('/api/employees'),
       fetch('/api/handovers'),
     ]);
 
-    let currentEmpId = '';
-    if (authRes.ok) {
-      const authJson = await authRes.json();
-      currentEmpId = authJson.user?.employeeId || '';
+    const currentEmpId = authUser?.employeeId || '';
+    if (currentEmpId) {
       setMyEmployeeId(currentEmpId);
     }
 
-    if (sumRes.ok) {
-      const sumJson = await sumRes.json();
+    if (sumJson) {
       const availableForHandover = ((sumJson.heldItems || []) as HeldItem[]).filter(
         (item) =>
           (!item.handovers || item.handovers.length === 0) &&
@@ -254,6 +256,7 @@ export default function OperatorHandoverPage() {
           `Pengalihan ${json.data?.handoverNumber} masuk ke Waiting List penerima.`,
           'success'
         );
+        invalidateOperatorSummaryCache();
         setToEmployeeId('');
         setStartTime('');
         setEndTime('');

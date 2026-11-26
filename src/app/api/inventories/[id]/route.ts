@@ -177,14 +177,17 @@ export async function DELETE(request: Request, context: { params: Promise<{ id: 
 
     const inventory = await prisma.inventory.findUnique({
       where: { id },
-      include: { loanItems: true },
+      include: {
+        loanItems: { take: 1, select: { id: true } },
+        requestItems: { take: 1, select: { id: true } },
+      },
     });
 
     if (!inventory) {
       return NextResponse.json({ error: 'Inventaris tidak ditemukan.' }, { status: 404 });
     }
 
-    if (inventory.loanItems.length > 0 || inventory.borrowedStock > 0) {
+    if (inventory.loanItems.length > 0 || inventory.requestItems.length > 0 || inventory.borrowedStock > 0) {
       await prisma.inventory.update({
         where: { id },
         data: { status: 'NONAKTIF' },

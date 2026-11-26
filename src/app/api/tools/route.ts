@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
 import { generateToolUnitsTx } from '@/lib/tool-units';
+import { parsePaginationParams } from '@/lib/pagination';
 
 export async function GET(request: Request) {
   try {
@@ -10,9 +11,7 @@ export async function GET(request: Request) {
     const category = searchParams.get('category') || '';
     const condition = searchParams.get('condition') || '';
     const status = searchParams.get('status') || '';
-    const page = parseInt(searchParams.get('page') || '1', 10);
-    const limit = parseInt(searchParams.get('limit') || '10', 10);
-    const skip = (page - 1) * limit;
+    const { page, limit, skip } = parsePaginationParams(searchParams, 10);
 
     const where: Record<string, unknown> = {};
 

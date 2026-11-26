@@ -1,9 +1,41 @@
 import { NextResponse } from 'next/server';
+import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
 import { resolveUsageWindowInput } from '@/lib/usage-time';
 
 type StockBucket = 'AVAILABLE' | 'REPAIR' | 'SCRAP';
+
+async function findUnitStatusBlocker(
+  tx: Prisma.TransactionClient,
+  unit: { id: string; unitCode: string; status: string },
+  returnDate: Date,
+  returnTransactionId: string,
+  allowActiveLoanStatus: boolean
+): Promise<string | null> {
+  if (!allowActiveLoanStatus && (unit.status === 'DIPINJAM' || unit.status === 'DISIAPKAN')) {
+    return `Unit ${unit.unitCode} saat ini berstatus ${unit.status} pada transaksi lain sehingga status/kondisinya tidak dapat diubah.`;
+  }
+
+  const newerLifecycleLog = await tx.toolUsageLog.findFirst({
+    where: {
+      toolUnitId: unit.id,
+      createdAt: { gt: returnDate },
+      actionType: { in: ['RESHARPEN', 'RETURN'] },
+      OR: [
+        { returnTransactionId: null },
+        { returnTransactionId: { not: returnTransactionId } },
+      ],
+    },
+    select: { id: true, actionType: true },
+  });
+
+  if (newerLifecycleLog) {
+    return `Unit ${unit.unitCode} sudah memiliki aktivitas ${newerLifecycleLog.actionType} yang lebih baru sehingga status unit tidak dapat ditimpa.`;
+  }
+
+  return null;
+}
 
 function classifyBucket(cond: string): StockBucket {
   const upper = cond.toUpperCase();
@@ -171,15 +203,17 @@ export async function PATCH(
         }
 
         if (targetItem.itemType === 'TOOL' && targetItem.toolId) {
-          if (
-            ret.condition.toUpperCase() !== nextCondition &&
-            targetItem.toolUnit &&
-            targetItem.returnedQuantity >= targetItem.quantity &&
-            (targetItem.toolUnit.status === 'DIPINJAM' || targetItem.toolUnit.status === 'DISIAPKAN')
-          ) {
-            throw new Error(
-              `Unit ${targetItem.toolUnit.unitCode} saat ini berstatus ${targetItem.toolUnit.status} pada transaksi lain sehingga kondisinya tidak dapat diubah.`
+          if (targetItem.toolUnit) {
+            const blocker = await findUnitStatusBlocker(
+              tx,
+              targetItem.toolUnit,
+              ret.returnDate,
+              ret.id,
+              targetItem.returnedQuantity < targetItem.quantity
             );
+            if (blocker && (ret.condition.toUpperCase() !== nextCondition || qtyDelta !== 0)) {
+              throw new Error(blocker);
+            }
           }
           const tool = await tx.tool.findUnique({ where: { id: targetItem.toolId } });
           if (!tool) throw new Error('Master Tool tidak ditemukan.');
@@ -356,14 +390,16 @@ export async function PATCH(
               ? item.returnedQuantity
               : Math.max(1, Math.min(item.returnedQuantity || item.quantity, ret.quantity));
 
-          if (item.itemType === 'TOOL' && item.toolUnit && itemOldCond !== nextCondition) {
-            if (
-              item.returnedQuantity >= item.quantity &&
-              (item.toolUnit.status === 'DIPINJAM' || item.toolUnit.status === 'DISIAPKAN')
-            ) {
-              throw new Error(
-                `Unit ${item.toolUnit.unitCode} saat ini berstatus ${item.toolUnit.status} pada transaksi lain sehingga kondisinya tidak dapat diubah.`
-              );
+          if (item.itemType === 'TOOL' && item.toolUnit) {
+            const blocker = await findUnitStatusBlocker(
+              tx,
+              item.toolUnit,
+              ret.returnDate,
+              ret.id,
+              item.returnedQuantity < item.quantity
+            );
+            if (blocker && itemOldCond !== nextCondition) {
+              throw new Error(blocker);
             }
           }
 
@@ -480,6 +516,11 @@ export async function PATCH(
       }
 
       // 2. Rekalkulasi umur unit & update ToolUsageLog
+      const itemByUnitId = new Map(
+        affectedItems
+          .filter((item): item is typeof item & { toolUnitId: string } => Boolean(item.toolUnitId))
+          .map((item) => [item.toolUnitId, item])
+      );
       const updatedUnitIds = new Set<string>();
       if (ret.usageLogs.length > 1) {
         if (parsedUsage.usedMinutes !== ret.usedMinutes) {
@@ -488,10 +529,22 @@ export async function PATCH(
           );
         }
         for (const log of ret.usageLogs) {
-          await tx.toolUnit.update({
-            where: { id: log.toolUnit.id },
-            data: { status: unitStatusFromCondition(nextCondition) },
-          });
+          const linkedItem = itemByUnitId.get(log.toolUnit.id);
+          const blocker = await findUnitStatusBlocker(
+            tx,
+            log.toolUnit,
+            ret.returnDate,
+            ret.id,
+            Boolean(linkedItem && linkedItem.returnedQuantity < linkedItem.quantity)
+          );
+          if (!blocker) {
+            await tx.toolUnit.update({
+              where: { id: log.toolUnit.id },
+              data: { status: unitStatusFromCondition(nextCondition) },
+            });
+          } else if (ret.condition.toUpperCase() !== nextCondition) {
+            throw new Error(blocker);
+          }
           updatedUnitIds.add(log.toolUnit.id);
           await tx.toolUsageLog.update({
             where: { id: log.id },
@@ -507,17 +560,28 @@ export async function PATCH(
           0,
           Math.min(unit.maxLifeMinutes, unit.remainingLifeMinutes - diffUsed)
         );
-        const nextUnitStatus =
-          affectedItems.length === 1 && affectedItems[0].returnedQuantity + qtyDelta < affectedItems[0].quantity
-            ? 'DIPINJAM'
-            : unitStatusFromCondition(nextCondition);
+        const isPartialSingle =
+          affectedItems.length === 1 && affectedItems[0].returnedQuantity + qtyDelta < affectedItems[0].quantity;
+        const nextUnitStatus = isPartialSingle
+          ? 'DIPINJAM'
+          : unitStatusFromCondition(nextCondition);
+        const blocker = await findUnitStatusBlocker(
+          tx,
+          unit,
+          ret.returnDate,
+          ret.id,
+          affectedItems.length === 1 && affectedItems[0].returnedQuantity < affectedItems[0].quantity
+        );
+        if (blocker && (ret.condition.toUpperCase() !== nextCondition || qtyDelta !== 0)) {
+          throw new Error(blocker);
+        }
 
         await tx.toolUnit.update({
           where: { id: unit.id },
           data: {
             usedLifeMinutes: nextUnitUsed,
             remainingLifeMinutes: nextUnitRem,
-            status: nextUnitStatus,
+            ...(!blocker ? { status: nextUnitStatus } : {}),
           },
         });
         updatedUnitIds.add(unit.id);
@@ -542,12 +606,27 @@ export async function PATCH(
             0,
             Math.min(unit.maxLifeMinutes, unit.remainingLifeMinutes - diffUsed)
           );
+          const isPartialSingle =
+            affectedItems[0].returnedQuantity + qtyDelta < affectedItems[0].quantity;
+          const blocker = await findUnitStatusBlocker(
+            tx,
+            unit,
+            ret.returnDate,
+            ret.id,
+            affectedItems[0].returnedQuantity < affectedItems[0].quantity
+          );
+          if (blocker && (ret.condition.toUpperCase() !== nextCondition || qtyDelta !== 0)) {
+            throw new Error(blocker);
+          }
+
           await tx.toolUnit.update({
             where: { id: unit.id },
             data: {
               usedLifeMinutes: nextUnitUsed,
               remainingLifeMinutes: nextUnitRem,
-              status: unitStatusFromCondition(nextCondition),
+              ...(!blocker
+                ? { status: isPartialSingle ? 'DIPINJAM' : unitStatusFromCondition(nextCondition) }
+                : {}),
             },
           });
           updatedUnitIds.add(unit.id);
@@ -574,10 +653,23 @@ export async function PATCH(
       if (affectedItems.length > 1) {
         for (const item of affectedItems) {
           if (item.itemType === 'TOOL' && item.toolUnitId && !updatedUnitIds.has(item.toolUnitId)) {
-            await tx.toolUnit.update({
-              where: { id: item.toolUnitId },
-              data: { status: unitStatusFromCondition(nextCondition) },
-            });
+            const unit = item.toolUnit ?? (await tx.toolUnit.findUnique({ where: { id: item.toolUnitId } }));
+            if (!unit) continue;
+            const blocker = await findUnitStatusBlocker(
+              tx,
+              unit,
+              ret.returnDate,
+              ret.id,
+              item.returnedQuantity < item.quantity
+            );
+            if (!blocker) {
+              await tx.toolUnit.update({
+                where: { id: item.toolUnitId },
+                data: { status: unitStatusFromCondition(nextCondition) },
+              });
+            } else if (ret.condition.toUpperCase() !== nextCondition) {
+              throw new Error(blocker);
+            }
             updatedUnitIds.add(item.toolUnitId);
           }
         }

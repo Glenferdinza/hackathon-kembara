@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
+import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
-import { generateToolUnitsTx } from '@/lib/tool-units';
 import * as XLSX from 'xlsx';
 
 function sanitizeCell(val: unknown): string {
@@ -122,35 +122,47 @@ export async function POST(request: Request) {
         });
       }
 
-      // COMMIT MODE (atomik dalam $transaction + generate unit barcode QR)
+      // COMMIT MODE (atomik dalam $transaction + batch createMany unit barcode)
       const validRows = parsedRows.filter((r) => r.isValid && Boolean(r.categoryId));
       const importedCount = await prisma.$transaction(async (tx) => {
-        let count = 0;
-        for (const row of validRows) {
-          const createdTool = await tx.tool.create({
-            data: {
-              code: row.code,
-              name: row.name,
-              categoryId: row.categoryId,
-              specifications: row.specifications,
-              unit: row.unit,
-              totalStock: row.totalStock,
-              availableStock: row.totalStock,
-              borrowedStock: 0,
-              repairStock: 0,
-              scrapStock: 0,
-              location: row.location,
-              condition: row.condition,
-              status: 'AKTIF',
-            },
-          });
-          await generateToolUnitsTx(tx, {
-            toolId: createdTool.id,
-            toolCode: row.code,
-            count: row.totalStock,
-            maxLifeMinutes: 1200,
-          });
-          count++;
+        if (validRows.length === 0) return 0;
+
+        const createdTools = await tx.tool.createManyAndReturn({
+          data: validRows.map((row) => ({
+            code: row.code,
+            name: row.name,
+            categoryId: row.categoryId,
+            specifications: row.specifications,
+            unit: row.unit,
+            totalStock: row.totalStock,
+            availableStock: row.totalStock,
+            borrowedStock: 0,
+            repairStock: 0,
+            scrapStock: 0,
+            location: row.location,
+            condition: row.condition,
+            status: 'AKTIF',
+          })),
+          select: { id: true, code: true, totalStock: true },
+        });
+
+        const unitBatch: Prisma.ToolUnitCreateManyInput[] = [];
+        for (const tool of createdTools) {
+          for (let seq = 1; seq <= tool.totalStock; seq++) {
+            unitBatch.push({
+              toolId: tool.id,
+              unitCode: `${tool.code.toUpperCase()}-U${String(seq).padStart(2, '0')}`,
+              maxLifeMinutes: 1200,
+              usedLifeMinutes: 0,
+              remainingLifeMinutes: 1200,
+              resharpenCount: 0,
+              status: 'TERSEDIA',
+            });
+          }
+        }
+
+        for (let i = 0; i < unitBatch.length; i += 1000) {
+          await tx.toolUnit.createMany({ data: unitBatch.slice(i, i + 1000) });
         }
 
         await tx.auditLog.create({
@@ -158,11 +170,11 @@ export async function POST(request: Request) {
             action: 'IMPORT_EXCEL',
             adminId: session.id,
             adminName: session.name || 'Admin',
-            details: `Mengimpor ${count} master tool beserta unit barcode dari file ${file.name}`,
+            details: `Mengimpor ${createdTools.length} master tool beserta ${unitBatch.length} unit barcode dari file ${file.name}`,
           },
         });
 
-        return count;
+        return createdTools.length;
       });
 
       return NextResponse.json({
@@ -240,44 +252,42 @@ export async function POST(request: Request) {
         });
       }
 
-      // COMMIT MODE (atomik dalam $transaction)
+      // COMMIT MODE (atomik dalam $transaction dengan batch createMany)
       const validRows = parsedRows.filter((r) => r.isValid && Boolean(r.categoryId));
       const importedCount = await prisma.$transaction(async (tx) => {
-        let count = 0;
-        for (const row of validRows) {
-          await tx.inventory.create({
-            data: {
-              code: row.code,
-              name: row.name,
-              categoryId: row.categoryId,
-              brand: row.brand,
-              model: row.model,
-              serialNumber: row.serialNumber,
-              trackingType: row.trackingType,
-              unit: row.unit,
-              totalStock: row.totalStock,
-              availableStock: row.totalStock,
-              borrowedStock: 0,
-              repairStock: 0,
-              scrapStock: 0,
-              location: row.location,
-              condition: row.condition,
-              status: 'AKTIF',
-            },
-          });
-          count++;
-        }
+        if (validRows.length === 0) return 0;
+
+        const created = await tx.inventory.createMany({
+          data: validRows.map((row) => ({
+            code: row.code,
+            name: row.name,
+            categoryId: row.categoryId,
+            brand: row.brand,
+            model: row.model,
+            serialNumber: row.serialNumber,
+            trackingType: row.trackingType,
+            unit: row.unit,
+            totalStock: row.totalStock,
+            availableStock: row.totalStock,
+            borrowedStock: 0,
+            repairStock: 0,
+            scrapStock: 0,
+            location: row.location,
+            condition: row.condition,
+            status: 'AKTIF',
+          })),
+        });
 
         await tx.auditLog.create({
           data: {
             action: 'IMPORT_EXCEL',
             adminId: session.id,
             adminName: session.name || 'Admin',
-            details: `Mengimpor ${count} master inventaris dari file ${file.name}`,
+            details: `Mengimpor ${created.count} master inventaris dari file ${file.name}`,
           },
         });
 
-        return count;
+        return created.count;
       });
 
       return NextResponse.json({

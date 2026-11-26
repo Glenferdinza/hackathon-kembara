@@ -1,37 +1,83 @@
 # PT YPTI Tool Room and Inventory ERP
 
-Aplikasi sistem manajemen peminjaman perkakas presisi, pelacakan umur pakai tool berbasis QR, serah terima antar-shift, dan manajemen aset industri untuk **PT Yogya Precision Tooling Industries (PT YPTI)**.
+Aplikasi manajemen peminjaman perkakas presisi, pelacakan umur pakai tool berbasis **Barcode 1D (Code 128) & QR**, serah terima antar-shift, notifikasi latar belakang Web Push, dan manajemen aset industri untuk **PT Yogya Precision Tooling Industries (PT YPTI)**.
 
 ---
 
-## Ringkasan Progres & Fitur yang Sudah Dibangun
+## Cara Akses Sistem & Pemasangan Aplikasi
+
+### 1. Rute Akses Web & Portal Login
+
+| Peran / Tujuan | Alamat URL | Keterangan Cara Akses |
+| :--- | :--- | :--- |
+| **Login Terpadu (Utama)** | `/login` | Menyediakan dua tab akses dalam satu halaman: **Portal Operator** (NIK KTP 16 digit) dan **Admin Tool Room** (ID Admin). Gunakan `?mode=admin` untuk membuka tab Admin langsung. |
+| **Login Khusus Operator** | `/operator/login` | Pintu masuk khusus Operator Produksi (juga menjadi titik keluar aplikasi PWA Operator) memakai **16 digit NIK KTP**. |
+| **Dasbor Admin & Super Admin** | `/` | Terbuka setelah login sebagai `ADMIN` atau `SUPER_ADMIN`. |
+| **Portal Operator Produksi** | `/operator` | Terbuka setelah login sebagai `OPERATOR`. Menampilkan 3 menu utama: **Peminjaman**, **Pengembalian**, dan **Pergantian Shift**. |
+| **Pasang Web App (PWA) Operator** | `/download` | Halaman publik khusus pemasangan aplikasi mobile Operator (`manifest.json`, langsung membuka `/operator`). |
+| **Unduh Aplikasi Admin (`.exe` & PWA)** | `/download/admin` | Rute tersembunyi (`noindex`) untuk mengunduh **Windows Desktop Client (`.exe`)** maupun **PWA Admin Tool Room** (`admin-manifest.json`). Wajib login Admin/Super Admin atau verifikasi ID + kata sandi Admin. |
+
+### 2. Pemasangan di HP/Tablet (PWA) & PC Loket (`.exe`)
+- **Android (Chrome / Edge)**: Buka `/download` (untuk Operator) atau `/download/admin` (untuk Admin) -> klik tombol **Pasang Web App (PWA)** -> ikuti prompt instalasi ke layar utama.
+- **iPhone / iPad (Safari)**: Buka URL yang sesuai di Safari -> ketuk ikon **Share** (`Bagikan`) -> pilih **Add to Home Screen** (`Tambahkan ke Layar Utama`).
+- **Windows PC Loket (`.exe`)**: Buka `/download/admin` dengan akun Admin -> verifikasi nama perangkat & keperluan -> unduh `PT-YPTI-ToolRoom-Setup-*.exe` (jika muncul Windows SmartScreen, klik **More info** -> **Run anyway**).
+
+### 3. Mengaktifkan Notifikasi Latar Belakang (Web Push)
+- Setelah masuk di portal masing-masing, tekan tombol aktivasi notifikasi pada **Header** (ikon lonceng/status push) dan izinkan izin notifikasi browser/OS agar pengingat barang siap diambil, oper shift masuk, umur tool kritis (`<= 15%`), dan keterlambatan tetap muncul meski layar terkunci.
+- Pada iOS/iPadOS, notifikasi push hanya aktif setelah Web App dipasang ke **Layar Utama (PWA)** terlebih dahulu.
+
+### 4. Pemindai Barcode & Stiker Unit
+- **PC Loket USB Scanner**: Halaman `/loans`, `/returns`, `/requests`, dan `/scan-tool` mendengarkan tembakan USB barcode scanner (*keyboard wedge*) secara otomatis tanpa klik kolom input.
+- **Kamera HP/Webcam**: Klik tombol **Scan Barcode** untuk membuka mode kamera *wide-box* yang membaca Barcode 1D (`Code 128`, `Code 39`, `EAN`, `ITF`) maupun QR bawaan supplier.
+
+---
+
+## Peran Pengguna & Mekanisme Akses Akun
+
+### 1. Super Admin (`SUPER_ADMIN`)
+- **Halaman Login**: `/login` (tab **Admin Tool Room** atau `/login?mode=admin`)
+- **Identitas Masuk**: ID pengguna numeric khusus pimpinan/kepala Tool Room yang dikelola pada sistem.
+- **Hak Akses**: Akses penuh seluruh master data, transaksi, koreksi admin, audit log, ekspor Excel, `/download/admin`, dan manajemen akun (`/users`).
+
+### 2. Admin Tool Room (`ADMIN`)
+- **Halaman Login**: `/login` (tab **Admin Tool Room** atau `/login?mode=admin`)
+- **Identitas Masuk**: ID petugas loket yang terdaftar di `/users`.
+- **Hak Akses**: Mengelola antrean `/requests`, cek barcode `/scan-tool`, peminjaman (`/loans`), pengembalian & koreksi (`/returns`), monitoring keterlambatan (`/monitoring`), master tool/inventaris, serta data karyawan (`/employees`), tanpa akses `/users`.
+
+### 3. Operator Produksi (`OPERATOR`)
+- **Halaman Login**: `/login` (tab **Portal Operator**) atau `/operator/login`
+- **Identitas Masuk**: **NIK KTP 16 digit angka** karyawan aktif yang terdaftar (atau kode badge internal jika disinkronkan).
+- **Kredensial & Login Perdana**: Kata sandi awal diberikan oleh petugas Admin Tool Room. Pada login pertama kali (atau setelah reset kata sandi oleh Admin di `/employees`), sistem wajib mengarahkan Operator ke `/operator/change-password` untuk membuat kata sandi pribadi baru.
+- **Pembuatan Otomatis**: Akun `OPERATOR` otomatis dibuat saat Admin menambah karyawan baru di `/employees`, atau disinkronkan massal via `prisma/backfill-v2.ts` / tombol sinkronisasi akun.
+
+---
+
+## Ringkasan Fitur Utama
 
 ### 1. Modul Admin & Super Admin Tool Room
-- **Beranda Dashboard (`/`)**: Ringkasan metrik operasional, grafik komposisi & distribusi stok, antrean prioritas keterlambatan.
-- **Data Master Tool (`/master-tool`) & Inventaris (`/master-inventory`)**: Manajemen katalog lengkap termasuk harga satuan (`Rp`), batas umur pakai default (`maxLifeMinutes`), serta impor/ekspor Excel native (`SheetJS`).
-- **Pelacakan Unit QR & Umur Pakai (`/scan-tool` & Modal Unit di Master Tool)**:
-  - Penomoran unit individual (`ToolUnit`, contoh `TOL-001-U01`), pembuatan stiker QR siap cetak grid (`QrStickerModal`), dan scanner dual-mode USB + Kamera Webcam (`QrScannerModal`).
-  - Pemantauan sisa umur pakai (menit), status kritis (`<= 15%`), riwayat penggunaan (`ToolUsageLog`), serta fitur **Reset Asah (`RESHARPEN`)**.
-- **Data Karyawan & Akun Operator Otomatis (`/employees`)**: Pembuatan akun portal `OPERATOR` otomatis berbasis NIK karyawan (`EMP-XXXX`) lengkap dengan status sinkronisasi dan reset kata sandi.
-- **Antrean Request Pinjam (`/requests`)**: Pemrosesan pengajuan pinjam dari Operator dengan scan QR unit hingga siap diambil (`SIAP_DIAMBIL`).
-- **Loket Peminjaman (`/loans`), Pengembalian & Koreksi (`/returns`), & Monitoring (`/monitoring`)**: Peminjaman cepat barcode, verifikasi pengembalian (antrean pengajuan Operator + inspeksi kondisi `BAIK`/`PERLU_ASAH`/`RUSAK`/`HILANG` + pencatatan rentang jam pakai riil `Jam Mulai - Jam Selesai` / opsi `0 menit`), fitur koreksi kesalahan input Admin (edit/batal pinjaman, koreksi pengembalian, edit/revert pergantian shift, penyesuaian manual umur unit), serta pengingat keterlambatan WhatsApp ke pemegang fisik terakhir (`currentHolder`).
-- **Audit Log & Laporan (`/history`) serta Manajemen Akun (`/users`)**: Pencatatan riwayat transaksi, analitik Live Time & persentase keausan, notifikasi sistem, dan kontrol akses khusus `SUPER_ADMIN`.
+- **Beranda Dashboard (`/`)**: Ringkasan KPI stok & keterlambatan berbasis agregasi SQL cepat, grafik komposisi & distribusi stok, dan antrean tindakan prioritas.
+- **Master Tool (`/master-tool`) & Inventaris (`/master-inventory`)**: Manajemen katalog termasuk harga satuan (`Rp`), batas umur pakai default (`maxLifeMinutes`), dan impor/ekspor Excel native (`SheetJS`).
+- **Pelacakan Unit Barcode & Umur Pakai (`/scan-tool` & Modal Unit di Master Tool)**:
+  - Penomoran unit individual (`ToolUnit`, contoh `TOL-001-U01`), generator stiker **Barcode 1D Code 128** siap cetak 2 ukuran (**Ringkas** & **Standar**), dan pemindai dual-mode USB + Kamera (`QrScannerModal`).
+  - Pemantauan sisa umur pakai (menit), peringatan kritis (`<= 15%`), riwayat penggunaan (`ToolUsageLog`), koreksi manual, serta fitur **Reset Asah (`RESHARPEN`)**.
+- **Data Karyawan (`/employees`)**: Pengelolaan karyawan ber-NIK 16 digit, cetak kartu ID, dan sinkronisasi/reset akun portal `OPERATOR`.
+- **Antrean Request Pinjam (`/requests`)**: Pemrosesan pengajuan pinjam dari Operator dengan scan barcode unit hingga siap diambil (`SIAP_DIAMBIL`).
+- **Loket Peminjaman (`/loans`), Pengembalian & Koreksi (`/returns`), & Monitoring (`/monitoring`)**:
+  - Peminjaman cepat barcode di loket.
+  - Verifikasi pengembalian dari antrean Operator maupun loket langsung, inspeksi kondisi (`BAIK`/`PERLU_ASAH`/`RUSAK`/`HILANG`), pencatatan rentang jam pakai riil (`Jam Mulai - Jam Selesai` atau `0 menit`), serta fitur koreksi admin (edit/batal pinjaman, koreksi pengembalian dengan proteksi status unit, edit/revert oper shift).
+  - Monitoring keterlambatan & tombol pengingat WhatsApp/Email yang menampilkan dan mengarah ke pemegang fisik terakhir (`currentHolder`).
+- **Riwayat & Laporan (`/history`) serta Manajemen Akun (`/users`)**: Rekap transaksi, frekuensi pemakaian, keterlambatan, umur pakai & servis, audit log, dan ekspor Excel per kategori laporan.
 
 ### 2. Portal Khusus Operator Produksi (`/operator`)
-- **Isolasi Peran (`OPERATOR`) & Ganti Sandi Perdana**: Operator login memakai NIK dan sandi bawaan (`operator123`), lalu wajib mengganti ke kata sandi pribadi di `/operator/change-password` pada login pertama maupun setelah reset sandi oleh Admin.
-- **3 Menu Utama Sederhana**:
-  1. **1. Peminjaman (`/operator/request`)**: Pengajuan request pinjam alat/inventaris, dilanjutkan konfirmasi terima fisik setelah Admin memindai barcode unit (`SIAP_DIAMBIL`).
-  2. **2. Pengembalian (`/operator/return`)**: Pencatatan jam pemakaian riil (`Jam Mulai - Jam Selesai` atau belum dipakai `0 menit`) dan kondisi untuk masuk antrean verifikasi loket Admin (`/returns`).
-  3. **3. Pergantian Shift (`/operator/handover`)**: Input jam pemakaian riil, catatan kondisi, dan foto bukti opsional untuk mengalihkan tanggung jawab (`currentHolderId`) ke Operator shift berikutnya.
+1. **1. Peminjaman Alat (`/operator/request`)**: Pengajuan request pinjam tool/inventaris beserta antrean status (`MENUNGGU_ADMIN` -> `SIAP_DIAMBIL`) dan konfirmasi terima fisik.
+2. **2. Pengembalian Alat (`/operator/return`)**: Pemindaian/pemilihan alat yang sedang dipegang, input jam pemakaian riil dan kondisi fisik untuk masuk ke antrean verifikasi Admin (`/returns`).
+3. **3. Pergantian Shift (`/operator/handover`)**: Input jam pemakaian riil, catatan kondisi, dan lampiran foto bukti opsional terkompresi untuk mengalihkan tanggung jawab (`currentHolderId`) ke Operator shift berikutnya.
 
-### 3. Keamanan Framework, Distribusi Hybrid (`.exe` + PWA), & Server 24/7
-- **Next.js `16.4.6` (`output: 'standalone'`)**: Upgrade keamanan aktif beserta optimasi build produksi.
-- **Halaman Unduhan Resmi (`/download`)**:
-  - **Windows Desktop Client (`.exe`)**: Thin-client Electron di folder `desktop/` yang dikunci ke URL web pusat dan dirilis otomatis ke GitHub Releases via `.github/workflows/release-desktop.yml`.
-  - **PWA 1-Klik**: `public/manifest.json`, ikon `192x192` / `512x512`, dan Service Worker `public/sw.js` (*Network-Only* untuk `/api/*` agar data stok selalu real-time).
-- **Arsitektur Server 24/7 On-Premise PT YPTI**:
-  - Stack Docker Compose (`docker-compose.yml`, `Dockerfile`, `deploy/caddy/Caddyfile`) berisi PostgreSQL 16 lokal, Next.js Standalone, Reverse Proxy HTTPS Caddy (+ opsi Cloudflare Tunnel), healthcheck (`/api/health`), dan backup harian otomatis (retensi 14 hari ke `backups/`).
-  - Skrip migrasi & deploy 1-klik (`deploy-ypti-server.bat`, `scripts/db-snapshot.mjs`, `scripts/bootstrap-db.mjs`).
+### 3. Keamanan, Web Push, Distribusi Hybrid, & Server 24/7
+- **Next.js `16.4.6` (`output: 'standalone'`)**: Token sesi cookie HMAC-SHA256 berbatas kedaluwarsa (`exp`), pembatasan API & rute `OPERATOR` di `src/proxy.ts`, serta proteksi atomik transaksi PostgreSQL (`$transaction` & `pg_advisory_xact_lock`).
+- **Web Push Notifications (`web-push`) + Vercel Cron**: Endpoint `/api/notifications/push` untuk manajemen langganan dan `/api/cron/overdue-push` untuk pengingat harian keterlambatan.
+- **PWA + Electron Desktop Client**: Service Worker `public/sw.js` (*Network-Only* untuk `/api/*` + event `push`/`notificationclick`), manifest terpisah Operator (`/manifest.json`) vs Admin (`/admin-manifest.json`), serta desktop thin-client di folder `desktop/`.
+- **Arsitektur Server 24/7 On-Premise PT YPTI**: Stack Docker Compose (`docker-compose.yml`, `Dockerfile`, `deploy/caddy/Caddyfile`) berisi PostgreSQL 16 lokal, Next.js Standalone, Reverse Proxy HTTPS Caddy (+ opsi Cloudflare Tunnel), healthcheck (`/api/health`), backup harian otomatis, dan skrip snapshot (`scripts/db-snapshot.mjs`, `scripts/bootstrap-db.mjs`).
 
 ---
 
@@ -43,67 +89,43 @@ Aplikasi sistem manajemen peminjaman perkakas presisi, pelacakan umur pakai tool
    npm install
    npx prisma generate
    ```
-2. Pastikan `.env` berisi `DATABASE_URL` PostgreSQL yang aktif. Jika database baru/belum tersinkron:
-   - Jalankan `npx prisma db push` lalu `npx tsx prisma/backfill-v2.ts` (atau jalankan `npx prisma db seed` untuk data contoh awal dari `SAMPEL_DATABASE_INVENTARIS_TOOLS.xlsx`).
-   - Jika `npx prisma db push` terhalang firewall jaringan ke Supabase, salin dan jalankan SQL di `prisma/migrations_manual_v2.sql` melalui **Supabase SQL Editor**, lalu jalankan `npx tsx prisma/backfill-v2.ts`.
-3. Jalankan server pengembangan:
+2. Salin `.env.example` menjadi `.env` lalu isi `DATABASE_URL`, `DIRECT_URL`, dan `NEXTAUTH_SECRET`. Jika database baru/belum tersinkron:
+   - Jalankan `npx prisma db push` lalu `npx tsx prisma/backfill-v2.ts` (atau `npx prisma db seed` untuk data contoh dari `SAMPEL_DATABASE_INVENTARIS_TOOLS.xlsx`).
+   - Jika port `5432` terhalang firewall jaringan, jalankan SQL di `prisma/migrations_manual_v2.sql` melalui **Supabase SQL Editor**, lalu jalankan `npx tsx prisma/backfill-v2.ts`.
+3. Jalankan server pengembangan (`http://localhost:3000`):
    ```powershell
    npm run dev
    ```
-4. Sebelum commit/PR, wajib pastikan lolos:
+4. Sebelum commit/PR, wajib pastikan seluruh pemeriksaan lulus:
    ```powershell
+   npx tsc --noEmit
+   npx eslint src/
    npx impeccable detect src/
    npm run build
    ```
 
 ### B. Deploy Server 24/7 On-Premise di PC PT YPTI (Windows & Linux)
-- **Server Linux (Ubuntu/Debian/RHEL — Penyimpanan Disk Lokal `/opt/ypti-toolroom`)**:
-  Panduan lengkap salin dari Windows ke Linux, pembersihan CRLF, `chmod +x`, inisialisasi direktori persisten non-root (`deploy/linux/init-storage.sh`), dan auto-build penuh BE + FE + DB (`deploy/linux/auto-build.sh`) tersedia di **[deploy/LINUX_DEPLOY_README.md](deploy/LINUX_DEPLOY_README.md)**.
-- **Server Windows (Docker Desktop)**: Panduan tersedia di [deploy/SERVER_SETUP_GUIDE.md](deploy/SERVER_SETUP_GUIDE.md). Ringkasnya:
-1. *(Opsional jika memindahkan data dari Supabase)* Dari laptop/jaringan yang terhubung ke database sumber, jalankan:
-   ```powershell
-   deploy\export-migration-bundle.bat
-   ```
-   Berkas snapshot akan tersimpan ke `deploy\snapshot\ypti-db-snapshot.json`.
-2. Di PC Server PT YPTI (pastikan **Docker Desktop** terpasang dan menyala), klik kanan **`deploy-ypti-server.bat`** lalu pilih **Run as administrator**.
-3. Skrip otomatis membuat `.env.server`, menyalakan container 24/7 (`db`, `app`, `caddy`, `db-backup`), mendorong skema Prisma, memulihkan snapshot (atau seed Excel jika tanpa snapshot), menjalankan `backfill-v2`, serta memverifikasi `/api/health`.
-4. Utilitas harian tambahan tersedia di `deploy\backup-now.bat` dan `deploy\restore-backup.bat` (serta `deploy/linux/backup-now.sh` dan `deploy/linux/restore-backup.sh` di Linux).
+- **Server Linux (Ubuntu/Debian/RHEL — Penyimpanan Disk Lokal `/opt/ypti-toolroom`)**: Panduan lengkap tersedia di **[deploy/LINUX_DEPLOY_README.md](deploy/LINUX_DEPLOY_README.md)**.
+- **Server Windows (Docker Desktop)**: Panduan tersedia di [deploy/SERVER_SETUP_GUIDE.md](file:///c:/Users/ghisy/Downloads/hackathon/deploy/SERVER_SETUP_GUIDE.md).
+  1. *(Opsional jika memindahkan data dari Supabase)* Jalankan `deploy\export-migration-bundle.bat` untuk menyimpan snapshot ke `deploy\snapshot\ypti-db-snapshot.json`.
+  2. Di PC Server PT YPTI (**Docker Desktop** aktif), klik kanan **`deploy-ypti-server.bat`** -> **Run as administrator**.
+  3. Utilitas backup & pemulihan tersedia di `deploy\backup-now.bat` dan `deploy\restore-backup.bat` (serta `deploy/linux/backup-now.sh` dan `deploy/linux/restore-backup.sh`).
 
 ### C. Deploy ke Vercel (Cloud Hosting)
-1. Impor repositori ke dashboard **Vercel** (`Framework Preset`: Next.js). `vercel.json` otomatis menjalankan `scripts/vercel-build.mjs` yang mengeksekusi `prisma generate`, `prisma db push`, inisialisasi seed otomatis jika database baru masih kosong, lalu `next build`.
-2. Hubungkan database **Vercel Postgres / Prisma Postgres / Supabase** atau salin variabel dari `.env.example` ke **Project Settings -> Environment Variables**:
-   - `DATABASE_URL`: String PostgreSQL (atau `POSTGRES_PRISMA_URL` dari Vercel Storage; untuk Supabase gunakan **Transaction Pooler** `port 6543` dengan `?pgbouncer=true&sslmode=require`).
-   - `DIRECT_URL`: String PostgreSQL langsung (`port 5432` atau `POSTGRES_URL_NON_POOLING`).
-   - `NEXTAUTH_SECRET`: String acak minimal 32 karakter untuk tanda tangan sesi HMAC cookie.
-   - `NEXT_PUBLIC_APP_NAME`, `NEXT_PUBLIC_DESKTOP_RELEASE_URL`, `DESKTOP_EXE_DIRECT_URL` (opsional), dan `DASHCAM_TELEMETRY_KEY` (opsional untuk webhook sensor/Dashcam).
+1. Impor repositori ke dashboard **Vercel** (`Framework Preset`: Next.js). `vercel.json` menjalankan `scripts/vercel-build.mjs` (`prisma generate`, `prisma db push`, backfill/seed awal jika DB kosong, dan `next build`) serta cron harian `/api/cron/overdue-push`.
+2. Atur **Environment Variables** sesuai `.env.example`:
+   - `DATABASE_URL` (Transaction Pooler port `6543` dengan `?pgbouncer=true&sslmode=require`) & `DIRECT_URL` (Direct/Session port `5432`).
+   - `NEXTAUTH_SECRET` (acak minimal 32 karakter; wajib ada pada mode `production`).
+   - `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, dan `CRON_SECRET` (untuk Web Push & Vercel Cron; generate key sekali via `npx web-push generate-vapid-keys --json`).
+   - `NEXT_PUBLIC_APP_NAME`, `NEXT_PUBLIC_DESKTOP_RELEASE_URL`, `DESKTOP_EXE_DIRECT_URL` (opsional), dan `DASHCAM_TELEMETRY_KEY` (opsional).
 
 ### D. Menerbitkan Installer Windows `.exe` via GitHub Actions
 1. Masuk ke **GitHub Repository -> Settings -> Secrets and variables -> Actions**.
-2. Tambahkan `DESKTOP_APP_URL` berisi URL produksi aplikasi (contoh URL Vercel atau domain server lokal PT YPTI).
-3. Push tag rilis (contoh `git tag v1.0.0 && git push origin v1.0.0`) atau jalankan workflow *Release Windows Desktop Installer* secara manual; file `PT-YPTI-ToolRoom-Setup-*.exe` akan otomatis terbit di **GitHub Releases** dan tersambung ke halaman `/download`.
+2. Tambahkan `DESKTOP_APP_URL` berisi URL produksi aplikasi (URL Vercel atau domain server lokal PT YPTI).
+3. Push tag rilis (contoh `git tag v1.0.0 && git push origin v1.0.0`) atau jalankan workflow *Release Windows Desktop Installer* secara manual; file `PT-YPTI-ToolRoom-Setup-*.exe` akan terbit di **GitHub Releases** dan terhubung ke `/download/admin`.
 
-### E. Menjalankan Cepat di Windows (Mode Script Lokal Lama)
-Jika hanya ingin mencoba lokal tanpa Docker setelah Node.js dan `.env` siap:
+### E. Menjalankan Cepat di Windows (Tanpa Docker)
+Jika hanya ingin menjalankan lokal setelah Node.js dan `.env` siap:
 - `install-desktop-app.bat` untuk memasang shortcut Desktop Windows.
 - `run-desktop.bat` untuk menyalakan `npm run start` di jendela Edge/Chrome mandiri.
 - `start.bat` untuk mode browser development biasa di `http://localhost:3000`.
-
----
-
-## Akun Login Bawaan Sistem
-
-### Super Admin (Pimpinan / Kepala Tool Room)
-- ID Pengguna: `10001`
-- Kata Sandi bawaan: `admin123`
-- Akses penuh seluruh master data, transaksi, audit log, dan manajemen akun (`/users`).
-
-### Admin (Petugas Loket Tool Room)
-- ID Pengguna: `10002`
-- Kata Sandi bawaan: `admin123`
-- Mengelola antrean `/requests`, cek QR `/scan-tool`, peminjaman, pengembalian, monitoring, serta data master (tanpa `/users`).
-
-### Operator Produksi (Portal Operator - `/operator/login` & PWA)
-- URL Masuk Khusus Operator: `/operator/login` (terpisah penuh dari halaman login Admin `/login`)
-- ID Pengguna: NIK KTP 16 digit angka (contoh `3404071504950001`, opsional kode badge internal `EMP-0101`)
-- Kata Sandi awal: `operator123` (wajib diganti kata sandi pribadi baru saat login perdana)
-- Otomatis dibuat saat menambah karyawan atau melalui `backfill-v2.ts` / tombol sinkronisasi akun di `/employees`.

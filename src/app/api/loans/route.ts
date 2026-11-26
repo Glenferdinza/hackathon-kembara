@@ -169,8 +169,8 @@ export async function POST(request: Request) {
       // 2. Validate and adjust stock for each item
       for (const item of items) {
         const qty = parseInt(item.quantity || '1', 10);
-        if (qty <= 0) {
-          throw new Error('Jumlah peminjaman harus lebih besar dari 0.');
+        if (!Number.isFinite(qty) || qty <= 0) {
+          throw new Error('Jumlah peminjaman harus berupa angka lebih besar dari 0.');
         }
 
         if (item.itemType === 'TOOL') {

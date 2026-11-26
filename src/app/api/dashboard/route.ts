@@ -179,50 +179,96 @@ export async function GET(request: Request) {
 
     if (summaryOnly) {
       const [
-        tools,
-        inventories,
-        activeLoans,
+        toolAggRows,
+        invAggRows,
+        loanAggRows,
         pendingRequestsCount,
         pendingReturnsCount,
-        activeToolUnits,
+        criticalUnitRows,
         notifications,
       ] = await Promise.all([
-        prisma.tool.findMany({
-          where: { status: 'AKTIF' },
-          select: {
-            totalStock: true,
-            availableStock: true,
-            borrowedStock: true,
-            repairStock: true,
-            scrapStock: true,
-            minStock: true,
-          },
-        }),
-        prisma.inventory.findMany({
-          where: { status: 'AKTIF' },
-          select: {
-            totalStock: true,
-            availableStock: true,
-            borrowedStock: true,
-            repairStock: true,
-            scrapStock: true,
-            minStock: true,
-          },
-        }),
-        prisma.loanTransaction.findMany({
-          where: { status: { not: 'SELESAI' } },
-          select: { expectedReturnDate: true },
-        }),
+        prisma.$queryRaw<
+          Array<{
+            types: bigint;
+            total_units: bigint;
+            available: bigint;
+            borrowed: bigint;
+            repair: bigint;
+            scrap: bigint;
+            low_stock: bigint;
+          }>
+        >`
+          SELECT
+            COUNT(*)::bigint AS types,
+            COALESCE(SUM("totalStock"), 0)::bigint AS total_units,
+            COALESCE(SUM("availableStock"), 0)::bigint AS available,
+            COALESCE(SUM("borrowedStock"), 0)::bigint AS borrowed,
+            COALESCE(SUM("repairStock"), 0)::bigint AS repair,
+            COALESCE(SUM("scrapStock"), 0)::bigint AS scrap,
+            COUNT(*) FILTER (
+              WHERE "totalStock" > 0 AND (
+                ("minStock" > 0 AND "availableStock" <= "minStock" AND "availableStock" < "totalStock")
+                OR ("minStock" <= 0 AND "availableStock" = 0)
+              )
+            )::bigint AS low_stock
+          FROM "Tool"
+          WHERE "status" = 'AKTIF'
+        `,
+        prisma.$queryRaw<
+          Array<{
+            types: bigint;
+            total_units: bigint;
+            available: bigint;
+            borrowed: bigint;
+            repair: bigint;
+            scrap: bigint;
+            low_stock: bigint;
+          }>
+        >`
+          SELECT
+            COUNT(*)::bigint AS types,
+            COALESCE(SUM("totalStock"), 0)::bigint AS total_units,
+            COALESCE(SUM("availableStock"), 0)::bigint AS available,
+            COALESCE(SUM("borrowedStock"), 0)::bigint AS borrowed,
+            COALESCE(SUM("repairStock"), 0)::bigint AS repair,
+            COALESCE(SUM("scrapStock"), 0)::bigint AS scrap,
+            COUNT(*) FILTER (
+              WHERE "totalStock" > 0 AND (
+                ("minStock" > 0 AND "availableStock" <= "minStock" AND "availableStock" < "totalStock")
+                OR ("minStock" <= 0 AND "availableStock" = 0)
+              )
+            )::bigint AS low_stock
+          FROM "Inventory"
+          WHERE "status" = 'AKTIF'
+        `,
+        prisma.$queryRaw<
+          Array<{
+            active_count: bigint;
+            overdue_count: bigint;
+            due_soon_count: bigint;
+          }>
+        >`
+          SELECT
+            COUNT(*)::bigint AS active_count,
+            COUNT(*) FILTER (WHERE "expectedReturnDate" < NOW())::bigint AS overdue_count,
+            COUNT(*) FILTER (
+              WHERE "expectedReturnDate" >= NOW()
+                AND "expectedReturnDate" <= NOW() + INTERVAL '24 hours'
+            )::bigint AS due_soon_count
+          FROM "LoanTransaction"
+          WHERE "status" <> 'SELESAI'
+        `,
         prisma.loanRequest.count({ where: { status: 'MENUNGGU_ADMIN' } }),
         prisma.returnRequest.count({ where: { status: 'MENUNGGU_VERIFIKASI_ADMIN' } }),
-        prisma.toolUnit.findMany({
-          where: { status: { in: ['TERSEDIA', 'DISIAPKAN', 'DIPINJAM'] } },
-          select: {
-            maxLifeMinutes: true,
-            remainingLifeMinutes: true,
-            tool: { select: { lifeAlertPercent: true } },
-          },
-        }),
+        prisma.$queryRaw<Array<{ critical_count: bigint }>>`
+          SELECT COUNT(*)::bigint AS critical_count
+          FROM "ToolUnit" tu
+          JOIN "Tool" t ON t."id" = tu."toolId"
+          WHERE tu."status" IN ('TERSEDIA', 'DISIAPKAN', 'DIPINJAM')
+            AND tu."maxLifeMinutes" > 0
+            AND (tu."remainingLifeMinutes"::double precision / tu."maxLifeMinutes"::double precision) * 100
+                <= COALESCE(NULLIF(t."lifeAlertPercent", 0), 15)
+        `,
         prisma.notification.findMany({
           where: {
             OR: [{ targetRole: null }, { targetRole: { in: ['ADMIN', 'ALL'] } }],
@@ -232,20 +278,34 @@ export async function GET(request: Request) {
         }),
       ]);
 
-      const tSummary = summarizeBucket(tools);
-      const iSummary = summarizeBucket(inventories);
+      const tAgg = toolAggRows[0];
+      const iAgg = invAggRows[0];
+      const lAgg = loanAggRows[0];
+      const tSummary = {
+        types: Number(tAgg?.types ?? 0),
+        totalUnits: Number(tAgg?.total_units ?? 0),
+        available: Number(tAgg?.available ?? 0),
+        borrowed: Number(tAgg?.borrowed ?? 0),
+        repair: Number(tAgg?.repair ?? 0),
+        scrap: Number(tAgg?.scrap ?? 0),
+        lowStock: Number(tAgg?.low_stock ?? 0),
+      };
+      const iSummary = {
+        types: Number(iAgg?.types ?? 0),
+        totalUnits: Number(iAgg?.total_units ?? 0),
+        available: Number(iAgg?.available ?? 0),
+        borrowed: Number(iAgg?.borrowed ?? 0),
+        repair: Number(iAgg?.repair ?? 0),
+        scrap: Number(iAgg?.scrap ?? 0),
+        lowStock: Number(iAgg?.low_stock ?? 0),
+      };
       const lowStockCount = tSummary.lowStock + iSummary.lowStock;
       const totalRepair = tSummary.repair + iSummary.repair;
+      const activeLoansCount = Number(lAgg?.active_count ?? 0);
+      const overdueCount = Number(lAgg?.overdue_count ?? 0);
+      const dueSoonCount = Number(lAgg?.due_soon_count ?? 0);
+      const criticalLifeCount = Number(criticalUnitRows[0]?.critical_count ?? 0);
 
-      let overdueCount = 0;
-      let dueSoonCount = 0;
-      for (const loan of activeLoans) {
-        const diffHours = (new Date(loan.expectedReturnDate).getTime() - now.getTime()) / (1000 * 60 * 60);
-        if (diffHours < 0) overdueCount++;
-        else if (diffHours <= 24) dueSoonCount++;
-      }
-
-      const criticalLifeCount = countCriticalUnits(activeToolUnits);
       const actionItems = buildActionItems({
         overdueCount,
         pendingRequestsCount,
@@ -269,7 +329,7 @@ export async function GET(request: Request) {
           totalPhysicalUnits: tSummary.totalUnits + iSummary.totalUnits,
           totalAvailable: tSummary.available + iSummary.available,
           totalBorrowed: tSummary.borrowed + iSummary.borrowed,
-          activeLoansCount: activeLoans.length,
+          activeLoansCount,
           overdueLoansCount: overdueCount,
           dueSoonCount,
           lowStockCount,

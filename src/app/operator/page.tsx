@@ -14,6 +14,10 @@ import { AppShell } from '@/components/layout/AppShell';
 import { useToast } from '@/components/ui/Toast';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { formatUsageWindowLabel } from '@/lib/usage-time';
+import {
+  fetchOperatorSummary,
+  invalidateOperatorSummaryCache,
+} from '@/lib/dashboard-client';
 
 interface AssignedUnit {
   id: string;
@@ -73,10 +77,15 @@ export default function OperatorDashboardPage() {
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [previewProofImage, setPreviewProofImage] = useState<string | null>(null);
 
-  const loadSummaryData = useCallback(async () => {
-    const res = await fetch('/api/operator/summary');
-    if (res.ok) {
-      const json = await res.json();
+  const loadSummaryData = useCallback(async (forceRefresh = false) => {
+    const json = await fetchOperatorSummary<{
+      readyRequests?: ReadyRequest[];
+      waitingAdminRequests?: Array<unknown>;
+      incomingHandovers?: IncomingHandover[];
+      pendingReturnRequests?: Array<unknown>;
+      heldItems?: Array<unknown>;
+    }>({ forceRefresh });
+    if (json) {
       setReadyRequests(json.readyRequests || []);
       setWaitingAdminCount((json.waitingAdminRequests || []).length);
       setIncomingHandovers(json.incomingHandovers || []);
@@ -88,7 +97,7 @@ export default function OperatorDashboardPage() {
   const fetchSummary = useCallback(async () => {
     setLoading(true);
     try {
-      await loadSummaryData();
+      await loadSummaryData(true);
     } catch {
       showToast('Gagal memuat portal operator.', 'error');
     } finally {
@@ -142,6 +151,7 @@ export default function OperatorDashboardPage() {
           isAccept ? 'Peminjaman resmi aktif di tangan Anda.' : 'Pengajuan penyiapan ditolak.',
           'success'
         );
+        invalidateOperatorSummaryCache();
         fetchSummary();
       }
     } catch {
@@ -179,6 +189,7 @@ export default function OperatorDashboardPage() {
           isAccept ? 'Hak pinjam berhasil diterima ke akun Anda.' : 'Pengalihan shift ditolak.',
           'success'
         );
+        invalidateOperatorSummaryCache();
         fetchSummary();
       }
     } catch {

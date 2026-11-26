@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { ScanBarcode } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
 import { useToast } from '@/components/ui/Toast';
@@ -9,8 +10,16 @@ import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { SkeletonTable } from '@/components/ui/SkeletonTable';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { UsageTimeWindowInput } from '@/components/ui/UsageTimeWindowInput';
-import { BarcodeScannerModal } from '@/components/qr/QrScannerModal';
 import { useBarcodeScanner } from '@/hooks/useBarcodeScanner';
+import {
+  fetchOperatorSummary,
+  invalidateOperatorSummaryCache,
+} from '@/lib/dashboard-client';
+
+const BarcodeScannerModal = dynamic(
+  () => import('@/components/qr/QrScannerModal').then((m) => m.BarcodeScannerModal),
+  { ssr: false }
+);
 import {
   buildUsageWindowClientPayload,
   computeMinutesFromTimePair,
@@ -73,17 +82,16 @@ export default function OperatorReturnPage() {
   const [submitting, setSubmitting] = useState(false);
   const [isScannerOpen, setIsScannerOpen] = useState(false);
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (forceRefresh = false) => {
     setLoading(true);
     try {
-      const [sumRes, retRes] = await Promise.all([
-        fetch('/api/operator/summary'),
+      const [sumJson, retRes] = await Promise.all([
+        fetchOperatorSummary<{ heldItems?: HeldItem[] }>({ forceRefresh }),
         fetch('/api/return-requests'),
       ]);
 
-      if (sumRes.ok) {
-        const sumJson = await sumRes.json();
-        const available = ((sumJson.heldItems || []) as HeldItem[]).filter(
+      if (sumJson) {
+        const available = (sumJson.heldItems || []).filter(
           (i) =>
             (!i.handovers || i.handovers.length === 0) &&
             (!i.returnRequests || i.returnRequests.length === 0)
@@ -196,7 +204,8 @@ export default function OperatorReturnPage() {
         setIsUnused(false);
         setCondition('BAIK');
         setNotes('');
-        loadData();
+        invalidateOperatorSummaryCache();
+        loadData(true);
       }
     } catch {
       showToast('Terjadi kesalahan jaringan.', 'error');
@@ -223,7 +232,8 @@ export default function OperatorReturnPage() {
       });
       if (res.ok) {
         showToast(`Pengajuan ${reqNo} dibatalkan.`, 'info');
-        loadData();
+        invalidateOperatorSummaryCache();
+        loadData(true);
       } else {
         const j = await res.json();
         showToast(j.error || 'Gagal membatalkan pengajuan.', 'error');
@@ -453,16 +463,18 @@ export default function OperatorReturnPage() {
         </div>
       </div>
 
-      <BarcodeScannerModal
-        isOpen={isScannerOpen}
-        onClose={() => setIsScannerOpen(false)}
-        onScan={(code) => {
-          setIsScannerOpen(false);
-          handleScanHeldUnit(code);
-        }}
-        title="Scan Barcode Unit yang Dikembalikan"
-        subtitle="Arahkan kamera ke stiker barcode wadah tool atau tembak scanner USB."
-      />
+      {isScannerOpen && (
+        <BarcodeScannerModal
+          isOpen={true}
+          onClose={() => setIsScannerOpen(false)}
+          onScan={(code) => {
+            setIsScannerOpen(false);
+            handleScanHeldUnit(code);
+          }}
+          title="Scan Barcode Unit yang Dikembalikan"
+          subtitle="Arahkan kamera ke stiker barcode wadah tool atau tembak scanner USB."
+        />
+      )}
     </AppShell>
   );
 }

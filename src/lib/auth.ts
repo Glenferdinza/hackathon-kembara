@@ -291,7 +291,7 @@ export async function loginAdmin(
   if (loginScope === 'ADMIN' && user.role === 'OPERATOR') {
     return {
       success: false,
-      error: 'Akun Operator Produksi masuk melalui Portal Operator (/login?mode=operator).',
+      error: 'Akun Operator Produksi masuk melalui tab Portal Operator atau halaman /operator/login.',
     };
   }
 

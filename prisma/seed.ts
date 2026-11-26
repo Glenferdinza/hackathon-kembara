@@ -1,4 +1,4 @@
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import * as xlsx from 'xlsx';
 import path from 'path';
@@ -162,8 +162,8 @@ async function main() {
   const wb = xlsx.readFile(excelPath);
   const ws = wb.Sheets['DATABASE'];
 
-  const toolBatch: any[] = [];
-  const inventoryBatch: any[] = [];
+  const toolBatch: Prisma.ToolCreateManyInput[] = [];
+  const inventoryBatch: Prisma.InventoryCreateManyInput[] = [];
 
   for (let r = 5; r <= 1700; r++) {
     const getVal = (col: number) => {
@@ -308,7 +308,17 @@ async function main() {
 
   // 6. Realistic Active Loans
   console.log('Seeding realistic operational loans and notifications...');
-  const sampleTools = await prisma.tool.findMany({ take: 5, where: { availableStock: { gt: 1 } } });
+  const sampleTools = await prisma.tool.findMany({
+    take: 5,
+    where: { availableStock: { gt: 1 } },
+    include: {
+      units: {
+        where: { status: 'TERSEDIA' },
+        orderBy: { unitCode: 'asc' },
+        take: 1,
+      },
+    },
+  });
   const sampleInvs = await prisma.inventory.findMany({ take: 2, where: { availableStock: { gt: 0 } } });
 
   const now = new Date();
@@ -316,6 +326,10 @@ async function main() {
   const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
   const in2Hours = new Date(now.getTime() + 2 * 60 * 60 * 1000);
   const in3Days = new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000);
+
+  const unitTool0 = sampleTools[0]?.units?.[0];
+  const unitTool1 = sampleTools[1]?.units?.[0];
+  const unitTool2 = sampleTools[2]?.units?.[0];
 
   // Loan 1: Overdue
   const loan1 = await prisma.loanTransaction.create({
@@ -332,12 +346,15 @@ async function main() {
           {
             itemType: 'TOOL',
             tool: { connect: { id: sampleTools[0].id } },
+            ...(unitTool0 ? { toolUnit: { connect: { id: unitTool0.id } } } : {}),
+            currentHolder: { connect: { id: employees[0].id } },
             quantity: 1,
             status: 'DIPINJAM',
           },
           {
             itemType: 'INVENTORY',
             inventory: { connect: { id: sampleInvs[0].id } },
+            currentHolder: { connect: { id: employees[0].id } },
             quantity: 1,
             status: 'DIPINJAM',
           },
@@ -361,6 +378,8 @@ async function main() {
           {
             itemType: 'TOOL',
             tool: { connect: { id: sampleTools[1].id } },
+            ...(unitTool1 ? { toolUnit: { connect: { id: unitTool1.id } } } : {}),
+            currentHolder: { connect: { id: employees[1].id } },
             quantity: 1,
             status: 'DIPINJAM',
           },
@@ -370,7 +389,7 @@ async function main() {
   });
 
   // Loan 3: Ongoing
-  const loan3 = await prisma.loanTransaction.create({
+  await prisma.loanTransaction.create({
     data: {
       transactionNumber: 'LOAN-202610-0003',
       employee: { connect: { id: employees[3].id } },
@@ -384,6 +403,8 @@ async function main() {
           {
             itemType: 'TOOL',
             tool: { connect: { id: sampleTools[2].id } },
+            ...(unitTool2 ? { toolUnit: { connect: { id: unitTool2.id } } } : {}),
+            currentHolder: { connect: { id: employees[3].id } },
             quantity: 1,
             status: 'DIPINJAM',
           },
@@ -391,6 +412,16 @@ async function main() {
       },
     },
   });
+
+  const borrowedUnitIds = [unitTool0?.id, unitTool1?.id, unitTool2?.id].filter(
+    (id): id is string => Boolean(id)
+  );
+  if (borrowedUnitIds.length > 0) {
+    await prisma.toolUnit.updateMany({
+      where: { id: { in: borrowedUnitIds } },
+      data: { status: 'DIPINJAM' },
+    });
+  }
 
   // Adjust stock for loaned items
   if (sampleTools[0]) {

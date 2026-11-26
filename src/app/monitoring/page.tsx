@@ -69,7 +69,13 @@ interface MonitoringLoanItem {
   itemsList: string;
   waLink?: string;
   emailLink?: string;
+  hasHandoverHolder?: boolean;
   employee?: {
+    name?: string;
+    nik?: string;
+    department?: string;
+  } | null;
+  currentHolder?: {
     name?: string;
     nik?: string;
     department?: string;
@@ -241,17 +247,23 @@ export default function MonitoringPage() {
                   const live = computeLiveTiming(loan.expectedReturnDate, nowMs, loan.durationText);
                   const isExpanded = Boolean(expandedLoanIds[loan.id]);
                   const hasLongItems = (loan.itemsList?.length || 0) > 70;
+                  const activePerson = loan.currentHolder || loan.employee;
 
                   return (
                     <div key={loan.id} className="p-4 space-y-3 text-xs">
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
                           <div className="text-sm font-semibold text-slate-900 leading-snug">
-                            {loan.employee?.name}
+                            {activePerson?.name}
                           </div>
                           <div className="text-[11px] text-slate-600 tabular-nums mt-0.5 leading-snug break-words">
-                            {loan.transactionNumber} &middot; {loan.employee?.nik} &middot; {loan.employee?.department}
+                            {loan.transactionNumber} &middot; {activePerson?.nik} &middot; {activePerson?.department}
                           </div>
+                          {loan.hasHandoverHolder && loan.employee?.name && (
+                            <div className="text-[11px] text-slate-600 mt-0.5">
+                              Pinjam awal {loan.employee.name}
+                            </div>
+                          )}
                         </div>
                         <div className="text-right shrink-0">
                           <div
@@ -360,6 +372,7 @@ export default function MonitoringPage() {
                       const live = computeLiveTiming(loan.expectedReturnDate, nowMs, loan.durationText);
                       const isExpanded = Boolean(expandedLoanIds[loan.id]);
                       const hasLongItems = (loan.itemsList?.length || 0) > 42;
+                      const activePerson = loan.currentHolder || loan.employee;
 
                       return (
                         <tr key={loan.id} className="hover:bg-slate-50/80 transition-colors">
@@ -367,10 +380,15 @@ export default function MonitoringPage() {
                             {loan.transactionNumber}
                           </td>
                           <td className="py-2.5 px-3 whitespace-nowrap">
-                            <div className="font-semibold text-slate-900">{loan.employee?.name}</div>
+                            <div className="font-semibold text-slate-900">{activePerson?.name}</div>
                             <div className="text-[11px] text-slate-600 tabular-nums">
-                              {loan.employee?.nik} | {loan.employee?.department}
+                              {activePerson?.nik} | {activePerson?.department}
                             </div>
+                            {loan.hasHandoverHolder && loan.employee?.name && (
+                              <div className="text-[11px] text-slate-600">
+                                Pinjam awal {loan.employee.name}
+                              </div>
+                            )}
                           </td>
                           <td className="py-2.5 px-3 max-w-[280px] font-medium text-slate-800" title={loan.itemsList}>
                             <div className={isExpanded ? 'whitespace-normal leading-relaxed' : 'truncate'}>

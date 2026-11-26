@@ -183,7 +183,12 @@ export async function POST(request: Request) {
           );
         }
 
-        const itemCondition = ret.condition || condition || 'BAIK';
+        const rawCondition = String(ret.condition || condition || 'BAIK').trim().toUpperCase();
+        const allowedConditions = ['BAIK', 'PERLU_ASAH', 'AUS', 'RUSAK', 'PERBAIKAN', 'HILANG'];
+        if (!allowedConditions.includes(rawCondition)) {
+          throw new Error(`Kondisi pengembalian "${rawCondition}" tidak valid.`);
+        }
+        const itemCondition = rawCondition;
         returnedConditions.push(itemCondition);
 
         const parsedUsage = resolveUsageWindowInput({
@@ -260,6 +265,43 @@ export async function POST(request: Request) {
           itemCondition === 'AUS' ||
           itemCondition === 'RUSAK' ||
           itemCondition === 'PERBAIKAN';
+
+        // Batalkan handover pending sebelum menghitung umur pakai final agar potongan sementara dipulihkan
+        const pendingHandovers = await tx.shiftHandover.findMany({
+          where: { loanItemId: loanItem.id, status: 'PENDING' },
+        });
+        for (const pendingHov of pendingHandovers) {
+          await tx.shiftHandover.update({
+            where: { id: pendingHov.id },
+            data: { status: 'CANCELLED', respondedAt: new Date() },
+          });
+          if (pendingHov.toolUnitId) {
+            const hovLog = await tx.toolUsageLog.findFirst({
+              where: { handoverId: pendingHov.id },
+            });
+            const restoredMinutes = hovLog ? hovLog.usedMinutes : pendingHov.usedMinutes;
+            if (restoredMinutes > 0) {
+              const unitForRestore = await tx.toolUnit.findUnique({
+                where: { id: pendingHov.toolUnitId },
+              });
+              if (unitForRestore) {
+                await tx.toolUnit.update({
+                  where: { id: unitForRestore.id },
+                  data: {
+                    remainingLifeMinutes: Math.min(
+                      unitForRestore.maxLifeMinutes,
+                      unitForRestore.remainingLifeMinutes + restoredMinutes
+                    ),
+                    usedLifeMinutes: Math.max(0, unitForRestore.usedLifeMinutes - restoredMinutes),
+                  },
+                });
+              }
+            }
+            await tx.toolUsageLog.deleteMany({
+              where: { handoverId: pendingHov.id },
+            });
+          }
+        }
 
         if (loanItem.itemType === 'TOOL' && loanItem.toolId) {
           const tool = await tx.tool.findUnique({ where: { id: loanItem.toolId } });
@@ -392,12 +434,6 @@ export async function POST(request: Request) {
             });
           }
         }
-
-        // Batalkan handover pending jika item sudah dikembalikan fisik ke Tool Room
-        await tx.shiftHandover.updateMany({
-          where: { loanItemId: loanItem.id, status: 'PENDING' },
-          data: { status: 'CANCELLED', respondedAt: new Date() },
-        });
 
         // Tandai ReturnRequest Operator yang menunggu sebagai DITERIMA_ADMIN
         await tx.returnRequest.updateMany({

@@ -131,67 +131,6 @@ export async function POST(request: Request) {
       ? String(condition).toUpperCase()
       : 'BAIK';
 
-    const loanItem = await prisma.loanItem.findUnique({
-      where: { id: String(loanItemId) },
-      include: {
-        loanTransaction: { include: { employee: true } },
-        tool: true,
-        inventory: true,
-        toolUnit: true,
-      },
-    });
-
-    if (!loanItem || loanItem.status !== 'DIPINJAM') {
-      return NextResponse.json(
-        { error: 'Item pinjaman tidak aktif atau sudah selesai dikembalikan.' },
-        { status: 400 }
-      );
-    }
-
-    const remainingToReturn = loanItem.quantity - loanItem.returnedQuantity;
-    const reqQty = quantity !== undefined ? parseInt(String(quantity), 10) : remainingToReturn;
-    if (isNaN(reqQty) || reqQty <= 0 || reqQty > remainingToReturn) {
-      return NextResponse.json(
-        { error: `Jumlah pengembalian harus antara 1 sampai ${remainingToReturn} unit.` },
-        { status: 400 }
-      );
-    }
-
-    const activeHolderId = loanItem.currentHolderId || loanItem.loanTransaction.employeeId;
-    if (session.role === 'OPERATOR' && session.employeeId !== activeHolderId) {
-      return NextResponse.json(
-        { error: 'Anda bukan pemegang aktif item ini sehingga tidak dapat mengajukannya.' },
-        { status: 403 }
-      );
-    }
-
-    const [pendingHandover, pendingReturn] = await Promise.all([
-      prisma.shiftHandover.findFirst({
-        where: { loanItemId: loanItem.id, status: 'PENDING' },
-      }),
-      prisma.returnRequest.findFirst({
-        where: { loanItemId: loanItem.id, status: 'MENUNGGU_VERIFIKASI_ADMIN' },
-      }),
-    ]);
-
-    if (pendingHandover) {
-      return NextResponse.json(
-        {
-          error: `Item ini sedang dalam pengalihan shift (${pendingHandover.handoverNumber}). Batalkan pengalihan terlebih dahulu sebelum mengembalikan ke Tool Room.`,
-        },
-        { status: 400 }
-      );
-    }
-
-    if (pendingReturn) {
-      return NextResponse.json(
-        {
-          error: `Item ini sudah diajukan pengembaliannya (${pendingReturn.requestNumber}) dan sedang menunggu verifikasi fisik Admin.`,
-        },
-        { status: 400 }
-      );
-    }
-
     const parsedUsage = resolveUsageWindowInput({
       isUnused: Boolean(isUnused),
       startTime,
@@ -206,12 +145,75 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: parsedUsage.error }, { status: 400 });
     }
 
-    const holder = await prisma.employee.findUnique({ where: { id: activeHolderId } });
-    if (!holder) {
-      return NextResponse.json({ error: 'Data pemegang barang tidak ditemukan.' }, { status: 404 });
-    }
+    const txResult = await prisma.$transaction(async (tx) => {
+      const targetLoanItemId = String(loanItemId);
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${targetLoanItemId}))`;
 
-    const created = await prisma.$transaction(async (tx) => {
+      const loanItem = await tx.loanItem.findUnique({
+        where: { id: targetLoanItemId },
+        include: {
+          loanTransaction: { include: { employee: true } },
+          tool: true,
+          inventory: true,
+          toolUnit: true,
+        },
+      });
+
+      if (!loanItem || loanItem.status !== 'DIPINJAM') {
+        return {
+          status: 400 as const,
+          error: 'Item pinjaman tidak aktif atau sudah selesai dikembalikan.',
+        };
+      }
+
+      const remainingToReturn = loanItem.quantity - loanItem.returnedQuantity;
+      const reqQty = quantity !== undefined ? parseInt(String(quantity), 10) : remainingToReturn;
+      if (isNaN(reqQty) || reqQty <= 0 || reqQty > remainingToReturn) {
+        return {
+          status: 400 as const,
+          error: `Jumlah pengembalian harus antara 1 sampai ${remainingToReturn} unit.`,
+        };
+      }
+
+      const activeHolderId = loanItem.currentHolderId || loanItem.loanTransaction.employeeId;
+      if (session.role === 'OPERATOR' && session.employeeId !== activeHolderId) {
+        return {
+          status: 403 as const,
+          error: 'Anda bukan pemegang aktif item ini sehingga tidak dapat mengajukannya.',
+        };
+      }
+
+      const [pendingHandover, pendingReturn] = await Promise.all([
+        tx.shiftHandover.findFirst({
+          where: { loanItemId: loanItem.id, status: 'PENDING' },
+        }),
+        tx.returnRequest.findFirst({
+          where: { loanItemId: loanItem.id, status: 'MENUNGGU_VERIFIKASI_ADMIN' },
+        }),
+      ]);
+
+      if (pendingHandover) {
+        return {
+          status: 400 as const,
+          error: `Item ini sedang dalam pengalihan shift (${pendingHandover.handoverNumber}). Batalkan pengalihan terlebih dahulu sebelum mengembalikan ke Tool Room.`,
+        };
+      }
+
+      if (pendingReturn) {
+        return {
+          status: 400 as const,
+          error: `Item ini sudah diajukan pengembaliannya (${pendingReturn.requestNumber}) dan sedang menunggu verifikasi fisik Admin.`,
+        };
+      }
+
+      const holder = await tx.employee.findUnique({ where: { id: activeHolderId } });
+      if (!holder) {
+        return {
+          status: 404 as const,
+          error: 'Data pemegang barang tidak ditemukan.',
+        };
+      }
+
       const requestNumber = await nextSequentialDocNumberTx(tx, 'RETQ');
       const req = await tx.returnRequest.create({
         data: {
@@ -257,21 +259,31 @@ export async function POST(request: Request) {
         },
       });
 
-      return { req, itemLabel };
+      return {
+        status: 200 as const,
+        req,
+        reqQty,
+        holderName: holder.name,
+        itemLabel,
+      };
     });
+
+    if (txResult.status !== 200) {
+      return NextResponse.json({ error: txResult.error }, { status: txResult.status });
+    }
 
     await dispatchPushToUsers({
       targetRoles: ['ADMIN', 'SUPER_ADMIN'],
       payload: {
-        title: `Pengembalian Operator Masuk (${created.req.requestNumber})`,
-        body: `${holder.name} mengajukan pengembalian ${created.itemLabel} (${reqQty} unit, kondisi ${cleanCondition}).`,
+        title: `Pengembalian Operator Masuk (${txResult.req.requestNumber})`,
+        body: `${txResult.holderName} mengajukan pengembalian ${txResult.itemLabel} (${txResult.reqQty} unit, kondisi ${cleanCondition}).`,
         url: '/returns',
-        tag: `retq-${created.req.requestNumber}`,
+        tag: `retq-${txResult.req.requestNumber}`,
         urgent: cleanCondition !== 'BAIK',
       },
     });
 
-    return NextResponse.json({ success: true, data: created.req });
+    return NextResponse.json({ success: true, data: txResult.req });
   } catch (err) {
     return NextResponse.json(
       { error: 'Gagal mengirim pengajuan pengembalian: ' + String(err) },

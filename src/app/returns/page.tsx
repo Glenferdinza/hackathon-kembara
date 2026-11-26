@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback, useRef, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
+import dynamic from 'next/dynamic';
 import { ScanBarcode } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
 import { useToast } from '@/components/ui/Toast';
@@ -9,10 +10,14 @@ import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { SkeletonTable } from '@/components/ui/SkeletonTable';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { RefreshButton } from '@/components/ui/RefreshButton';
-import { BarcodeScannerModal } from '@/components/qr/QrScannerModal';
 import { UsageTimeWindowInput } from '@/components/ui/UsageTimeWindowInput';
 import { useBarcodeScanner } from '@/hooks/useBarcodeScanner';
 import { invalidateDashboardSummaryCache } from '@/lib/dashboard-client';
+
+const BarcodeScannerModal = dynamic(
+  () => import('@/components/qr/QrScannerModal').then((m) => m.BarcodeScannerModal),
+  { ssr: false }
+);
 import {
   buildUsageWindowClientPayload,
   computeMinutesFromTimePair,
@@ -2102,15 +2107,17 @@ function ReturnsContent() {
         </div>
       )}
 
-      <BarcodeScannerModal
-        isOpen={isScannerOpen}
-        onClose={() => setIsScannerOpen(false)}
-        onScan={(code) => {
-          setIsScannerOpen(false);
-          handleScanReturnCode(code);
-        }}
-        title="Pindai Barcode Unit Pengembalian"
-      />
+      {isScannerOpen && (
+        <BarcodeScannerModal
+          isOpen={true}
+          onClose={() => setIsScannerOpen(false)}
+          onScan={(code) => {
+            setIsScannerOpen(false);
+            handleScanReturnCode(code);
+          }}
+          title="Pindai Barcode Unit Pengembalian"
+        />
+      )}
     </div>
   );
 }

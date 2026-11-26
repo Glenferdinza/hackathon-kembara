@@ -102,6 +102,8 @@ model Tool {
   loanItems        LoanItem[]
   units            ToolUnit[]
   requestItems     LoanRequestItem[]
+
+  @@index([status, code])
 }
 
 // -------------------------------------------------------------
@@ -127,6 +129,8 @@ model ToolUnit {
   returnRequests       ReturnRequest[]
 
   @@index([toolId, status])
+  @@index([status])
+  @@index([supplierCode])
 }
 
 // -------------------------------------------------------------
@@ -192,6 +196,8 @@ model Inventory {
   updatedAt      DateTime          @updatedAt
   loanItems      LoanItem[]
   requestItems   LoanRequestItem[]
+
+  @@index([status, code])
 }
 
 // -------------------------------------------------------------
@@ -254,6 +260,8 @@ model LoanTransaction {
   handovers          ShiftHandover[]
   returnRequests     ReturnRequest[]
   usageLogs          ToolUsageLog[]
+
+  @@index([status, expectedReturnDate])
 }
 
 // -------------------------------------------------------------
@@ -396,6 +404,9 @@ model Notification {
   isRead     Boolean  @default(false)
   link       String?
   createdAt  DateTime @default(now())
+
+  @@index([targetRole, createdAt])
+  @@index([employeeId, targetRole, createdAt])
 }
 
 // -------------------------------------------------------------

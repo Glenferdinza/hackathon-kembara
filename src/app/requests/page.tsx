@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { ScanBarcode } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
 import { useToast } from '@/components/ui/Toast';
@@ -8,9 +9,13 @@ import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { SkeletonTable } from '@/components/ui/SkeletonTable';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { RefreshButton } from '@/components/ui/RefreshButton';
-import { BarcodeScannerModal } from '@/components/qr/QrScannerModal';
 import { useBarcodeScanner } from '@/hooks/useBarcodeScanner';
 import { invalidateDashboardSummaryCache } from '@/lib/dashboard-client';
+
+const BarcodeScannerModal = dynamic(
+  () => import('@/components/qr/QrScannerModal').then((m) => m.BarcodeScannerModal),
+  { ssr: false }
+);
 
 interface AvailableUnit {
   id: string;
@@ -848,18 +853,20 @@ export default function AdminRequestsQueuePage() {
         </div>
       )}
 
-      <BarcodeScannerModal
-        isOpen={Boolean(scanTargetItem)}
-        onClose={() => setScanTargetItemId(null)}
-        onScan={(code) => {
-          if (scanTargetItem) {
-            assignUnitCodeToItem(scanTargetItem, code);
-          }
-          setScanTargetItemId(null);
-        }}
-        title={scanTargetItem ? `Scan Barcode: ${scanTargetItem.tool?.name}` : 'Scan Barcode Unit'}
-        defaultMode="CAMERA"
-      />
+      {Boolean(scanTargetItem) && (
+        <BarcodeScannerModal
+          isOpen={true}
+          onClose={() => setScanTargetItemId(null)}
+          onScan={(code) => {
+            if (scanTargetItem) {
+              assignUnitCodeToItem(scanTargetItem, code);
+            }
+            setScanTargetItemId(null);
+          }}
+          title={scanTargetItem ? `Scan Barcode: ${scanTargetItem.tool?.name}` : 'Scan Barcode Unit'}
+          defaultMode="CAMERA"
+        />
+      )}
     </AppShell>
   );
 }

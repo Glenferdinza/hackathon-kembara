@@ -105,6 +105,7 @@ export async function GET(request: Request) {
         transactionNumber: loan.transactionNumber,
         employee: loan.employee,
         currentHolder: targetPerson,
+        hasHandoverHolder: Boolean(activeShiftedItem && targetPerson.id !== loan.employee.id),
         loanDate: loan.loanDate,
         expectedReturnDate: loan.expectedReturnDate,
         purpose: loan.purpose,

@@ -127,7 +127,7 @@ export default function LoansPage() {
 
   // Load Daftar Karyawan (Zero silent auto-select borrower; hanya pre-select bila ada ?emp= atau ?nik=)
   useEffect(() => {
-    fetch('/api/employees')
+    fetch('/api/employees?compact=1')
       .then((res) => res.json())
       .then((json) => {
         if (json.data && Array.isArray(json.data)) {
@@ -151,22 +151,39 @@ export default function LoansPage() {
       .catch(() => {});
   }, []);
 
+  const lastFetchedSearchRef = React.useRef<string | null>(null);
+
   // Load Katalog Tool & Inventaris secara server-side + dukung ?item= dan ?unitId=
   const fetchCatalog = React.useCallback(async () => {
     setIsLoadingCatalog(true);
     try {
-      const q = encodeURIComponent(catalogSearch.trim());
+      const trimmedSearch = catalogSearch.trim();
+      const q = encodeURIComponent(trimmedSearch);
+      const searchChanged = lastFetchedSearchRef.current !== trimmedSearch;
+      lastFetchedSearchRef.current = trimmedSearch;
+
+      const shouldFetchTools = searchChanged || activeCatalogTab === 'TOOL';
+      const shouldFetchInvs = searchChanged || activeCatalogTab === 'INVENTORY';
+
       const [toolRes, invRes] = await Promise.all([
-        fetch(`/api/tools?limit=${catalogPageSize}&page=${activeCatalogTab === 'TOOL' ? catalogPage : 1}&status=AKTIF&search=${q}`),
-        fetch(`/api/inventories?limit=${catalogPageSize}&page=${activeCatalogTab === 'INVENTORY' ? catalogPage : 1}&status=AKTIF&search=${q}`),
+        shouldFetchTools
+          ? fetch(
+              `/api/tools?limit=${catalogPageSize}&page=${activeCatalogTab === 'TOOL' ? catalogPage : 1}&status=AKTIF&search=${q}`
+            )
+          : Promise.resolve(null),
+        shouldFetchInvs
+          ? fetch(
+              `/api/inventories?limit=${catalogPageSize}&page=${activeCatalogTab === 'INVENTORY' ? catalogPage : 1}&status=AKTIF&search=${q}`
+            )
+          : Promise.resolve(null),
       ]);
 
-      if (toolRes.ok) {
+      if (toolRes?.ok) {
         const json = await toolRes.json();
         setAvailableTools(json.data || []);
         setTotalToolsCount(json.pagination?.total ?? (json.data || []).length);
       }
-      if (invRes.ok) {
+      if (invRes?.ok) {
         const json = await invRes.json();
         setAvailableInventories(json.data || []);
         setTotalInventoriesCount(json.pagination?.total ?? (json.data || []).length);

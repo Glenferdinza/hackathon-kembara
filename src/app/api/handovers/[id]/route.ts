@@ -112,7 +112,38 @@ export async function PATCH(
       }
 
       const updated = await prisma.$transaction(async (tx) => {
+        const freshItem = await tx.loanItem.findUnique({
+          where: { id: handover.loanItemId },
+          select: { id: true, status: true, currentHolderId: true },
+        });
+        if (!freshItem || freshItem.status !== 'DIPINJAM') {
+          if (
+            parsedUsage.usedMinutes !== handover.usedMinutes ||
+            nextToId !== handover.toEmployeeId
+          ) {
+            throw new Error(
+              'Item pinjaman sudah dikembalikan atau tidak lagi aktif sehingga hanya catatan yang dapat dikoreksi.'
+            );
+          }
+        }
+
         const isActiveHandover = handover.status === 'PENDING' || handover.status === 'ACCEPTED';
+
+        if (isActiveHandover && handover.toolUnitId && parsedUsage.usedMinutes !== handover.usedMinutes) {
+          const newerResharpen = await tx.toolUsageLog.findFirst({
+            where: {
+              toolUnitId: handover.toolUnitId,
+              createdAt: { gt: handover.createdAt },
+              actionType: 'RESHARPEN',
+            },
+            select: { id: true },
+          });
+          if (newerResharpen) {
+            throw new Error(
+              'Unit tool sudah diasah ulang setelah pengalihan ini sehingga menit pemakaian tidak dapat diubah.'
+            );
+          }
+        }
 
         if (isActiveHandover && handover.toolUnitId) {
           const freshUnit = await tx.toolUnit.findUnique({ where: { id: handover.toolUnitId } });
@@ -246,6 +277,16 @@ export async function PATCH(
       }
 
       const updated = await prisma.$transaction(async (tx) => {
+        const freshItem = await tx.loanItem.findUnique({
+          where: { id: handover.loanItemId },
+          select: { id: true, status: true },
+        });
+        if (!freshItem || freshItem.status !== 'DIPINJAM') {
+          throw new Error(
+            'Item pinjaman sudah dikembalikan atau tidak berstatus DIPINJAM sehingga handover tidak dapat dibatalkan.'
+          );
+        }
+
         const claimed = await tx.shiftHandover.updateMany({
           where: { id, status: { in: ['PENDING', 'ACCEPTED'] } },
           data: {
@@ -348,6 +389,16 @@ export async function PATCH(
       }
 
       const updated = await prisma.$transaction(async (tx) => {
+        const freshItem = await tx.loanItem.findUnique({
+          where: { id: handover.loanItemId },
+          include: { loanTransaction: { select: { status: true } } },
+        });
+        if (!freshItem || freshItem.status !== 'DIPINJAM' || freshItem.loanTransaction.status === 'SELESAI') {
+          throw new Error(
+            'Item pinjaman sudah dikembalikan atau selesai sehingga pengalihan shift tidak lagi berlaku.'
+          );
+        }
+
         const claimed = await tx.shiftHandover.updateMany({
           where: { id, status: 'PENDING' },
           data: {
@@ -393,6 +444,16 @@ export async function PATCH(
 
       const nextStatus = action === 'CANCEL' ? 'CANCELLED' : 'REJECTED';
       const updated = await prisma.$transaction(async (tx) => {
+        const freshItem = await tx.loanItem.findUnique({
+          where: { id: handover.loanItemId },
+          include: { loanTransaction: { select: { status: true } } },
+        });
+        if (!freshItem || freshItem.status !== 'DIPINJAM' || freshItem.loanTransaction.status === 'SELESAI') {
+          throw new Error(
+            'Item pinjaman sudah dikembalikan atau selesai sehingga pengalihan shift tidak lagi berlaku.'
+          );
+        }
+
         const claimed = await tx.shiftHandover.updateMany({
           where: { id, status: 'PENDING' },
           data: {
@@ -499,6 +560,8 @@ export async function PATCH(
     const isConflict =
       message.includes('sudah diproses') ||
       message.includes('sudah dibatalkan') ||
+      message.includes('sudah dikembalikan') ||
+      message.includes('sudah diasah') ||
       message.includes('tidak aktif');
     return NextResponse.json(
       { error: isConflict ? message : 'Gagal memproses persetujuan pengalihan shift: ' + message },

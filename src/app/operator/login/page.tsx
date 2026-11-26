@@ -29,7 +29,9 @@ export default function OperatorLoginPage() {
     const standaloneQuery = window.matchMedia('(display-mode: standalone)');
 
     const syncStandalone = () => {
-      setIsStandalonePwa(standaloneQuery.matches);
+      const iosStandalone =
+        (window.navigator as Navigator & { standalone?: boolean }).standalone === true;
+      setIsStandalonePwa(standaloneQuery.matches || iosStandalone);
     };
 
     const timer = window.setTimeout(syncStandalone, 0);

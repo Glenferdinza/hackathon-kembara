@@ -4,7 +4,14 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { AlertCircle, ChevronDown, Clock, Info, KeyRound, LogOut, ShieldCheck } from 'lucide-react';
-import { fetchHeaderSummary } from '@/lib/dashboard-client';
+import {
+  fetchHeaderSummary,
+  fetchOperatorSummary,
+  invalidateAuthSessionCache,
+  invalidateDashboardSummaryCache,
+  invalidateOperatorSummaryCache,
+  invalidateWaitingRequestsCountCache,
+} from '@/lib/dashboard-client';
 import { useToast } from '@/components/ui/Toast';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { PushNotificationControl } from '@/components/pwa/PushNotificationControl';
@@ -443,6 +450,7 @@ export function Header({
         return;
       }
       if (json.user && onUserUpdated) {
+        invalidateAuthSessionCache();
         onUserUpdated(json.user);
       }
       setShowProfileModal(false);
@@ -468,6 +476,10 @@ export function Header({
       effectiveRole === 'OPERATOR' ? '/operator/login' : '/login?mode=admin';
     try {
       await unsubscribeCurrentPushDevice();
+      invalidateAuthSessionCache();
+      invalidateDashboardSummaryCache();
+      invalidateOperatorSummaryCache();
+      invalidateWaitingRequestsCountCache();
       if (typeof window !== 'undefined') {
         sessionStorage.removeItem('ypti_erp_active_user');
       }
@@ -681,11 +693,15 @@ export function Header({
         const storedDismissed = loadDismissedNotifKeys();
 
         if (effectiveRole === 'OPERATOR') {
-          const res = await fetch('/api/operator/summary');
-          if (res.ok) {
-            const data = await res.json();
+          const data = await fetchOperatorSummary<{
+            incomingHandovers?: Array<{ id: string; handoverNumber: string; fromEmployee?: { name?: string }; toolUnit?: { unitCode?: string } }>;
+            readyRequests?: Array<{ id: string; requestNumber: string }>;
+            criticalLifeCount?: number;
+            recentNotifications?: Array<{ id: string; title: string; message: string; type: string; link?: string | null; createdAt: string }>;
+          }>();
+          if (data) {
             const items: NotificationItem[] = [];
-            (data.incomingHandovers || []).forEach((h: { id: string; handoverNumber: string; fromEmployee?: { name?: string }; toolUnit?: { unitCode?: string } }) => {
+            (data.incomingHandovers || []).forEach((h) => {
               const id = `hov-${h.id}`;
               items.push({
                 id,
@@ -699,7 +715,7 @@ export function Header({
                 createdAt: new Date().toISOString(),
               });
             });
-            (data.readyRequests || []).forEach((r: { id: string; requestNumber: string }) => {
+            (data.readyRequests || []).forEach((r) => {
               const id = `req-${r.id}`;
               items.push({
                 id,
@@ -727,7 +743,7 @@ export function Header({
                 createdAt: new Date().toISOString(),
               });
             }
-            (data.recentNotifications || []).forEach((rn: { id: string; title: string; message: string; type: string; link?: string | null; createdAt: string }) => {
+            (data.recentNotifications || []).forEach((rn) => {
               const lowerTitle = rn.title.toLowerCase();
               if (lowerTitle.includes('waiting list pengalihan shift') || lowerTitle.includes('barang siap diambil')) {
                 return;

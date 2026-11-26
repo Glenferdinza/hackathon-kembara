@@ -1,3 +1,25 @@
+export interface ActiveSessionUser {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  department: string;
+  mustChangePassword?: boolean;
+  employeeId?: string | null;
+  employeeNik?: string | null;
+}
+
+export interface OperatorSummaryBase {
+  pendingActionCount: number;
+  incomingHandovers: unknown[];
+  readyRequests: unknown[];
+  waitingAdminRequests: unknown[];
+  pendingReturnRequests: unknown[];
+  heldItems: unknown[];
+  criticalLifeCount: number;
+  recentNotifications: unknown[];
+}
+
 export interface DashboardSummaryResponse {
   kpi: {
     totalPhysicalUnits: number;
@@ -166,4 +188,179 @@ export function invalidateDashboardSummaryCache() {
   cachedSummaryData = null;
   cachedSummaryAt = 0;
   inFlightSummaryPromise = null;
+}
+
+const AUTH_CACHE_TTL_MS = 20000;
+let cachedAuthUser: ActiveSessionUser | null = null;
+let cachedAuthAt = 0;
+let inFlightAuthPromise: Promise<ActiveSessionUser | null> | null = null;
+
+/**
+ * Deduplicates `/api/auth` checks across AppShell route navigations and operator forms.
+ */
+export async function fetchAuthSessionCached(
+  forceRefresh = false
+): Promise<ActiveSessionUser | null> {
+  const now = Date.now();
+  if (!forceRefresh && cachedAuthUser && now - cachedAuthAt < AUTH_CACHE_TTL_MS) {
+    return cachedAuthUser;
+  }
+  if (!forceRefresh && inFlightAuthPromise) {
+    return inFlightAuthPromise;
+  }
+
+  const req = fetch('/api/auth')
+    .then(async (res) => {
+      if (!res.ok) {
+        cachedAuthUser = null;
+        cachedAuthAt = 0;
+        return null;
+      }
+      const json = (await res.json()) as { user?: ActiveSessionUser | null };
+      const user = json.user ?? null;
+      cachedAuthUser = user;
+      cachedAuthAt = user ? Date.now() : 0;
+      return user;
+    })
+    .catch(() => null)
+    .finally(() => {
+      if (inFlightAuthPromise === req) {
+        inFlightAuthPromise = null;
+      }
+    });
+
+  inFlightAuthPromise = req;
+  return req;
+}
+
+export function invalidateAuthSessionCache() {
+  cachedAuthUser = null;
+  cachedAuthAt = 0;
+  inFlightAuthPromise = null;
+}
+
+const WAITING_REQ_TTL_MS = 4000;
+let cachedWaitingReqCount: number | null = null;
+let cachedWaitingReqAt = 0;
+let inFlightWaitingReqPromise: Promise<number | null> | null = null;
+
+export async function fetchWaitingRequestsCount(forceRefresh = false): Promise<number | null> {
+  const now = Date.now();
+  if (!forceRefresh && cachedWaitingReqCount !== null && now - cachedWaitingReqAt < WAITING_REQ_TTL_MS) {
+    return cachedWaitingReqCount;
+  }
+  if (!forceRefresh && inFlightWaitingReqPromise) {
+    return inFlightWaitingReqPromise;
+  }
+
+  const req = fetch('/api/loan-requests?countOnly=true')
+    .then(async (res) => {
+      if (!res.ok) return null;
+      const json = (await res.json()) as { waitingAdminCount?: number };
+      const count = typeof json.waitingAdminCount === 'number' ? json.waitingAdminCount : null;
+      if (count !== null) {
+        cachedWaitingReqCount = count;
+        cachedWaitingReqAt = Date.now();
+      }
+      return count;
+    })
+    .catch(() => null)
+    .finally(() => {
+      if (inFlightWaitingReqPromise === req) {
+        inFlightWaitingReqPromise = null;
+      }
+    });
+
+  inFlightWaitingReqPromise = req;
+  return req;
+}
+
+export function invalidateWaitingRequestsCountCache() {
+  cachedWaitingReqCount = null;
+  cachedWaitingReqAt = 0;
+  inFlightWaitingReqPromise = null;
+}
+
+const OP_SUMMARY_TTL_MS = 3000;
+let cachedOpFull: OperatorSummaryBase | null = null;
+let cachedOpFullAt = 0;
+let inFlightOpFull: Promise<OperatorSummaryBase | null> | null = null;
+let cachedOpCount: { pendingActionCount: number } | null = null;
+let cachedOpCountAt = 0;
+let inFlightOpCount: Promise<{ pendingActionCount: number } | null> | null = null;
+
+export async function fetchOperatorSummary<T = OperatorSummaryBase>(options?: {
+  countOnly?: boolean;
+  forceRefresh?: boolean;
+}): Promise<T | null> {
+  const countOnly = Boolean(options?.countOnly);
+  const forceRefresh = Boolean(options?.forceRefresh);
+  const now = Date.now();
+
+  if (!forceRefresh && cachedOpFull && now - cachedOpFullAt < OP_SUMMARY_TTL_MS) {
+    return cachedOpFull as unknown as T;
+  }
+  if (!forceRefresh && inFlightOpFull) {
+    return (await inFlightOpFull) as unknown as T | null;
+  }
+
+  if (countOnly) {
+    if (!forceRefresh && cachedOpCount && now - cachedOpCountAt < OP_SUMMARY_TTL_MS) {
+      return cachedOpCount as unknown as T;
+    }
+    if (!forceRefresh && inFlightOpCount) {
+      return (await inFlightOpCount) as unknown as T | null;
+    }
+
+    const req = fetch('/api/operator/summary?countOnly=true')
+      .then(async (res) => {
+        if (!res.ok) return null;
+        const json = (await res.json()) as { pendingActionCount?: number };
+        const countPayload = {
+          pendingActionCount:
+            typeof json.pendingActionCount === 'number' ? json.pendingActionCount : 0,
+        };
+        cachedOpCount = countPayload;
+        cachedOpCountAt = Date.now();
+        return countPayload;
+      })
+      .catch(() => null)
+      .finally(() => {
+        if (inFlightOpCount === req) {
+          inFlightOpCount = null;
+        }
+      });
+
+    inFlightOpCount = req;
+    return (await req) as unknown as T | null;
+  }
+
+  const req = fetch('/api/operator/summary')
+    .then(async (res) => {
+      if (!res.ok) return null;
+      const json = (await res.json()) as OperatorSummaryBase;
+      cachedOpFull = json;
+      cachedOpFullAt = Date.now();
+      cachedOpCount = { pendingActionCount: json.pendingActionCount ?? 0 };
+      cachedOpCountAt = cachedOpFullAt;
+      return json;
+    })
+    .catch(() => null)
+    .finally(() => {
+      if (inFlightOpFull === req) {
+        inFlightOpFull = null;
+      }
+    });
+
+  inFlightOpFull = req;
+  return (await req) as unknown as T | null;
+}
+
+export function invalidateOperatorSummaryCache() {
+  cachedOpFull = null;
+  cachedOpFullAt = 0;
+  inFlightOpFull = null;
+  cachedOpCount = null;
+  cachedOpCountAt = 0;
+  inFlightOpCount = null;
 }

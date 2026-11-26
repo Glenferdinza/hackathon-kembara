@@ -125,74 +125,73 @@ export async function POST(request: Request) {
       );
     }
 
-    const loanItem = await prisma.loanItem.findUnique({
-      where: { id: loanItemId },
-      include: {
-        loanTransaction: { include: { employee: true } },
-        tool: true,
-        inventory: true,
-        toolUnit: true,
-      },
-    });
+    const txResult = await prisma.$transaction(async (tx) => {
+      const targetLoanItemId = String(loanItemId);
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${targetLoanItemId}))`;
 
-    if (!loanItem || loanItem.status !== 'DIPINJAM') {
-      return NextResponse.json(
-        { error: 'Item pinjaman tidak aktif atau sudah dikembalikan.' },
-        { status: 400 }
-      );
-    }
+      const loanItem = await tx.loanItem.findUnique({
+        where: { id: targetLoanItemId },
+        include: {
+          loanTransaction: { include: { employee: true } },
+          tool: true,
+          inventory: true,
+          toolUnit: true,
+        },
+      });
 
-    const activeHolderId = loanItem.currentHolderId || loanItem.loanTransaction.employeeId;
-    if (session.role === 'OPERATOR' && session.employeeId !== activeHolderId) {
-      return NextResponse.json(
-        { error: 'Anda bukan pemegang aktif item ini sehingga tidak dapat mengalihkannya.' },
-        { status: 403 }
-      );
-    }
+      if (!loanItem || loanItem.status !== 'DIPINJAM') {
+        return {
+          status: 400 as const,
+          error: 'Item pinjaman tidak aktif atau sudah dikembalikan.',
+        };
+      }
 
-    if (toEmployeeId === activeHolderId) {
-      return NextResponse.json(
-        { error: 'Operator penerima tidak boleh sama dengan pemegang saat ini.' },
-        { status: 400 }
-      );
-    }
+      const activeHolderId = loanItem.currentHolderId || loanItem.loanTransaction.employeeId;
+      if (session.role === 'OPERATOR' && session.employeeId !== activeHolderId) {
+        return {
+          status: 403 as const,
+          error: 'Anda bukan pemegang aktif item ini sehingga tidak dapat mengalihkannya.',
+        };
+      }
 
-    const targetEmp = await prisma.employee.findUnique({ where: { id: toEmployeeId } });
-    if (!targetEmp || targetEmp.status === 'NONAKTIF') {
-      return NextResponse.json(
-        { error: 'Operator penerima tidak ditemukan atau tidak aktif.' },
-        { status: 400 }
-      );
-    }
+      if (toEmployeeId === activeHolderId) {
+        return {
+          status: 400 as const,
+          error: 'Operator penerima tidak boleh sama dengan pemegang saat ini.',
+        };
+      }
 
-    const [existingPending, pendingReturn] = await Promise.all([
-      prisma.shiftHandover.findFirst({
-        where: { loanItemId, status: 'PENDING' },
-      }),
-      prisma.returnRequest.findFirst({
-        where: { loanItemId, status: 'MENUNGGU_VERIFIKASI_ADMIN' },
-      }),
-    ]);
+      const targetEmp = await tx.employee.findUnique({ where: { id: String(toEmployeeId) } });
+      if (!targetEmp || targetEmp.status === 'NONAKTIF') {
+        return {
+          status: 400 as const,
+          error: 'Operator penerima tidak ditemukan atau tidak aktif.',
+        };
+      }
 
-    if (existingPending) {
-      return NextResponse.json(
-        {
+      const [existingPending, pendingReturn] = await Promise.all([
+        tx.shiftHandover.findFirst({
+          where: { loanItemId: targetLoanItemId, status: 'PENDING' },
+        }),
+        tx.returnRequest.findFirst({
+          where: { loanItemId: targetLoanItemId, status: 'MENUNGGU_VERIFIKASI_ADMIN' },
+        }),
+      ]);
+
+      if (existingPending) {
+        return {
+          status: 400 as const,
           error: `Item ini sudah memiliki pengalihan berstatus menunggu persetujuan (${existingPending.handoverNumber}).`,
-        },
-        { status: 400 }
-      );
-    }
+        };
+      }
 
-    if (pendingReturn) {
-      return NextResponse.json(
-        {
+      if (pendingReturn) {
+        return {
+          status: 400 as const,
           error: `Item ini sedang dalam antrean pengembalian (${pendingReturn.requestNumber}). Batalkan pengembalian terlebih dahulu jika ingin mengalihkan shift.`,
-        },
-        { status: 400 }
-      );
-    }
+        };
+      }
 
-    const created = await prisma.$transaction(async (tx) => {
       const handoverNumber = await nextSequentialDocNumberTx(tx, 'HOV');
       const freshUnit = loanItem.toolUnitId
         ? await tx.toolUnit.findUnique({ where: { id: loanItem.toolUnitId } })
@@ -275,7 +274,7 @@ export async function POST(request: Request) {
               message: `Sisa umur pakai tinggal ${remainingAfter} menit (${pctLeft.toFixed(0)}%). Segera kembalikan ke Tool Room setelah shift selesai.`,
               type: 'DANGER',
               targetRole: 'ALL',
-              employeeId: toEmployeeId,
+              employeeId: targetEmp.id,
               link: '/operator',
             },
           });
@@ -305,51 +304,59 @@ export async function POST(request: Request) {
       });
 
       return {
+        status: 200 as const,
         hov,
         fromName: fromHolder?.name || 'Operator',
+        targetEmpId: targetEmp.id,
+        itemLabel:
+          loanItem.toolUnit?.unitCode ||
+          loanItem.tool?.name ||
+          loanItem.inventory?.name ||
+          'Perkakas',
         criticalUnitAlert,
       };
     });
 
-    const itemLabel =
-      loanItem.toolUnit?.unitCode || loanItem.tool?.name || loanItem.inventory?.name || 'Perkakas';
+    if (txResult.status !== 200) {
+      return NextResponse.json({ error: txResult.error }, { status: txResult.status });
+    }
 
     await dispatchPushToUsers({
-      employeeIds: [targetEmp.id],
+      employeeIds: [txResult.targetEmpId],
       payload: {
-        title: `Oper Shift Masuk (${created.hov.handoverNumber})`,
-        body: `${created.fromName} mengalihkan ${itemLabel} ke Anda. Cek fisik & konfirmasi di Portal Operator.`,
+        title: `Oper Shift Masuk (${txResult.hov.handoverNumber})`,
+        body: `${txResult.fromName} mengalihkan ${txResult.itemLabel} ke Anda. Cek fisik & konfirmasi di Portal Operator.`,
         url: '/operator',
-        tag: `handover-${created.hov.handoverNumber}`,
+        tag: `handover-${txResult.hov.handoverNumber}`,
         urgent: true,
       },
     });
 
-    if (created.criticalUnitAlert) {
+    if (txResult.criticalUnitAlert) {
       await dispatchPushToUsers({
         targetRoles: ['ADMIN', 'SUPER_ADMIN'],
         payload: {
-          title: `Umur Tool Kritis (${created.criticalUnitAlert.unitCode})`,
-          body: `Sisa umur pakai tinggal ${created.criticalUnitAlert.remainingAfter} menit (${created.criticalUnitAlert.pctLeft.toFixed(0)}%). Segera jadwalkan pengasahan.`,
+          title: `Umur Tool Kritis (${txResult.criticalUnitAlert.unitCode})`,
+          body: `Sisa umur pakai tinggal ${txResult.criticalUnitAlert.remainingAfter} menit (${txResult.criticalUnitAlert.pctLeft.toFixed(0)}%). Segera jadwalkan pengasahan.`,
           url: '/scan-tool',
-          tag: `crit-life-admin-${created.criticalUnitAlert.unitCode}`,
+          tag: `crit-life-admin-${txResult.criticalUnitAlert.unitCode}`,
           urgent: true,
         },
       });
 
       await dispatchPushToUsers({
-        employeeIds: [targetEmp.id],
+        employeeIds: [txResult.targetEmpId],
         payload: {
-          title: `Umur Tool Kritis (${created.criticalUnitAlert.unitCode})`,
-          body: `Sisa umur pakai tinggal ${created.criticalUnitAlert.remainingAfter} menit (${created.criticalUnitAlert.pctLeft.toFixed(0)}%). Segera kembalikan ke Tool Room setelah shift selesai.`,
+          title: `Umur Tool Kritis (${txResult.criticalUnitAlert.unitCode})`,
+          body: `Sisa umur pakai tinggal ${txResult.criticalUnitAlert.remainingAfter} menit (${txResult.criticalUnitAlert.pctLeft.toFixed(0)}%). Segera kembalikan ke Tool Room setelah shift selesai.`,
           url: '/operator',
-          tag: `crit-life-op-${created.criticalUnitAlert.unitCode}`,
+          tag: `crit-life-op-${txResult.criticalUnitAlert.unitCode}`,
           urgent: true,
         },
       });
     }
 
-    return NextResponse.json({ success: true, data: created.hov });
+    return NextResponse.json({ success: true, data: txResult.hov });
   } catch (err) {
     return NextResponse.json(
       { error: 'Gagal membuat pengalihan hak pinjam: ' + String(err) },

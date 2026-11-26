@@ -17,7 +17,16 @@ export async function GET(request: Request) {
     }
 
     const { searchParams } = new URL(request.url);
-    const type = searchParams.get('type') || 'all'; // all, tools, inventories, loans, overdue
+    const type = searchParams.get('type') || 'all'; // all, tools, inventories, loans, overdue, usage, lifespan
+    const allowedExportTypes = ['all', 'tools', 'inventories', 'loans', 'overdue', 'usage', 'lifespan'];
+    if (!allowedExportTypes.includes(type)) {
+      return NextResponse.json(
+        {
+          error: `Parameter tipe ekspor "${type}" tidak valid. Pilih all, tools, inventories, loans, overdue, usage, atau lifespan.`,
+        },
+        { status: 400 }
+      );
+    }
 
     const workbook = XLSX.utils.book_new();
     const dateStr = new Date().toISOString().slice(0, 10);
@@ -84,7 +93,14 @@ export async function GET(request: Request) {
     // 3. Sheet Peminjaman & Keterlambatan
     if (type === 'all' || type === 'loans' || type === 'overdue') {
       const now = new Date();
-      const loans = await prisma.loanTransaction.findMany({
+      const filteredLoans = await prisma.loanTransaction.findMany({
+        where:
+          type === 'overdue'
+            ? {
+                status: { not: 'SELESAI' },
+                expectedReturnDate: { lt: now },
+              }
+            : undefined,
         include: {
           employee: true,
           admin: true,
@@ -94,11 +110,6 @@ export async function GET(request: Request) {
         },
         orderBy: { loanDate: 'desc' },
       });
-
-      const filteredLoans =
-        type === 'overdue'
-          ? loans.filter((l) => l.status !== 'SELESAI' && new Date(l.expectedReturnDate).getTime() < now.getTime())
-          : loans;
 
       const loanRows = filteredLoans.map((l, idx) => {
         const expTime = new Date(l.expectedReturnDate).getTime();

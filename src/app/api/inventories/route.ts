@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
+import { parsePaginationParams } from '@/lib/pagination';
 
 export async function GET(request: Request) {
   try {
@@ -10,9 +11,7 @@ export async function GET(request: Request) {
     const trackingType = searchParams.get('trackingType') || '';
     const condition = searchParams.get('condition') || '';
     const status = searchParams.get('status') || '';
-    const page = parseInt(searchParams.get('page') || '1', 10);
-    const limit = parseInt(searchParams.get('limit') || '10', 10);
-    const skip = (page - 1) * limit;
+    const { page, limit, skip } = parsePaginationParams(searchParams, 10);
 
     const where: Record<string, unknown> = {};
 
@@ -87,12 +86,13 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Kode, nama inventaris, kategori, dan lokasi penyimpanan wajib diisi.' }, { status: 400 });
     }
 
+    const normalizedCode = String(code).trim().toUpperCase();
     const existing = await prisma.inventory.findUnique({
-      where: { code },
+      where: { code: normalizedCode },
     });
 
     if (existing) {
-      return NextResponse.json({ error: `Kode inventaris "${code}" sudah terdaftar di sistem!` }, { status: 400 });
+      return NextResponse.json({ error: `Kode inventaris "${normalizedCode}" sudah terdaftar di sistem!` }, { status: 400 });
     }
 
     const isIndividual = trackingType === 'INDIVIDUAL';
@@ -100,7 +100,7 @@ export async function POST(request: Request) {
 
     const inventory = await prisma.inventory.create({
       data: {
-        code: code.trim().toUpperCase(),
+        code: normalizedCode,
         name: name.trim(),
         categoryId,
         brand: brand?.trim() || null,

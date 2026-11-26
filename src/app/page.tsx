@@ -2,13 +2,37 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { AppShell } from '@/components/layout/AppShell';
 import { QuickBarcodeBar } from '@/components/dashboard/QuickBarcodeBar';
 import { OperationalStatsStrip } from '@/components/dashboard/OperationalStatsStrip';
-import { BarChartSection } from '@/components/dashboard/BarChartSection';
-import { DonutChartSection } from '@/components/dashboard/DonutChartSection';
-import { ImportExcelModal } from '@/components/modals/ImportExcelModal';
-import { ExportExcelModal } from '@/components/modals/ExportExcelModal';
+
+const BarChartSection = dynamic(
+  () => import('@/components/dashboard/BarChartSection').then((m) => m.BarChartSection),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="bg-white border border-slate-200 rounded p-4 h-[340px]" aria-hidden="true" />
+    ),
+  }
+);
+const DonutChartSection = dynamic(
+  () => import('@/components/dashboard/DonutChartSection').then((m) => m.DonutChartSection),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="bg-white border border-slate-200 rounded p-4 h-[340px]" aria-hidden="true" />
+    ),
+  }
+);
+const ImportExcelModal = dynamic(
+  () => import('@/components/modals/ImportExcelModal').then((m) => m.ImportExcelModal),
+  { ssr: false }
+);
+const ExportExcelModal = dynamic(
+  () => import('@/components/modals/ExportExcelModal').then((m) => m.ExportExcelModal),
+  { ssr: false }
+);
 import { useToast } from '@/components/ui/Toast';
 import { Pagination } from '@/components/ui/Pagination';
 import { SkeletonTable } from '@/components/ui/SkeletonTable';
@@ -1041,15 +1065,19 @@ export default function DashboardPage() {
       )}
 
       {/* Import / Export Modals */}
-      <ImportExcelModal
-        isOpen={isImportOpen}
-        onClose={() => setIsImportOpen(false)}
-        onSuccess={fetchDashboardData}
-      />
-      <ExportExcelModal
-        isOpen={isExportOpen}
-        onClose={() => setIsExportOpen(false)}
-      />
+      {isImportOpen && (
+        <ImportExcelModal
+          isOpen={true}
+          onClose={() => setIsImportOpen(false)}
+          onSuccess={fetchDashboardData}
+        />
+      )}
+      {isExportOpen && (
+        <ExportExcelModal
+          isOpen={true}
+          onClose={() => setIsExportOpen(false)}
+        />
+      )}
     </AppShell>
   );
 }

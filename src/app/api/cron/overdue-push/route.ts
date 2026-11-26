@@ -84,6 +84,15 @@ export async function GET(request: Request) {
       summary: string;
     }> = [];
 
+    const notificationPayloads: Array<{
+      title: string;
+      message: string;
+      type: string;
+      targetRole: string;
+      employeeId: string;
+      link: string;
+    }> = [];
+
     for (const loan of freshOverdueLoans) {
       const itemsByHolder = new Map<string, string[]>();
       for (const item of loan.items) {
@@ -114,16 +123,18 @@ export async function GET(request: Request) {
         });
       }
 
-      await prisma.notification.create({
-        data: {
-          title: `Transaksi Terlambat (${loan.transactionNumber})`,
-          message: `Peminjaman atas nama ${loan.employee.name} (${adminSummary}) telah melewati tenggat pengembalian.`,
-          type: 'OVERDUE',
-          targetRole: 'ADMIN',
-          employeeId: uniqueHolders[0] || loan.employeeId,
-          link: '/monitoring',
-        },
+      notificationPayloads.push({
+        title: `Transaksi Terlambat (${loan.transactionNumber})`,
+        message: `Peminjaman atas nama ${loan.employee.name} (${adminSummary}) telah melewati tenggat pengembalian.`,
+        type: 'OVERDUE',
+        targetRole: 'ADMIN',
+        employeeId: uniqueHolders[0] || loan.employeeId,
+        link: '/monitoring',
       });
+    }
+
+    if (notificationPayloads.length > 0) {
+      await prisma.notification.createMany({ data: notificationPayloads });
     }
 
     const adminPush = await dispatchPushToUsers({
@@ -141,18 +152,27 @@ export async function GET(request: Request) {
     });
 
     let operatorSent = 0;
-    for (const h of holderNotifications) {
-      const res = await dispatchPushToUsers({
-        employeeIds: [h.employeeId],
-        payload: {
-          title: `Pengingat Pengembalian (${h.txNumber})`,
-          body: `${h.summary} sudah melewati tenggat waktu. Segera kembalikan atau lakukan oper shift.`,
-          url: '/operator/return',
-          tag: `ypti-overdue-${h.txNumber}`,
-          urgent: true,
-        },
-      });
-      operatorSent += res.sent;
+    for (let i = 0; i < holderNotifications.length; i += 5) {
+      const batch = holderNotifications.slice(i, i + 5);
+      const results = await Promise.allSettled(
+        batch.map((h) =>
+          dispatchPushToUsers({
+            employeeIds: [h.employeeId],
+            payload: {
+              title: `Pengingat Pengembalian (${h.txNumber})`,
+              body: `${h.summary} sudah melewati tenggat waktu. Segera kembalikan atau lakukan oper shift.`,
+              url: '/operator/return',
+              tag: `ypti-overdue-${h.txNumber}`,
+              urgent: true,
+            },
+          })
+        )
+      );
+      for (const res of results) {
+        if (res.status === 'fulfilled') {
+          operatorSent += res.value.sent;
+        }
+      }
     }
 
     return NextResponse.json({

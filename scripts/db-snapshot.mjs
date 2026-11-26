@@ -26,6 +26,7 @@ const TABLE_ORDER = [
   'toolUsageLog',
   'notification',
   'auditLog',
+  'pushSubscription',
 ];
 
 function createClient(databaseUrl) {

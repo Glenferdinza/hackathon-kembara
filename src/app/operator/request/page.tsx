@@ -368,7 +368,7 @@ export default function OperatorRequestPage() {
                     setActiveTab('TOOL');
                     setPage(1);
                   }}
-                  className={`px-3 py-1.5 text-xs font-semibold rounded border cursor-pointer transition-colors ${
+                  className={`min-h-[38px] sm:min-h-0 px-3 py-1.5 text-xs font-semibold rounded border cursor-pointer transition-colors ${
                     activeTab === 'TOOL'
                       ? 'bg-[#1E40AF] text-white border-[#1E40AF]'
                       : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'

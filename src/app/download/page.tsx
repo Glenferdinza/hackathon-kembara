@@ -30,7 +30,9 @@ function OperatorPwaContent({ isAuthenticated }: { isAuthenticated: boolean }) {
 
     const mediaQuery = window.matchMedia('(display-mode: standalone)');
     const syncDisplayMode = () => {
-      if (mediaQuery.matches) {
+      const iosStandalone =
+        (window.navigator as Navigator & { standalone?: boolean }).standalone === true;
+      if (mediaQuery.matches || iosStandalone) {
         setPwaInstalled(true);
       }
     };

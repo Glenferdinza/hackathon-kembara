@@ -19,37 +19,36 @@ export async function PATCH(
     const body = await request.json();
     const { action, supplierCode, notes, maxLifeMinutes, remainingLifeMinutes, reason } = body;
 
-    const unit = await prisma.toolUnit.findUnique({
-      where: { id },
-      include: { tool: true },
-    });
-
-    if (!unit) {
-      return NextResponse.json({ error: 'Unit tool tidak ditemukan.' }, { status: 404 });
-    }
-
     if (action === 'RESHARPEN') {
-      if (unit.status === 'DIPINJAM' || unit.status === 'DISIAPKAN') {
-        return NextResponse.json(
-          { error: 'Unit sedang dipinjam atau disiapkan. Kembalikan terlebih dahulu sebelum reset asah.' },
-          { status: 400 }
-        );
-      }
-      if (unit.status === 'HILANG') {
-        return NextResponse.json(
-          { error: 'Unit berstatus HILANG/afkir tidak dapat direset asah.' },
-          { status: 400 }
-        );
-      }
-
-      const nextMaxLife =
-        maxLifeMinutes !== undefined && parseInt(String(maxLifeMinutes), 10) >= 10
-          ? parseInt(String(maxLifeMinutes), 10)
-          : unit.maxLifeMinutes;
-
-      const updated = await prisma.$transaction(async (tx) => {
-        const res = await tx.toolUnit.update({
+      const result = await prisma.$transaction(async (tx) => {
+        const unit = await tx.toolUnit.findUnique({
           where: { id },
+          include: { tool: true },
+        });
+
+        if (!unit) {
+          return { status: 404 as const, error: 'Unit tool tidak ditemukan.' };
+        }
+        if (unit.status === 'DIPINJAM' || unit.status === 'DISIAPKAN') {
+          return {
+            status: 400 as const,
+            error: 'Unit sedang dipinjam atau disiapkan. Kembalikan terlebih dahulu sebelum reset asah.',
+          };
+        }
+        if (unit.status === 'HILANG') {
+          return {
+            status: 400 as const,
+            error: 'Unit berstatus HILANG/afkir tidak dapat direset asah.',
+          };
+        }
+
+        const nextMaxLife =
+          maxLifeMinutes !== undefined && parseInt(String(maxLifeMinutes), 10) >= 10
+            ? parseInt(String(maxLifeMinutes), 10)
+            : unit.maxLifeMinutes;
+
+        const claimed = await tx.toolUnit.updateMany({
+          where: { id, status: unit.status },
           data: {
             maxLifeMinutes: nextMaxLife,
             remainingLifeMinutes: nextMaxLife,
@@ -58,6 +57,11 @@ export async function PATCH(
             notes: notes?.trim() || `Diasah ulang & reset umur pakai (${nextMaxLife} menit)`,
           },
         });
+        if (claimed.count !== 1) {
+          throw new Error('Status unit berubah oleh permintaan lain. Silakan muat ulang dan coba lagi.');
+        }
+
+        const res = await tx.toolUnit.findUniqueOrThrow({ where: { id } });
 
         await tx.toolUsageLog.create({
           data: {
@@ -74,6 +78,7 @@ export async function PATCH(
           },
         });
 
+        const freshTool = await tx.tool.findUnique({ where: { id: unit.toolId } });
         const remainingProblemUnits = await tx.toolUnit.count({
           where: {
             toolId: unit.toolId,
@@ -81,9 +86,8 @@ export async function PATCH(
           },
         });
         const wasRepairUnit = unit.status === 'PERLU_ASAH' || unit.status === 'RUSAK';
-        const nextRepairStock = wasRepairUnit
-          ? Math.max(0, unit.tool.repairStock - 1)
-          : unit.tool.repairStock;
+        const baseRepairStock = freshTool?.repairStock ?? unit.tool.repairStock;
+        const nextRepairStock = wasRepairUnit ? Math.max(0, baseRepairStock - 1) : baseRepairStock;
 
         await tx.tool.update({
           where: { id: unit.toolId },
@@ -107,10 +111,13 @@ export async function PATCH(
           },
         });
 
-        return res;
+        return { status: 200 as const, data: res };
       });
 
-      return NextResponse.json({ success: true, data: updated });
+      if (result.status !== 200) {
+        return NextResponse.json({ error: result.error }, { status: result.status });
+      }
+      return NextResponse.json({ success: true, data: result.data });
     }
 
     if (action === 'ADJUSTMENT') {
@@ -122,20 +129,23 @@ export async function PATCH(
         );
       }
 
-      const targetRem = parseInt(String(remainingLifeMinutes ?? ''), 10);
-      if (isNaN(targetRem) || targetRem < 0 || targetRem > unit.maxLifeMinutes) {
-        return NextResponse.json(
-          {
+      const result = await prisma.$transaction(async (tx) => {
+        const unit = await tx.toolUnit.findUnique({ where: { id } });
+        if (!unit) {
+          return { status: 404 as const, error: 'Unit tool tidak ditemukan.' };
+        }
+
+        const targetRem = parseInt(String(remainingLifeMinutes ?? ''), 10);
+        if (isNaN(targetRem) || targetRem < 0 || targetRem > unit.maxLifeMinutes) {
+          return {
+            status: 400 as const,
             error: `Sisa umur pakai hasil penyesuaian harus antara 0 sampai ${unit.maxLifeMinutes} menit.`,
-          },
-          { status: 400 }
-        );
-      }
+          };
+        }
 
-      const deltaUsed = unit.remainingLifeMinutes - targetRem;
-      const nextUsedTotal = Math.max(0, unit.usedLifeMinutes + deltaUsed);
+        const deltaUsed = unit.remainingLifeMinutes - targetRem;
+        const nextUsedTotal = Math.max(0, unit.usedLifeMinutes + deltaUsed);
 
-      const updated = await prisma.$transaction(async (tx) => {
         const res = await tx.toolUnit.update({
           where: { id },
           data: {
@@ -167,10 +177,18 @@ export async function PATCH(
           },
         });
 
-        return res;
+        return { status: 200 as const, data: res };
       });
 
-      return NextResponse.json({ success: true, data: updated });
+      if (result.status !== 200) {
+        return NextResponse.json({ error: result.error }, { status: result.status });
+      }
+      return NextResponse.json({ success: true, data: result.data });
+    }
+
+    const existingUnit = await prisma.toolUnit.findUnique({ where: { id }, select: { id: true } });
+    if (!existingUnit) {
+      return NextResponse.json({ error: 'Unit tool tidak ditemukan.' }, { status: 404 });
     }
 
     const updated = await prisma.toolUnit.update({

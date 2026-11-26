@@ -17,6 +17,7 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const nik = searchParams.get('nik');
     const search = searchParams.get('search');
+    const compact = searchParams.get('compact') === '1';
 
     if (nik) {
       const cleanLookup = nik.trim();
@@ -78,11 +79,12 @@ export async function GET(request: Request) {
           ];
     }
 
-    const employees = isOperator
+    const employees = isOperator || compact
       ? await prisma.employee.findMany({
           where,
           select: {
             id: true,
+            ...(isOperator ? {} : { nik: true, phone: true, email: true }),
             employeeCode: true,
             name: true,
             role: true,
@@ -90,7 +92,7 @@ export async function GET(request: Request) {
             shift: true,
             status: true,
           },
-          orderBy: { name: 'asc' },
+          orderBy: isOperator ? { name: 'asc' } : { nik: 'asc' },
         })
       : await prisma.employee.findMany({
           where,
@@ -378,17 +380,25 @@ export async function PUT(request: Request) {
     }
 
     if (status === 'NONAKTIF') {
-      const activeLoans = await prisma.loanTransaction.count({
-        where: {
-          employeeId: id,
-          status: { not: 'SELESAI' },
-        },
-      });
+      const [activeLoans, activeHeldItems] = await Promise.all([
+        prisma.loanTransaction.count({
+          where: {
+            employeeId: id,
+            status: { not: 'SELESAI' },
+          },
+        }),
+        prisma.loanItem.count({
+          where: {
+            currentHolderId: id,
+            status: 'DIPINJAM',
+          },
+        }),
+      ]);
 
-      if (activeLoans > 0) {
+      if (activeLoans > 0 || activeHeldItems > 0) {
         return NextResponse.json(
           {
-            error: `Tidak dapat menonaktifkan karyawan! Karyawan masih memiliki ${activeLoans} peminjaman aktif yang belum dikembalikan. Kembalikan semua barang terlebih dahulu.`,
+            error: `Tidak dapat menonaktifkan karyawan! Karyawan masih memiliki ${Math.max(activeLoans, activeHeldItems)} pinjaman atau penguasaan unit aktif (termasuk hasil oper shift) yang belum dikembalikan.`,
           },
           { status: 400 }
         );

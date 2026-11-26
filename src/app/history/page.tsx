@@ -251,7 +251,7 @@ export default function HistoryPage() {
 
   const getExportUrl = () => {
     if (activeTab === 'riwayat') return '/api/excel/export?type=loans';
-    if (activeTab === 'pemakaian') return '/api/excel/export?type=tools';
+    if (activeTab === 'pemakaian') return '/api/excel/export?type=usage';
     if (activeTab === 'keterlambatan') return '/api/excel/export?type=overdue';
     return '/api/excel/export?type=lifespan';
   };

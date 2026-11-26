@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
+import dynamic from 'next/dynamic';
 import { AppShell } from '@/components/layout/AppShell';
 import { useToast } from '@/components/ui/Toast';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
@@ -9,7 +10,11 @@ import { SkeletonTable } from '@/components/ui/SkeletonTable';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { RefreshButton } from '@/components/ui/RefreshButton';
 import { ExpandableMetaLine } from '@/components/ui/ExpandableMetaLine';
-import { ImportExcelModal } from '@/components/modals/ImportExcelModal';
+
+const ImportExcelModal = dynamic(
+  () => import('@/components/modals/ImportExcelModal').then((m) => m.ImportExcelModal),
+  { ssr: false }
+);
 
 interface Inventory {
   id: string;
@@ -901,11 +906,13 @@ export default function MasterInventoryPage() {
         </div>
       )}
       {/* Modal Import Excel */}
-      <ImportExcelModal
-        isOpen={isImportOpen}
-        onClose={() => setIsImportOpen(false)}
-        onSuccess={fetchInventories}
-      />
+      {isImportOpen && (
+        <ImportExcelModal
+          isOpen={true}
+          onClose={() => setIsImportOpen(false)}
+          onSuccess={fetchInventories}
+        />
+      )}
     </AppShell>
   );
 }

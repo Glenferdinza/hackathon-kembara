@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
+import { parsePaginationParams } from '@/lib/pagination';
 
 export async function GET(request: Request) {
   try {
@@ -18,9 +19,7 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const tab = searchParams.get('tab') || 'transactions'; // transactions, usage, delinquency, lifespan, audit
     const search = searchParams.get('search') || '';
-    const page = parseInt(searchParams.get('page') || '1', 10);
-    const limit = parseInt(searchParams.get('limit') || '15', 10);
-    const skip = (page - 1) * limit;
+    const { page, limit, skip } = parsePaginationParams(searchParams, 15);
 
     // 1. RIWAYAT TRANSAKSI (HAL. 8 - TAB 1)
     if (tab === 'transactions') {
@@ -89,54 +88,109 @@ export async function GET(request: Request) {
 
     // 2. PEMAKAIAN & FREKUENSI (HAL. 8 - TAB 2)
     if (tab === 'usage') {
-      const allLoanItems = await prisma.loanItem.findMany({
-        include: {
-          tool: { select: { id: true, code: true, name: true, category: { select: { name: true } }, totalStock: true, availableStock: true, minStock: true } },
-          inventory: { select: { id: true, code: true, name: true, category: { select: { name: true } }, brand: true, totalStock: true, availableStock: true, minStock: true } },
-        },
-      });
+      const [toolGroups, invGroups] = await Promise.all([
+        prisma.loanItem.groupBy({
+          by: ['toolId'],
+          where: { toolId: { not: null } },
+          _count: { _all: true },
+          _sum: { quantity: true },
+        }),
+        prisma.loanItem.groupBy({
+          by: ['inventoryId'],
+          where: { inventoryId: { not: null } },
+          _count: { _all: true },
+          _sum: { quantity: true },
+        }),
+      ]);
 
-      const usageMap: Record<string, {
-        code: string;
-        name: string;
-        category: string;
-        type: string;
-        brand: string;
-        totalStock: number;
-        availableStock: number;
-        minStock: number;
-        timesBorrowed: number;
-        totalQtyBorrowed: number;
-      }> = {};
+      const toolIds = toolGroups
+        .map((g) => g.toolId)
+        .filter((id): id is string => Boolean(id));
+      const invIds = invGroups
+        .map((g) => g.inventoryId)
+        .filter((id): id is string => Boolean(id));
 
-      allLoanItems.forEach((item) => {
-        const itemObj = item.tool || item.inventory;
-        if (!itemObj) return;
-        const key = itemObj.code;
-        if (!usageMap[key]) {
-          usageMap[key] = {
-            code: itemObj.code,
-            name: itemObj.name,
-            category: itemObj.category?.name || '-',
-            type: itemObj.category?.name || '-',
-            brand: item.inventory?.brand || '-',
-            totalStock: itemObj.totalStock,
-            availableStock: itemObj.availableStock,
-            minStock: itemObj.minStock ?? 0,
-            timesBorrowed: 0,
-            totalQtyBorrowed: 0,
-          };
-        }
-        usageMap[key].timesBorrowed += 1;
-        usageMap[key].totalQtyBorrowed += item.quantity;
-      });
+      const [usedTools, usedInvs] = await Promise.all([
+        toolIds.length > 0
+          ? prisma.tool.findMany({
+              where: { id: { in: toolIds } },
+              select: {
+                id: true,
+                code: true,
+                name: true,
+                category: { select: { name: true } },
+                totalStock: true,
+                availableStock: true,
+                minStock: true,
+              },
+            })
+          : Promise.resolve([]),
+        invIds.length > 0
+          ? prisma.inventory.findMany({
+              where: { id: { in: invIds } },
+              select: {
+                id: true,
+                code: true,
+                name: true,
+                category: { select: { name: true } },
+                brand: true,
+                totalStock: true,
+                availableStock: true,
+                minStock: true,
+              },
+            })
+          : Promise.resolve([]),
+      ]);
 
-      let usageList = Object.values(usageMap);
+      const toolMap = new Map(usedTools.map((t) => [t.id, t]));
+      const invMap = new Map(usedInvs.map((i) => [i.id, i]));
+
+      let usageList = [
+        ...toolGroups
+          .map((g) => {
+            const tool = g.toolId ? toolMap.get(g.toolId) : undefined;
+            if (!tool) return null;
+            return {
+              code: tool.code,
+              name: tool.name,
+              category: tool.category?.name || '-',
+              type: tool.category?.name || '-',
+              brand: '-',
+              totalStock: tool.totalStock,
+              availableStock: tool.availableStock,
+              minStock: tool.minStock ?? 0,
+              timesBorrowed: g._count._all,
+              totalQtyBorrowed: g._sum.quantity ?? 0,
+            };
+          })
+          .filter((row): row is NonNullable<typeof row> => Boolean(row)),
+        ...invGroups
+          .map((g) => {
+            const inv = g.inventoryId ? invMap.get(g.inventoryId) : undefined;
+            if (!inv) return null;
+            return {
+              code: inv.code,
+              name: inv.name,
+              category: inv.category?.name || '-',
+              type: inv.category?.name || '-',
+              brand: inv.brand || '-',
+              totalStock: inv.totalStock,
+              availableStock: inv.availableStock,
+              minStock: inv.minStock ?? 0,
+              timesBorrowed: g._count._all,
+              totalQtyBorrowed: g._sum.quantity ?? 0,
+            };
+          })
+          .filter((row): row is NonNullable<typeof row> => Boolean(row)),
+      ];
+
       if (search) {
-        usageList = usageList.filter((u) =>
-          u.code.toLowerCase().includes(search.toLowerCase()) ||
-          u.name.toLowerCase().includes(search.toLowerCase()) ||
-          u.category.toLowerCase().includes(search.toLowerCase())
+        const lowerSearch = search.toLowerCase();
+        usageList = usageList.filter(
+          (u) =>
+            u.code.toLowerCase().includes(lowerSearch) ||
+            u.name.toLowerCase().includes(lowerSearch) ||
+            u.category.toLowerCase().includes(lowerSearch)
         );
       }
       usageList.sort((a, b) => b.totalQtyBorrowed - a.totalQtyBorrowed);
@@ -151,20 +205,51 @@ export async function GET(request: Request) {
     if (tab === 'delinquency') {
       const now = new Date();
       const employees = await prisma.employee.findMany({
-        include: {
+        where: {
+          loans: {
+            some: {
+              OR: [
+                { status: { not: 'SELESAI' }, expectedReturnDate: { lt: now } },
+                { status: 'SELESAI', actualReturnDate: { not: null } },
+              ],
+            },
+          },
+          ...(search
+            ? {
+                OR: [
+                  { name: { contains: search, mode: 'insensitive' } },
+                  { nik: { contains: search, mode: 'insensitive' } },
+                  { employeeCode: { contains: search, mode: 'insensitive' } },
+                ],
+              }
+            : {}),
+        },
+        select: {
+          id: true,
+          nik: true,
+          employeeCode: true,
+          name: true,
+          department: true,
+          shift: true,
+          phone: true,
+          status: true,
           loans: {
             where: {
               OR: [
-                { status: { not: 'SELESAI' } },
-                {
-                  status: 'SELESAI',
-                  actualReturnDate: { not: null },
-                },
+                { status: { not: 'SELESAI' }, expectedReturnDate: { lt: now } },
+                { status: 'SELESAI', actualReturnDate: { not: null } },
               ],
             },
-            include: {
+            select: {
+              transactionNumber: true,
+              expectedReturnDate: true,
+              actualReturnDate: true,
+              status: true,
               items: {
-                include: { tool: true, inventory: true },
+                select: {
+                  tool: { select: { name: true } },
+                  inventory: { select: { name: true } },
+                },
               },
             },
           },
@@ -200,14 +285,7 @@ export async function GET(request: Request) {
             })),
           };
         })
-        .filter(
-          (d) =>
-            d.totalLateCount > 0 &&
-            (!search ||
-              d.name.toLowerCase().includes(search.toLowerCase()) ||
-              d.nik.toLowerCase().includes(search.toLowerCase()) ||
-              Boolean(d.employeeCode && d.employeeCode.toLowerCase().includes(search.toLowerCase())))
-        )
+        .filter((d) => d.totalLateCount > 0)
         .sort((a, b) => b.currentOverdueCount - a.currentOverdueCount || b.totalLateCount - a.totalLateCount);
 
       return NextResponse.json({

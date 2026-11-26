@@ -321,3 +321,10 @@ DO $$ BEGIN
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
 
+CREATE INDEX IF NOT EXISTS "Tool_status_code_idx" ON "Tool"("status", "code");
+CREATE INDEX IF NOT EXISTS "Inventory_status_code_idx" ON "Inventory"("status", "code");
+CREATE INDEX IF NOT EXISTS "ToolUnit_status_idx" ON "ToolUnit"("status");
+CREATE INDEX IF NOT EXISTS "ToolUnit_supplierCode_idx" ON "ToolUnit"("supplierCode");
+CREATE INDEX IF NOT EXISTS "LoanTransaction_status_expectedReturnDate_idx" ON "LoanTransaction"("status", "expectedReturnDate");
+CREATE INDEX IF NOT EXISTS "Notification_targetRole_createdAt_idx" ON "Notification"("targetRole", "createdAt");
+CREATE INDEX IF NOT EXISTS "Notification_employeeId_targetRole_createdAt_idx" ON "Notification"("employeeId", "targetRole", "createdAt");
