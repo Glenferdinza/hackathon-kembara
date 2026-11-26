@@ -35,13 +35,13 @@ export default function OperatorChangePasswordPage() {
         const res = await fetch('/api/auth');
         if (!active) return;
         if (!res.ok) {
-          router.replace('/login?mode=operator');
+          router.replace('/operator/login');
           return;
         }
         const json = await res.json();
         const u = json.user as SessionUser | null;
         if (!u) {
-          router.replace('/login?mode=operator');
+          router.replace('/operator/login');
           return;
         }
         if (!u.mustChangePassword) {
@@ -50,7 +50,7 @@ export default function OperatorChangePasswordPage() {
         }
         setUser(u);
       } catch {
-        if (active) router.replace('/login?mode=operator');
+        if (active) router.replace('/operator/login');
       } finally {
         if (active) setChecking(false);
       }
@@ -122,7 +122,7 @@ export default function OperatorChangePasswordPage() {
       }
       await fetch('/api/auth', { method: 'DELETE' });
     } finally {
-      router.replace('/login?mode=operator');
+      router.replace('/operator/login');
     }
   };
 

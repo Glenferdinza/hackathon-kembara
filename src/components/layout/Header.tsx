@@ -465,7 +465,7 @@ export function Header({
     });
     if (!ok) return;
     const logoutDest =
-      effectiveRole === 'OPERATOR' ? '/login?mode=operator' : '/login?mode=admin';
+      effectiveRole === 'OPERATOR' ? '/operator/login' : '/login?mode=admin';
     try {
       await unsubscribeCurrentPushDevice();
       if (typeof window !== 'undefined') {
