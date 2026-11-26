@@ -1,20 +1,117 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
+import { resolveUsageWindowInput } from '@/lib/usage-time';
+
+export async function GET(request: Request) {
+  try {
+    const session = await getSession();
+    if (!session || !session.id) {
+      return NextResponse.json({ error: 'Sesi autentikasi tidak valid.' }, { status: 401 });
+    }
+    if (session.role === 'OPERATOR') {
+      return NextResponse.json(
+        { error: 'Akses ditolak. Endpoint ini khusus Admin Tool Room.' },
+        { status: 403 }
+      );
+    }
+
+    const { searchParams } = new URL(request.url);
+    const search = (searchParams.get('search') || '').trim();
+    const limit = Math.min(100, Math.max(1, parseInt(searchParams.get('limit') || '40', 10) || 40));
+
+    const where: Record<string, unknown> = {};
+    if (search) {
+      where.OR = [
+        { returnNumber: { contains: search, mode: 'insensitive' } },
+        { loanTransaction: { transactionNumber: { contains: search, mode: 'insensitive' } } },
+        { loanTransaction: { employee: { name: { contains: search, mode: 'insensitive' } } } },
+        { loanTransaction: { employee: { nik: { contains: search, mode: 'insensitive' } } } },
+      ];
+    }
+
+    const returns = await prisma.returnTransaction.findMany({
+      where,
+      include: {
+        admin: { select: { id: true, name: true, email: true } },
+        loanTransaction: {
+          include: {
+            employee: { select: { id: true, nik: true, name: true, department: true } },
+            items: {
+              include: {
+                tool: { select: { id: true, code: true, name: true } },
+                inventory: { select: { id: true, code: true, name: true } },
+                toolUnit: { select: { id: true, unitCode: true, maxLifeMinutes: true, remainingLifeMinutes: true } },
+              },
+            },
+          },
+        },
+        usageLogs: {
+          include: {
+            toolUnit: { select: { id: true, unitCode: true, maxLifeMinutes: true, remainingLifeMinutes: true } },
+            employee: { select: { id: true, nik: true, name: true } },
+          },
+        },
+      },
+      orderBy: { returnDate: 'desc' },
+      take: limit,
+    });
+
+    return NextResponse.json({ data: returns });
+  } catch (err) {
+    return NextResponse.json(
+      { error: 'Gagal memuat riwayat pengembalian: ' + String(err) },
+      { status: 500 }
+    );
+  }
+}
+
+interface ReturnItemInput {
+  loanItemId: string;
+  quantity?: number | string;
+  condition?: string;
+  usedMinutes?: number | string;
+  startTime?: string | null;
+  endTime?: string | null;
+  usageStartAt?: string | null;
+  usageEndAt?: string | null;
+  isUnused?: boolean;
+  returnRequestId?: string;
+}
 
 export async function POST(request: Request) {
   try {
     const session = await getSession();
-    const body = await request.json();
-
-    const { loanTransactionId, condition = 'BAIK', returnItems, notes } = body;
-
-    if (!loanTransactionId || !returnItems || !Array.isArray(returnItems) || returnItems.length === 0) {
-      return NextResponse.json({ error: 'ID transaksi peminjaman dan daftar unit yang dikembalikan wajib diisi.' }, { status: 400 });
-    }
-
     if (!session || !session.id) {
       return NextResponse.json({ error: 'Akses ditolak. Sesi autentikasi tidak valid.' }, { status: 401 });
+    }
+    if (session.role === 'OPERATOR') {
+      return NextResponse.json(
+        { error: 'Akses ditolak. Verifikasi fisik pengembalian hanya boleh dilakukan oleh Admin Tool Room.' },
+        { status: 403 }
+      );
+    }
+
+    const body = await request.json();
+    const {
+      loanTransactionId,
+      condition = 'BAIK',
+      returnItems,
+      notes,
+      returnRequestId: topLevelReturnRequestId,
+    } = body as {
+      loanTransactionId?: string;
+      condition?: string;
+      returnItems?: ReturnItemInput[];
+      notes?: string;
+      returnRequestId?: string;
+    };
+
+    if (!loanTransactionId || !returnItems || !Array.isArray(returnItems) || returnItems.length === 0) {
+      return NextResponse.json(
+        { error: 'ID transaksi peminjaman dan daftar unit yang dikembalikan wajib diisi.' },
+        { status: 400 }
+      );
     }
 
     const admin = await prisma.user.findUnique({ where: { id: session.id } });
@@ -34,7 +131,6 @@ export async function POST(request: Request) {
     const returnNumber = `RET-${datePrefix}-${String(lastSeq + 1).padStart(4, '0')}`;
 
     const result = await prisma.$transaction(async (tx) => {
-      // 1. Fetch loan transaction with items
       const loan = await tx.loanTransaction.findUnique({
         where: { id: loanTransactionId },
         include: {
@@ -51,11 +147,26 @@ export async function POST(request: Request) {
         throw new Error('Transaksi ini sudah berstatus SELESAI.');
       }
 
-      let totalReturnedQty = 0;
+      // Validasi & hitung rentang waktu pakai seluruh item sebelum menulis ReturnTransaction
       const seenLoanItemIds = new Set<string>();
+      const preparedItems: Array<{
+        loanItem: (typeof loan.items)[number];
+        qtyToReturn: number;
+        itemCondition: string;
+        usedMinutes: number;
+        usageStartAt: Date | null;
+        usageEndAt: Date | null;
+        isUnused: boolean;
+        returnRequestId?: string;
+      }> = [];
+
+      let totalReturnedQty = 0;
+      let totalUsedMinutes = 0;
+      let primaryUsageStart: Date | null = null;
+      let primaryUsageEnd: Date | null = null;
+      let allUnused = true;
       const returnedConditions: string[] = [];
 
-      // 2. Process each returned item
       for (const ret of returnItems) {
         if (!ret.loanItemId || seenLoanItemIds.has(ret.loanItemId)) {
           throw new Error('Duplikasi atau ID item pengembalian tidak valid.');
@@ -67,13 +178,12 @@ export async function POST(request: Request) {
           throw new Error(`Item peminjaman dengan ID ${ret.loanItemId} tidak ditemukan pada transaksi ini.`);
         }
 
-        const qtyToReturn = parseInt(ret.quantity || '1', 10);
+        const qtyToReturn = parseInt(String(ret.quantity ?? '1'), 10);
         const remainingToReturn = loanItem.quantity - loanItem.returnedQuantity;
 
-        if (qtyToReturn <= 0) {
+        if (isNaN(qtyToReturn) || qtyToReturn <= 0) {
           throw new Error('Jumlah unit pengembalian harus lebih dari 0.');
         }
-
         if (qtyToReturn > remainingToReturn) {
           throw new Error(
             `Jumlah pengembalian (${qtyToReturn}) melebihi sisa pinjaman (${remainingToReturn}) untuk item terkait!`
@@ -82,14 +192,79 @@ export async function POST(request: Request) {
 
         const itemCondition = ret.condition || condition || 'BAIK';
         returnedConditions.push(itemCondition);
-        const usedMinutes = Math.max(0, parseInt(String(ret.usedMinutes ?? '0'), 10) || 0);
+
+        const parsedUsage = resolveUsageWindowInput({
+          isUnused: Boolean(ret.isUnused),
+          startTime: ret.startTime,
+          endTime: ret.endTime,
+          usageStartAt: ret.usageStartAt,
+          usageEndAt: ret.usageEndAt,
+          usedMinutes: ret.usedMinutes,
+          referenceDate: new Date(),
+        });
+
+        if (parsedUsage.error) {
+          throw new Error(parsedUsage.error);
+        }
+
+        totalReturnedQty += qtyToReturn;
+        totalUsedMinutes += parsedUsage.usedMinutes;
+        if (!parsedUsage.isUnused && parsedUsage.usedMinutes > 0) {
+          allUnused = false;
+        }
+        if (!primaryUsageStart && parsedUsage.usageStartAt) {
+          primaryUsageStart = parsedUsage.usageStartAt;
+        }
+        if (parsedUsage.usageEndAt) {
+          primaryUsageEnd = parsedUsage.usageEndAt;
+        }
+
+        preparedItems.push({
+          loanItem,
+          qtyToReturn,
+          itemCondition,
+          usedMinutes: parsedUsage.usedMinutes,
+          usageStartAt: parsedUsage.usageStartAt,
+          usageEndAt: parsedUsage.usageEndAt,
+          isUnused: parsedUsage.isUnused,
+          returnRequestId: ret.returnRequestId || topLevelReturnRequestId,
+        });
+      }
+
+      const resolvedTxCondition = returnedConditions.includes('HILANG')
+        ? 'HILANG'
+        : returnedConditions.includes('RUSAK')
+        ? 'RUSAK'
+        : returnedConditions.includes('PERLU_ASAH') || returnedConditions.includes('AUS')
+        ? 'PERLU_ASAH'
+        : returnedConditions[0] || condition || 'BAIK';
+
+      // Buat ReturnTransaction terlebih dahulu agar ID-nya langsung tertaut ke ToolUsageLog
+      const returnTx = await tx.returnTransaction.create({
+        data: {
+          returnNumber,
+          loanTransactionId: loan.id,
+          adminId: admin.id,
+          returnDate: new Date(),
+          condition: resolvedTxCondition,
+          quantity: totalReturnedQty,
+          usedMinutes: totalUsedMinutes,
+          usageStartAt: primaryUsageStart,
+          usageEndAt: primaryUsageEnd,
+          isUnused: allUnused && totalUsedMinutes === 0,
+          trackingSource: 'MANUAL',
+          notes: notes?.trim() || null,
+        },
+      });
+
+      for (const prep of preparedItems) {
+        const { loanItem, qtyToReturn, itemCondition, usedMinutes, usageStartAt, usageEndAt, isUnused } = prep;
         const isRepairCondition =
           itemCondition === 'PERLU_ASAH' ||
           itemCondition === 'AUS' ||
           itemCondition === 'RUSAK' ||
           itemCondition === 'PERBAIKAN';
 
-        // Update Tool or Inventory physical stock
         if (loanItem.itemType === 'TOOL' && loanItem.toolId) {
           const tool = await tx.tool.findUnique({ where: { id: loanItem.toolId } });
           if (!tool) throw new Error('Tool tidak ditemukan di database.');
@@ -97,7 +272,6 @@ export async function POST(request: Request) {
           const newBorrowed = Math.max(0, tool.borrowedStock - qtyToReturn);
 
           if (itemCondition === 'BAIK') {
-            // Restore to available stock
             await tx.tool.update({
               where: { id: tool.id },
               data: {
@@ -106,7 +280,6 @@ export async function POST(request: Request) {
               },
             });
           } else if (isRepairCondition) {
-            // Move to repair stock, NOT available stock (Perlu asah / perawatan)
             await tx.tool.update({
               where: { id: tool.id },
               data: {
@@ -116,7 +289,6 @@ export async function POST(request: Request) {
               },
             });
           } else {
-            // HILANG / AFKIR
             await tx.tool.update({
               where: { id: tool.id },
               data: {
@@ -127,7 +299,6 @@ export async function POST(request: Request) {
             });
           }
 
-          // Update individual ToolUnit & ToolUsageLog jika terikat unit QR
           if (loanItem.toolUnitId) {
             const unit = await tx.toolUnit.findUnique({ where: { id: loanItem.toolUnitId } });
             if (unit) {
@@ -150,19 +321,26 @@ export async function POST(request: Request) {
                 },
               });
 
-              if (usedMinutes > 0) {
-                await tx.toolUsageLog.create({
-                  data: {
-                    toolUnitId: unit.id,
-                    employeeId: loanItem.currentHolderId || loan.employeeId,
-                    loanTransactionId: loan.id,
-                    usedMinutes,
-                    remainingAfter,
-                    actionType: 'RETURN',
-                    notes: `Pengembalian (${itemCondition}) via ${returnNumber}`,
-                  },
-                });
-              }
+              // Selalu catat ToolUsageLog termasuk jika 0 menit / belum dipakai
+              await tx.toolUsageLog.create({
+                data: {
+                  toolUnitId: unit.id,
+                  employeeId: loanItem.currentHolderId || loan.employeeId,
+                  loanTransactionId: loan.id,
+                  loanItemId: loanItem.id,
+                  returnTransactionId: returnTx.id,
+                  usedMinutes,
+                  remainingAfter,
+                  usageStartAt,
+                  usageEndAt,
+                  isUnused,
+                  trackingSource: 'MANUAL',
+                  actionType: 'RETURN',
+                  notes: isUnused
+                    ? `Pengembalian (${itemCondition}) via ${returnNumber} - Belum sempat dipakai (0 menit)`
+                    : `Pengembalian (${itemCondition}) via ${returnNumber}`,
+                },
+              });
 
               const alertPct = tool.lifeAlertPercent || 15;
               const pctLeft = unit.maxLifeMinutes > 0 ? (remainingAfter / unit.maxLifeMinutes) * 100 : 100;
@@ -220,7 +398,20 @@ export async function POST(request: Request) {
           data: { status: 'CANCELLED', respondedAt: new Date() },
         });
 
-        // Update LoanItem returned quantity
+        // Tandai ReturnRequest Operator yang menunggu sebagai DITERIMA_ADMIN
+        await tx.returnRequest.updateMany({
+          where: {
+            ...(prep.returnRequestId ? { id: prep.returnRequestId } : { loanItemId: loanItem.id }),
+            status: 'MENUNGGU_VERIFIKASI_ADMIN',
+          },
+          data: {
+            status: 'DITERIMA_ADMIN',
+            verifiedById: admin.id,
+            verifiedAt: new Date(),
+            returnTransactionId: returnTx.id,
+          },
+        });
+
         const newReturnedQty = loanItem.returnedQuantity + qtyToReturn;
         const isItemComplete = newReturnedQty >= loanItem.quantity;
 
@@ -237,32 +428,8 @@ export async function POST(request: Request) {
               : 'DIPINJAM',
           },
         });
-
-        totalReturnedQty += qtyToReturn;
       }
 
-      const resolvedTxCondition = returnedConditions.includes('HILANG')
-        ? 'HILANG'
-        : returnedConditions.includes('RUSAK')
-        ? 'RUSAK'
-        : returnedConditions.includes('PERLU_ASAH') || returnedConditions.includes('AUS')
-        ? 'PERLU_ASAH'
-        : returnedConditions[0] || condition || 'BAIK';
-
-      // 3. Create ReturnTransaction
-      const returnTx = await tx.returnTransaction.create({
-        data: {
-          returnNumber,
-          loanTransactionId: loan.id,
-          adminId: admin.id,
-          returnDate: new Date(),
-          condition: resolvedTxCondition,
-          quantity: totalReturnedQty,
-          notes: notes?.trim() || null,
-        },
-      });
-
-      // 4. Check if the entire loan is now completed
       const updatedItems = await tx.loanItem.findMany({
         where: { loanTransactionId: loan.id },
       });
@@ -279,13 +446,12 @@ export async function POST(request: Request) {
         });
       }
 
-      // 5. Audit Log
       await tx.auditLog.create({
         data: {
           action: 'KEMBALI_TOOL',
           adminId: admin.id,
           adminName: admin.name,
-          details: `Verifikasi pengembalian ${returnNumber} untuk transaksi ${loan.transactionNumber} (${totalReturnedQty} unit, kondisi: ${resolvedTxCondition}). Status transaksi: ${allDone ? 'SELESAI' : 'PENGEMBALIAN_PARSIAL'}`,
+          details: `Verifikasi pengembalian ${returnNumber} untuk transaksi ${loan.transactionNumber} (${totalReturnedQty} unit, kondisi: ${resolvedTxCondition}, pakai: ${totalUsedMinutes} mnt). Status transaksi: ${allDone ? 'SELESAI' : 'PENGEMBALIAN_PARSIAL'}`,
         },
       });
 

@@ -16,6 +16,7 @@ export async function GET(request: Request) {
         incomingHandovers: [],
         readyRequests: [],
         waitingAdminRequests: [],
+        pendingReturnRequests: [],
         heldItems: [],
         criticalLifeCount: 0,
         recentNotifications: [],
@@ -33,7 +34,14 @@ export async function GET(request: Request) {
       return NextResponse.json({ pendingActionCount: handoverCnt + readyCnt });
     }
 
-    const [incomingHandovers, readyRequestsRaw, waitingAdminRequests, heldItems, recentNotifications] = await Promise.all([
+    const [
+      incomingHandovers,
+      readyRequestsRaw,
+      waitingAdminRequests,
+      pendingReturnRequests,
+      heldItems,
+      recentNotifications,
+    ] = await Promise.all([
       prisma.shiftHandover.findMany({
         where: { toEmployeeId: empId, status: 'PENDING' },
         include: {
@@ -84,6 +92,19 @@ export async function GET(request: Request) {
         },
         orderBy: { createdAt: 'desc' },
       }),
+      prisma.returnRequest.findMany({
+        where: { employeeId: empId, status: 'MENUNGGU_VERIFIKASI_ADMIN' },
+        include: {
+          toolUnit: { select: { unitCode: true } },
+          loanItem: {
+            include: {
+              tool: { select: { code: true, name: true } },
+              inventory: { select: { code: true, name: true } },
+            },
+          },
+        },
+        orderBy: { createdAt: 'desc' },
+      }),
       prisma.loanItem.findMany({
         where: {
           status: 'DIPINJAM',
@@ -123,6 +144,10 @@ export async function GET(request: Request) {
             include: {
               toEmployee: { select: { id: true, nik: true, name: true, shift: true } },
             },
+          },
+          returnRequests: {
+            where: { status: 'MENUNGGU_VERIFIKASI_ADMIN' },
+            select: { id: true, requestNumber: true, condition: true, usedMinutes: true },
           },
         },
         orderBy: { createdAt: 'desc' },
@@ -190,6 +215,7 @@ export async function GET(request: Request) {
       incomingHandovers,
       readyRequests,
       waitingAdminRequests,
+      pendingReturnRequests,
       heldItems,
       criticalLifeCount,
       recentNotifications,

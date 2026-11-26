@@ -13,6 +13,7 @@ export interface ActiveUser {
   email: string;
   role: string;
   department: string;
+  mustChangePassword?: boolean;
   employeeId?: string | null;
   employeeNik?: string | null;
 }
@@ -54,6 +55,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           if (cached) {
             const parsed = JSON.parse(cached) as ActiveUser;
             if (parsed?.id) {
+              if (parsed.mustChangePassword && pathname !== '/operator/change-password') {
+                router.replace('/operator/change-password');
+                return;
+              }
               if (parsed.role === 'OPERATOR' && !isOperatorAllowedRoute(pathname)) {
                 router.replace('/operator');
                 return;
@@ -92,6 +97,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           setCurrentUser(user);
           if (typeof window !== 'undefined') {
             sessionStorage.setItem('ypti_erp_active_user', JSON.stringify(user));
+          }
+
+          if (user.mustChangePassword && pathname !== '/operator/change-password') {
+            router.replace('/operator/change-password');
+            return;
+          }
+          if (!user.mustChangePassword && pathname === '/operator/change-password') {
+            router.replace(user.role === 'OPERATOR' ? '/operator' : '/');
+            return;
           }
 
           // Proteksi rute portal Operator
@@ -181,7 +195,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
           />
         </svg>
-        <span className="text-xs font-medium text-slate-500 tracking-tight">
+        <span className="text-xs font-medium text-slate-600 tracking-tight">
           Memuat sesi akses sistem...
         </span>
       </div>

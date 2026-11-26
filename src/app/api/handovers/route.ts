@@ -1,12 +1,23 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
+import { resolveUsageWindowInput } from '@/lib/usage-time';
 
 export async function GET() {
   try {
     const session = await getSession();
     if (!session || !session.id) {
       return NextResponse.json({ error: 'Sesi autentikasi tidak valid.' }, { status: 401 });
+    }
+    if (session.mustChangePassword) {
+      return NextResponse.json(
+        { error: 'Wajib mengganti kata sandi awal sebelum mengakses sistem.' },
+        { status: 403 }
+      );
+    }
+
+    if (session.role === 'OPERATOR' && !session.employeeId) {
+      return NextResponse.json({ data: [] });
     }
 
     const where =
@@ -63,9 +74,26 @@ export async function POST(request: Request) {
     if (!session || !session.id) {
       return NextResponse.json({ error: 'Sesi autentikasi tidak valid.' }, { status: 401 });
     }
+    if (session.mustChangePassword) {
+      return NextResponse.json(
+        { error: 'Wajib mengganti kata sandi awal sebelum mengakses sistem.' },
+        { status: 403 }
+      );
+    }
 
     const body = await request.json();
-    const { loanItemId, toEmployeeId, usedMinutes, proofImageData, conditionNotes } = body;
+    const {
+      loanItemId,
+      toEmployeeId,
+      usedMinutes,
+      startTime,
+      endTime,
+      usageStartAt,
+      usageEndAt,
+      isUnused = false,
+      proofImageData,
+      conditionNotes,
+    } = body;
 
     if (!loanItemId || !toEmployeeId) {
       return NextResponse.json(
@@ -74,12 +102,18 @@ export async function POST(request: Request) {
       );
     }
 
-    const parsedMinutes = parseInt(String(usedMinutes ?? ''), 10);
-    if (isNaN(parsedMinutes) || parsedMinutes < 0) {
-      return NextResponse.json(
-        { error: 'Durasi pemakaian (menit) wajib diisi angka valid minimal 0.' },
-        { status: 400 }
-      );
+    const parsedUsage = resolveUsageWindowInput({
+      isUnused: Boolean(isUnused),
+      startTime,
+      endTime,
+      usageStartAt,
+      usageEndAt,
+      usedMinutes,
+      referenceDate: new Date(),
+    });
+
+    if (parsedUsage.error) {
+      return NextResponse.json({ error: parsedUsage.error }, { status: 400 });
     }
 
     if (proofImageData && String(proofImageData).length > 2_800_000) {
@@ -129,12 +163,29 @@ export async function POST(request: Request) {
       );
     }
 
-    const existingPending = await prisma.shiftHandover.findFirst({
-      where: { loanItemId, status: 'PENDING' },
-    });
+    const [existingPending, pendingReturn] = await Promise.all([
+      prisma.shiftHandover.findFirst({
+        where: { loanItemId, status: 'PENDING' },
+      }),
+      prisma.returnRequest.findFirst({
+        where: { loanItemId, status: 'MENUNGGU_VERIFIKASI_ADMIN' },
+      }),
+    ]);
+
     if (existingPending) {
       return NextResponse.json(
-        { error: `Item ini sudah memiliki pengalihan berstatus menunggu persetujuan (${existingPending.handoverNumber}).` },
+        {
+          error: `Item ini sudah memiliki pengalihan berstatus menunggu persetujuan (${existingPending.handoverNumber}).`,
+        },
+        { status: 400 }
+      );
+    }
+
+    if (pendingReturn) {
+      return NextResponse.json(
+        {
+          error: `Item ini sedang dalam antrean pengembalian (${pendingReturn.requestNumber}). Batalkan pengembalian terlebih dahulu jika ingin mengalihkan shift.`,
+        },
         { status: 400 }
       );
     }
@@ -146,10 +197,28 @@ export async function POST(request: Request) {
 
     const created = await prisma.$transaction(async (tx) => {
       let remainingAfter = loanItem.toolUnit?.remainingLifeMinutes ?? 0;
-      let recordedUsedMinutes = parsedMinutes;
+      const recordedUsedMinutes = parsedUsage.usedMinutes;
+
+      const hov = await tx.shiftHandover.create({
+        data: {
+          handoverNumber,
+          loanTransactionId: loanItem.loanTransactionId,
+          loanItemId: loanItem.id,
+          toolUnitId: loanItem.toolUnitId,
+          fromEmployeeId: activeHolderId,
+          toEmployeeId: targetEmp.id,
+          usedMinutes: recordedUsedMinutes,
+          usageStartAt: parsedUsage.usageStartAt,
+          usageEndAt: parsedUsage.usageEndAt,
+          isUnused: parsedUsage.isUnused,
+          trackingSource: 'MANUAL',
+          proofImageData: proofImageData || null,
+          conditionNotes: conditionNotes?.trim() || null,
+          status: 'PENDING',
+        },
+      });
 
       if (loanItem.toolUnitId && loanItem.toolUnit) {
-        recordedUsedMinutes = Math.min(parsedMinutes, loanItem.toolUnit.remainingLifeMinutes);
         remainingAfter = Math.max(0, loanItem.toolUnit.remainingLifeMinutes - recordedUsedMinutes);
         await tx.toolUnit.update({
           where: { id: loanItem.toolUnitId },
@@ -164,10 +233,20 @@ export async function POST(request: Request) {
             toolUnitId: loanItem.toolUnitId,
             employeeId: activeHolderId,
             loanTransactionId: loanItem.loanTransactionId,
+            loanItemId: loanItem.id,
+            handoverId: hov.id,
             usedMinutes: recordedUsedMinutes,
             remainingAfter,
+            usageStartAt: parsedUsage.usageStartAt,
+            usageEndAt: parsedUsage.usageEndAt,
+            isUnused: parsedUsage.isUnused,
+            trackingSource: 'MANUAL',
             actionType: 'HANDOVER',
-            notes: conditionNotes?.trim() || `Pemakaian sebelum dialihkan ke ${targetEmp.name}`,
+            notes:
+              conditionNotes?.trim() ||
+              (parsedUsage.isUnused
+                ? `Belum sempat dipakai (0 menit) sebelum dialihkan ke ${targetEmp.name}`
+                : `Pemakaian sebelum dialihkan ke ${targetEmp.name}`),
           },
         });
 
@@ -191,21 +270,6 @@ export async function POST(request: Request) {
         }
       }
 
-      const hov = await tx.shiftHandover.create({
-        data: {
-          handoverNumber,
-          loanTransactionId: loanItem.loanTransactionId,
-          loanItemId: loanItem.id,
-          toolUnitId: loanItem.toolUnitId,
-          fromEmployeeId: activeHolderId,
-          toEmployeeId: targetEmp.id,
-          usedMinutes: recordedUsedMinutes,
-          proofImageData: proofImageData || null,
-          conditionNotes: conditionNotes?.trim() || null,
-          status: 'PENDING',
-        },
-      });
-
       const fromHolder = await tx.employee.findUnique({ where: { id: activeHolderId } });
 
       await tx.notification.create({
@@ -224,7 +288,7 @@ export async function POST(request: Request) {
           action: 'AJUKAN_PENGALIHAN_SHIFT',
           adminId: session.id,
           adminName: fromHolder?.name || session.name || 'Operator',
-          details: `Pengajuan alih pinjam ${handoverNumber} dari ${fromHolder?.name} ke ${targetEmp.name} (Pemakaian: ${parsedMinutes} mnt, Sisa umur: ${remainingAfter} mnt).`,
+          details: `Pengajuan alih pinjam ${handoverNumber} dari ${fromHolder?.name} ke ${targetEmp.name} (Pemakaian: ${recordedUsedMinutes} mnt, Sisa umur: ${remainingAfter} mnt).`,
         },
       });
 

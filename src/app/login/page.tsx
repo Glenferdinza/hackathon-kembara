@@ -33,7 +33,11 @@ export default function LoginPage() {
         if (typeof window !== 'undefined' && json.user) {
           sessionStorage.setItem('ypti_erp_active_user', JSON.stringify(json.user));
         }
-        const targetDest = json.user?.role === 'OPERATOR' ? '/operator' : '/';
+        const targetDest = json.user?.mustChangePassword
+          ? '/operator/change-password'
+          : json.user?.role === 'OPERATOR'
+          ? '/operator'
+          : '/';
         router.push(targetDest);
         router.refresh();
       }

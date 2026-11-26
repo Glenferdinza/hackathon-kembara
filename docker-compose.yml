@@ -1,15 +1,27 @@
+# Docker Compose On-Premise 24/7 PT YPTI Tool Room ERP
+# Seluruh data persisten (PostgreSQL, Backup, Caddy, Snapshot) menggunakan bind-mount disk lokal host
+# (contoh /opt/ypti-toolroom/* di Linux atau ./data/* di Windows) — BUKAN RAM volatil / tmpfs.
+
+x-default-logging: &default-logging
+  driver: "json-file"
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   db:
     image: postgres:16-alpine
     container_name: ypti-toolroom-db
     restart: always
+    logging: *default-logging
     environment:
+      TZ: ${TZ:-Asia/Jakarta}
       POSTGRES_USER: ${POSTGRES_USER:-ypti_erp}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ypti_secret_change_me}
       POSTGRES_DB: ${POSTGRES_DB:-ypti_toolroom}
     volumes:
-      - ypti_pg_data:/var/lib/postgresql/data
-      - ./backups:/backups
+      - ${YPTI_PG_DATA_DIR:-./data/postgres}:/var/lib/postgresql/data
+      - ${YPTI_BACKUPS_DIR:-./backups}:/backups
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-ypti_erp} -d ${POSTGRES_DB:-ypti_toolroom}"]
       interval: 10s
@@ -33,6 +45,7 @@ services:
       NODE_ENV: production
       PORT: 3000
       HOSTNAME: 0.0.0.0
+      TZ: ${TZ:-Asia/Jakarta}
       DATABASE_URL: ${DATABASE_URL}
       DIRECT_URL: ${DIRECT_URL:-${DATABASE_URL}}
       NEXTAUTH_SECRET: ${NEXTAUTH_SECRET}
@@ -40,10 +53,12 @@ services:
       NEXT_PUBLIC_DESKTOP_RELEASE_URL: ${NEXT_PUBLIC_DESKTOP_RELEASE_URL:-https://github.com/Glenferdinza/hackathon-kembara/releases/latest}
       DESKTOP_EXE_DIRECT_URL: ${DESKTOP_EXE_DIRECT_URL:-}
       SOURCE_DATABASE_URL: ${SOURCE_DATABASE_URL:-}
+      DASHCAM_TELEMETRY_KEY: ${DASHCAM_TELEMETRY_KEY:-}
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
+    logging: *default-logging
     volumes:
-      - ./deploy/snapshot:/app/deploy/snapshot:ro
+      - ${YPTI_SNAPSHOT_DIR:-./deploy/snapshot}:/app/deploy/snapshot:ro
       - ./public/downloads:/app/public/downloads:ro
     networks:
       - ypti_net
@@ -52,6 +67,7 @@ services:
     image: caddy:2-alpine
     container_name: ypti-toolroom-proxy
     restart: always
+    logging: *default-logging
     depends_on:
       app:
         condition: service_healthy
@@ -63,8 +79,8 @@ services:
       - "443:443"
     volumes:
       - ./deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
-      - ypti_caddy_data:/data
-      - ypti_caddy_config:/config
+      - ${YPTI_CADDY_DATA_DIR:-./data/caddy-data}:/data
+      - ${YPTI_CADDY_CONFIG_DIR:-./data/caddy-config}:/config
     networks:
       - ypti_net
 
@@ -72,16 +88,18 @@ services:
     image: postgres:16-alpine
     container_name: ypti-toolroom-backup
     restart: always
+    logging: *default-logging
     depends_on:
       db:
         condition: service_healthy
     environment:
+      TZ: ${TZ:-Asia/Jakarta}
       PGHOST: db
       PGUSER: ${POSTGRES_USER:-ypti_erp}
       PGPASSWORD: ${POSTGRES_PASSWORD:-ypti_secret_change_me}
       PGDATABASE: ${POSTGRES_DB:-ypti_toolroom}
     volumes:
-      - ./backups:/backups
+      - ${YPTI_BACKUPS_DIR:-./backups}:/backups
     entrypoint:
       - /bin/sh
       - -c
@@ -116,11 +134,6 @@ services:
     command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
     networks:
       - ypti_net
-
-volumes:
-  ypti_pg_data:
-  ypti_caddy_data:
-  ypti_caddy_config:
 
 networks:
   ypti_net:

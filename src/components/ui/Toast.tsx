@@ -39,14 +39,14 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             key={toast.id}
             className={`pointer-events-auto flex items-start gap-3 p-3 rounded-md border shadow-md transition-all animate-in slide-in-from-right duration-200 ${
               toast.type === 'error'
-                ? 'bg-white border-slate-400 text-slate-900'
-                : 'bg-white border-blue-300 text-slate-800'
+                ? 'bg-[#FEF2F2] border-red-200 text-slate-900'
+                : 'bg-white border-slate-200 text-slate-800'
             }`}
           >
             <span
-              className={`text-[10px] font-bold uppercase shrink-0 mt-0.5 ${
+              className={`text-xs font-bold uppercase shrink-0 mt-0.5 ${
                 toast.type === 'error'
-                  ? 'text-slate-900'
+                  ? 'text-[#991B1B]'
                   : 'text-[#1E40AF]'
               }`}
             >
@@ -54,8 +54,9 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             </span>
             <div className="flex-1 text-xs font-medium leading-snug">{toast.message}</div>
             <button
+              type="button"
               onClick={() => removeToast(toast.id)}
-              className="text-slate-400 hover:text-slate-700 text-[11px] font-semibold transition-colors px-1"
+              className="text-slate-600 hover:text-slate-900 text-xs font-semibold transition-colors px-1.5 py-0.5 cursor-pointer"
             >
               Tutup
             </button>

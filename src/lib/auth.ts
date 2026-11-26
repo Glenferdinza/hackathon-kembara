@@ -27,6 +27,7 @@ export interface AdminSession {
   role: 'SUPER_ADMIN' | 'ADMIN' | 'OPERATOR' | string;
   department: string;
   status: string;
+  mustChangePassword?: boolean;
   employeeId?: string | null;
   employeeNik?: string | null;
 }
@@ -154,7 +155,7 @@ export async function getSession(): Promise<AdminSession | null> {
       );
       dbUser = await Promise.race([dbPromise, timeoutPromise]);
     } catch {
-      // Jika database timeout atau cold start di Cloudflare, gunakan data cookie valid agar user tidak mental
+      // Jika database timeout atau cold start serverless, gunakan data cookie valid agar user tidak mental
       if (parsed.status !== 'NONAKTIF') {
         return parsed;
       }
@@ -172,6 +173,7 @@ export async function getSession(): Promise<AdminSession | null> {
       role: dbUser.role,
       department: dbUser.department || dbUser.employee?.department || 'Tool Room & Warehouse',
       status: dbUser.status || 'AKTIF',
+      mustChangePassword: Boolean(dbUser.mustChangePassword),
       employeeId: dbUser.employeeId ?? dbUser.employee?.id ?? null,
       employeeNik: dbUser.employee?.nik ?? null,
     };
@@ -230,6 +232,7 @@ export async function loginAdmin(
     role: user.role,
     department: user.department || user.employee?.department || 'Tool Room & Central Warehouse',
     status: user.status || 'AKTIF',
+    mustChangePassword: Boolean(user.mustChangePassword),
     employeeId: user.employeeId ?? user.employee?.id ?? null,
     employeeNik: user.employee?.nik ?? null,
   };
@@ -278,7 +281,7 @@ export async function updateOwnAccountProfile(
     return { success: false, error: 'Akun pengguna tidak ditemukan atau berstatus nonaktif.' };
   }
 
-  const updateData: { name?: string; passwordHash?: string } = {};
+  const updateData: { name?: string; passwordHash?: string; mustChangePassword?: boolean } = {};
   const trimmedName = typeof payload.name === 'string' ? payload.name.trim() : '';
   const currentPassword = typeof payload.currentPassword === 'string' ? payload.currentPassword : '';
   const newPassword = typeof payload.newPassword === 'string' ? payload.newPassword : '';
@@ -301,8 +304,12 @@ export async function updateOwnAccountProfile(
     if (newPassword.length < 6) {
       return { success: false, error: 'Kata sandi baru minimal terdiri dari 6 karakter.' };
     }
+    if (dbUser.role === 'OPERATOR' && newPassword.trim().toLowerCase() === 'operator123') {
+      return { success: false, error: 'Kata sandi baru tidak boleh sama dengan kata sandi bawaan sistem.' };
+    }
     const salt = await bcrypt.genSalt(10);
     updateData.passwordHash = await bcrypt.hash(newPassword, salt);
+    updateData.mustChangePassword = false;
   }
 
   if (Object.keys(updateData).length === 0) {
@@ -321,6 +328,7 @@ export async function updateOwnAccountProfile(
     role: updated.role,
     department: updated.department || dbUser.employee?.department || 'Tool Room & Central Warehouse',
     status: updated.status || 'AKTIF',
+    mustChangePassword: Boolean(updated.mustChangePassword),
     employeeId: updated.employeeId ?? dbUser.employee?.id ?? null,
     employeeNik: dbUser.employee?.nik ?? null,
   };
@@ -351,6 +359,92 @@ export async function updateOwnAccountProfile(
             ? 'kata sandi'
             : 'nama tampilan'
         } secara mandiri.`,
+      },
+    })
+    .catch(() => {});
+
+  return { success: true, user: sessionData };
+}
+
+export async function changeMandatoryOperatorPassword(
+  userId: string,
+  newPasswordPlain: string
+): Promise<{ success: boolean; error?: string; user?: AdminSession }> {
+  const dbUser = await prisma.user.findUnique({
+    where: { id: userId },
+    include: {
+      employee: {
+        select: { id: true, nik: true, department: true },
+      },
+    },
+  });
+
+  if (!dbUser || dbUser.status === 'NONAKTIF') {
+    return { success: false, error: 'Akun pengguna tidak ditemukan atau berstatus nonaktif.' };
+  }
+
+  const cleanPass = typeof newPasswordPlain === 'string' ? newPasswordPlain : '';
+  if (cleanPass.length < 6) {
+    return { success: false, error: 'Kata sandi baru minimal terdiri dari 6 karakter.' };
+  }
+  if (cleanPass.trim().toLowerCase() === 'operator123') {
+    return {
+      success: false,
+      error: 'Kata sandi baru tidak boleh menggunakan sandi bawaan sistem. Gunakan kata sandi pribadi Anda.',
+    };
+  }
+
+  const isSameAsOld = await bcrypt.compare(cleanPass, dbUser.passwordHash);
+  if (isSameAsOld) {
+    return {
+      success: false,
+      error: 'Kata sandi baru harus berbeda dari kata sandi sementara sebelumnya.',
+    };
+  }
+
+  const salt = await bcrypt.genSalt(10);
+  const passwordHash = await bcrypt.hash(cleanPass, salt);
+
+  const updated = await prisma.user.update({
+    where: { id: dbUser.id },
+    data: {
+      passwordHash,
+      mustChangePassword: false,
+    },
+  });
+
+  const sessionData: AdminSession = {
+    id: updated.id,
+    name: updated.name,
+    email: updated.email,
+    role: updated.role,
+    department: updated.department || dbUser.employee?.department || 'Tool Room & Central Warehouse',
+    status: updated.status || 'AKTIF',
+    mustChangePassword: false,
+    employeeId: updated.employeeId ?? dbUser.employee?.id ?? null,
+    employeeNik: dbUser.employee?.nik ?? null,
+  };
+
+  const [cookieStore, signedToken, isSecure] = await Promise.all([
+    cookies(),
+    signSessionToken(sessionData),
+    resolveSecureCookieFlag(),
+  ]);
+  cookieStore.set(SESSION_COOKIE, signedToken, {
+    httpOnly: true,
+    secure: isSecure,
+    sameSite: 'lax',
+    maxAge: 60 * 60 * 24 * 7,
+    path: '/',
+  });
+
+  await prisma.auditLog
+    .create({
+      data: {
+        action: 'GANTI_SANDI_WAJIB',
+        adminId: updated.id,
+        adminName: updated.name,
+        details: `Pengguna ${updated.name} (ID ${updated.email}) menyelesaikan penggantian kata sandi wajib login perdana.`,
       },
     })
     .catch(() => {});

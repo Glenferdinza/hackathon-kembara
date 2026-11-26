@@ -4,6 +4,17 @@ import { getSession } from '@/lib/auth';
 
 export async function GET(request: Request) {
   try {
+    const session = await getSession();
+    if (!session || !session.id) {
+      return NextResponse.json({ error: 'Akses ditolak. Sesi autentikasi tidak valid.' }, { status: 401 });
+    }
+    if (session.role === 'OPERATOR') {
+      return NextResponse.json(
+        { error: 'Akses ditolak. Endpoint ini khusus Admin Tool Room.' },
+        { status: 403 }
+      );
+    }
+
     const { searchParams } = new URL(request.url);
     const search = searchParams.get('search') || '';
     const status = searchParams.get('status') || '';
@@ -116,9 +127,15 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Format tenggat pengembalian tidak valid.' }, { status: 400 });
     }
 
-    // Sesi petugas loket wajib valid
+    // Sesi petugas loket wajib valid (bukan Operator)
     if (!session || !session.id) {
       return NextResponse.json({ error: 'Akses ditolak. Sesi autentikasi tidak valid.' }, { status: 401 });
+    }
+    if (session.role === 'OPERATOR') {
+      return NextResponse.json(
+        { error: 'Akses ditolak. Peminjaman loket hanya dapat dicatat oleh Admin Tool Room.' },
+        { status: 403 }
+      );
     }
 
     const admin = await prisma.user.findUnique({ where: { id: session.id } });
@@ -339,6 +356,12 @@ export async function PATCH(request: Request) {
     if (!session || !session.id) {
       return NextResponse.json({ error: 'Akses ditolak. Sesi autentikasi tidak valid.' }, { status: 401 });
     }
+    if (session.role === 'OPERATOR') {
+      return NextResponse.json(
+        { error: 'Akses ditolak. Hanya Admin Tool Room yang berhak memperpanjang pinjaman.' },
+        { status: 403 }
+      );
+    }
 
     const admin = await prisma.user.findUnique({ where: { id: session.id } });
     if (!admin || admin.status === 'NONAKTIF') {
@@ -382,6 +405,7 @@ export async function PATCH(request: Request) {
     await prisma.auditLog.create({
       data: {
         action: 'PERPANJANG_PINJAMAN',
+        adminId: admin.id,
         adminName: admin.name,
         details: `Perpanjangan tenggat transaksi ${loan.transactionNumber} (${loan.employee.name}) hingga ${expDate.toLocaleString('id-ID')}. Alasan: ${reason || '-'}`,
       },

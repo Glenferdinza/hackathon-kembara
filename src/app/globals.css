@@ -85,8 +85,20 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Mobile table readability floor (>= 12px when tables are rendered below 640px) */
+/* Mobile table readability & iOS PWA anti-auto-zoom (< 640px) */
 @media (max-width: 639px) {
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    touch-action: manipulation;
+  }
   table {
     font-size: 12px;
     line-height: 1.4;

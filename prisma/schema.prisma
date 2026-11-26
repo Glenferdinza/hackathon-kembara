@@ -12,21 +12,23 @@ generator client {
 // 1. ADMIN & OPERATOR AUTHENTICATION
 // -------------------------------------------------------------
 model User {
-  id                String              @id @default(uuid())
-  email             String              @unique
-  name              String
-  passwordHash      String
-  role              String              @default("SUPER_ADMIN") // SUPER_ADMIN, ADMIN, OPERATOR
-  department        String?             @default("Tool Room & Warehouse")
-  status            String              @default("AKTIF") // AKTIF, NONAKTIF
-  employeeId        String?             @unique
-  employee          Employee?           @relation(fields: [employeeId], references: [id], onDelete: SetNull)
-  createdAt         DateTime            @default(now())
-  updatedAt         DateTime            @updatedAt
-  loans             LoanTransaction[]   @relation("AdminLoans")
-  returns           ReturnTransaction[] @relation("AdminReturns")
-  auditLogs         AuditLog[]
-  processedRequests LoanRequest[]       @relation("AdminRequests")
+  id                     String              @id @default(uuid())
+  email                  String              @unique
+  name                   String
+  passwordHash           String
+  role                   String              @default("SUPER_ADMIN") // SUPER_ADMIN, ADMIN, OPERATOR
+  department             String?             @default("Tool Room & Warehouse")
+  status                 String              @default("AKTIF") // AKTIF, NONAKTIF
+  mustChangePassword     Boolean             @default(false)
+  employeeId             String?             @unique
+  employee               Employee?           @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  createdAt              DateTime            @default(now())
+  updatedAt              DateTime            @updatedAt
+  loans                  LoanTransaction[]   @relation("AdminLoans")
+  returns                ReturnTransaction[] @relation("AdminReturns")
+  auditLogs              AuditLog[]
+  processedRequests      LoanRequest[]       @relation("AdminRequests")
+  verifiedReturnRequests ReturnRequest[]     @relation("AdminVerifyReturns")
 }
 
 // -------------------------------------------------------------
@@ -52,6 +54,7 @@ model Employee {
   handoversSent     ShiftHandover[]   @relation("HandoverFrom")
   handoversReceived ShiftHandover[]   @relation("HandoverTo")
   usageLogs         ToolUsageLog[]
+  returnRequests    ReturnRequest[]
 }
 
 // -------------------------------------------------------------
@@ -118,6 +121,7 @@ model ToolUnit {
   loanItems            LoanItem[]
   usageLogs            ToolUsageLog[]
   handovers            ShiftHandover[]
+  returnRequests       ReturnRequest[]
 
   @@index([toolId, status])
 }
@@ -126,20 +130,36 @@ model ToolUnit {
 // 4C. TOOL USAGE LOGS (RIWAYAT PENGURANGAN UMUR PAKAI MENIT)
 // -------------------------------------------------------------
 model ToolUsageLog {
-  id                String   @id @default(uuid())
-  toolUnitId        String
-  toolUnit          ToolUnit @relation(fields: [toolUnitId], references: [id], onDelete: Cascade)
-  employeeId        String
-  employee          Employee @relation(fields: [employeeId], references: [id])
-  loanTransactionId String?
-  handoverId        String?
-  usedMinutes       Int
-  remainingAfter    Int
-  actionType        String   // HANDOVER, RETURN, RESHARPEN, ADJUSTMENT
-  notes             String?
-  createdAt         DateTime @default(now())
+  id                  String             @id @default(uuid())
+  toolUnitId          String
+  toolUnit            ToolUnit           @relation(fields: [toolUnitId], references: [id], onDelete: Cascade)
+  employeeId          String?
+  employee            Employee?          @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  loanTransactionId   String?
+  loanTransaction     LoanTransaction?   @relation(fields: [loanTransactionId], references: [id], onDelete: SetNull)
+  loanItemId          String?
+  loanItem            LoanItem?          @relation(fields: [loanItemId], references: [id], onDelete: SetNull)
+  handoverId          String?
+  handover            ShiftHandover?     @relation(fields: [handoverId], references: [id], onDelete: SetNull)
+  returnTransactionId String?
+  returnTransaction   ReturnTransaction? @relation(fields: [returnTransactionId], references: [id], onDelete: SetNull)
+  usedMinutes         Int
+  remainingAfter      Int
+  usageStartAt        DateTime?
+  usageEndAt          DateTime?
+  isUnused            Boolean            @default(false)
+  trackingSource      String             @default("MANUAL") // MANUAL, DASHCAM
+  externalEventId     String?            @unique
+  actionType          String             // HANDOVER, RETURN, RESHARPEN, ADJUSTMENT, DASHCAM_TELEMETRY
+  notes               String?
+  createdAt           DateTime           @default(now())
 
   @@index([toolUnitId])
+  @@index([loanTransactionId])
+  @@index([handoverId])
+  @@index([returnTransactionId])
+  @@index([trackingSource, createdAt])
+  @@index([usageStartAt, usageEndAt])
 }
 
 // -------------------------------------------------------------
@@ -229,6 +249,8 @@ model LoanTransaction {
   items              LoanItem[]
   returns            ReturnTransaction[]
   handovers          ShiftHandover[]
+  returnRequests     ReturnRequest[]
+  usageLogs          ToolUsageLog[]
 }
 
 // -------------------------------------------------------------
@@ -252,6 +274,8 @@ model LoanItem {
   status            String          @default("DIPINJAM") // DIPINJAM, SELESAI, RUSAK, PERLU_ASAH
   createdAt         DateTime        @default(now())
   handovers         ShiftHandover[]
+  returnRequests    ReturnRequest[]
+  usageLogs         ToolUsageLog[]
 
   @@index([currentHolderId, status])
 }
@@ -273,14 +297,60 @@ model ShiftHandover {
   toEmployeeId      String
   toEmployee        Employee        @relation("HandoverTo", fields: [toEmployeeId], references: [id])
   usedMinutes       Int             @default(0)
+  usageStartAt      DateTime?
+  usageEndAt        DateTime?
+  isUnused          Boolean         @default(false)
+  trackingSource    String          @default("MANUAL") // MANUAL, DASHCAM
+  externalEventId   String?
   proofImageData    String?         // Foto bukti opsional (terkompresi ringan)
   conditionNotes    String?
   status            String          @default("PENDING") // PENDING, ACCEPTED, REJECTED, CANCELLED
   respondedAt       DateTime?
+  editedByAdminId   String?
+  editedAt          DateTime?
+  editReason        String?
   createdAt         DateTime        @default(now())
+  usageLogs         ToolUsageLog[]
 
   @@index([toEmployeeId, status])
   @@index([fromEmployeeId, status])
+}
+
+// -------------------------------------------------------------
+// 7C. RETURN REQUESTS (ANTREAN PENGEMBALIAN DARI OPERATOR KE ADMIN)
+// -------------------------------------------------------------
+model ReturnRequest {
+  id                  String          @id @default(uuid())
+  requestNumber       String          @unique // RETQ-202611-0001
+  loanTransactionId   String
+  loanTransaction     LoanTransaction @relation(fields: [loanTransactionId], references: [id], onDelete: Cascade)
+  loanItemId          String
+  loanItem            LoanItem        @relation(fields: [loanItemId], references: [id], onDelete: Cascade)
+  employeeId          String
+  employee            Employee        @relation(fields: [employeeId], references: [id])
+  toolUnitId          String?
+  toolUnit            ToolUnit?       @relation(fields: [toolUnitId], references: [id])
+  quantity            Int             @default(1)
+  condition           String          @default("BAIK") // BAIK, PERLU_ASAH, RUSAK, HILANG
+  usedMinutes         Int             @default(0)
+  usageStartAt        DateTime?
+  usageEndAt          DateTime?
+  isUnused            Boolean         @default(false)
+  trackingSource      String          @default("MANUAL") // MANUAL, DASHCAM
+  externalEventId     String?
+  notes               String?
+  status              String          @default("MENUNGGU_VERIFIKASI_ADMIN") // MENUNGGU_VERIFIKASI_ADMIN, DITERIMA_ADMIN, DITOLAK_ADMIN, DIBATALKAN
+  verifiedById        String?
+  verifiedBy          User?           @relation("AdminVerifyReturns", fields: [verifiedById], references: [id])
+  verifiedAt          DateTime?
+  rejectionReason     String?
+  returnTransactionId String?
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+
+  @@index([status])
+  @@index([employeeId, status])
+  @@index([loanItemId, status])
 }
 
 // -------------------------------------------------------------
@@ -296,8 +366,18 @@ model ReturnTransaction {
   returnDate        DateTime        @default(now())
   condition         String          @default("BAIK") // BAIK, PERLU_ASAH, RUSAK, HILANG
   quantity          Int             @default(1)
+  usedMinutes       Int             @default(0)
+  usageStartAt      DateTime?
+  usageEndAt        DateTime?
+  isUnused          Boolean         @default(false)
+  trackingSource    String          @default("MANUAL") // MANUAL, DASHCAM
+  externalEventId   String?
   notes             String?
+  editedByAdminId   String?
+  editedAt          DateTime?
+  editReason        String?
   createdAt         DateTime        @default(now())
+  usageLogs         ToolUsageLog[]
 }
 
 // -------------------------------------------------------------

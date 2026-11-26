@@ -45,7 +45,11 @@ if %errorlevel% neq 0 (
 COLOR 0A
 echo [1/6] Docker Engine aktif dan siap digunakan.
 
-:: 2. Siapkan folder runtime host
+:: 2. Siapkan folder runtime host (bind-mount persisten di disk)
+if not exist "data\" mkdir "data"
+if not exist "data\postgres\" mkdir "data\postgres"
+if not exist "data\caddy-data\" mkdir "data\caddy-data"
+if not exist "data\caddy-config\" mkdir "data\caddy-config"
 if not exist "backups\" mkdir "backups"
 if not exist "deploy\certs\" mkdir "deploy\certs"
 if not exist "deploy\snapshot\" mkdir "deploy\snapshot"
@@ -82,11 +86,19 @@ if %errorlevel% equ 0 (
     echo                 Jika perangkat lain di LAN gagal terhubung, jalankan 1x sebagai Administrator.
 )
 
-:: 5. Periksa apakah Cloudflare Tunnel Token diisi
+:: 5. Periksa apakah Cloudflare Tunnel Token, POSTGRES_USER, dan POSTGRES_DB diisi
 set "COMPOSE_PROFILE="
+set "PG_USER_VAL=ypti_erp"
+set "PG_DB_VAL=ypti_toolroom"
 for /f "usebackq tokens=1,* delims==" %%A in (".env.server") do (
     if "%%A"=="CLOUDFLARE_TUNNEL_TOKEN" (
         if not "%%B"=="" set "COMPOSE_PROFILE=--profile tunnel"
+    )
+    if "%%A"=="POSTGRES_USER" (
+        if not "%%B"=="" set "PG_USER_VAL=%%B"
+    )
+    if "%%A"=="POSTGRES_DB" (
+        if not "%%B"=="" set "PG_DB_VAL=%%B"
     )
 )
 
@@ -103,7 +115,7 @@ if %errorlevel% neq 0 (
 echo [5/6] Menunggu database PostgreSQL siap menerima koneksi...
 set /a DB_WAIT=0
 :wait_db_loop
-docker compose --env-file .env.server exec -T db pg_isready -U ypti_erp -d ypti_toolroom >nul 2>nul
+docker compose --env-file .env.server exec -T db pg_isready -U !PG_USER_VAL! -d !PG_DB_VAL! >nul 2>nul
 if %errorlevel% equ 0 goto run_db_bootstrap
 timeout /t 2 /nobreak >nul
 set /a DB_WAIT+=1

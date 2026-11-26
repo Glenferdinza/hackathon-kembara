@@ -11,6 +11,12 @@ export async function PATCH(
     if (!session || !session.id) {
       return NextResponse.json({ error: 'Sesi autentikasi tidak valid.' }, { status: 401 });
     }
+    if (session.mustChangePassword) {
+      return NextResponse.json(
+        { error: 'Wajib mengganti kata sandi awal sebelum mengakses sistem.' },
+        { status: 403 }
+      );
+    }
 
     const { id } = await context.params;
     const body = await request.json();

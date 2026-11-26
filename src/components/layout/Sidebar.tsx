@@ -40,18 +40,23 @@ export function Sidebar({
       group: 'PORTAL OPERATOR',
       items: [
         {
-          label: 'Dasbor Operator',
+          label: 'Beranda Operator',
           href: '/operator',
           badge: operatorPendingCount > 0 ? `${operatorPendingCount}` : undefined,
           allowedRoles: ['OPERATOR'],
         },
         {
-          label: 'Request Pinjam Tool',
+          label: '1. Peminjaman',
           href: '/operator/request',
           allowedRoles: ['OPERATOR'],
         },
         {
-          label: 'Pengalihan Shift',
+          label: '2. Pengembalian',
+          href: '/operator/return',
+          allowedRoles: ['OPERATOR'],
+        },
+        {
+          label: '3. Pergantian Shift',
           href: '/operator/handover',
           allowedRoles: ['OPERATOR'],
         },

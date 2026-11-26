@@ -8,6 +8,9 @@ desktop/node_modules
 desktop/dist
 desktop/app-config.json
 backups
+data
 deploy/certs
+prisma/*.db
+prisma/*.db-journal
 *.tsbuildinfo
 npm-debug.log*

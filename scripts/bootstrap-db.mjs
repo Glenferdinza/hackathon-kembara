@@ -38,7 +38,7 @@ async function main() {
   }
 
   console.log('[1/4] Sinkronisasi skema Prisma ke PostgreSQL lokal...');
-  runStep('npx', ['prisma', 'db', 'push', '--skip-generate']);
+  runStep('npx', ['prisma', 'db', 'push', '--skip-generate', '--accept-data-loss']);
 
   const prisma = new PrismaClient();
   let userCount = 0;

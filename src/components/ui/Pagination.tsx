@@ -85,7 +85,7 @@ export function Pagination({
         return (
           <span
             key={`ellipsis-${compact ? 'm' : 'd'}-${idx}`}
-            className="px-1 py-1 text-slate-400 font-semibold select-none text-xs"
+            className="px-1 py-1 text-slate-600 font-semibold select-none text-xs"
           >
             &hellip;
           </span>
@@ -128,7 +128,7 @@ export function Pagination({
 
         {onPageSizeChange && (
           <div className="flex items-center gap-1.5 lg:pl-2.5 lg:border-l lg:border-slate-300 shrink-0">
-            <span className="hidden sm:inline text-slate-500">Tampilkan</span>
+            <span className="hidden sm:inline text-slate-600">Tampilkan</span>
             <select
               aria-label="Jumlah data per halaman"
               value={pageSize}

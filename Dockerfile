@@ -20,13 +20,14 @@ RUN npx prisma generate
 RUN npm run build
 
 FROM node:20-alpine AS runner
-RUN apk add --no-cache libc6-compat openssl wget
+RUN apk add --no-cache libc6-compat openssl wget tzdata
 WORKDIR /app
 
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
+ENV TZ=Asia/Jakarta
 
 # Salin hasil build standalone Next.js
 COPY --from=builder /app/.next/standalone ./
@@ -40,7 +41,9 @@ COPY --from=builder /app/prisma ./prisma
 COPY --from=builder /app/scripts ./scripts
 COPY --from=builder /app/SAMPEL_DATABASE_INVENTARIS_TOOLS.xlsx ./SAMPEL_DATABASE_INVENTARIS_TOOLS.xlsx
 
-RUN mkdir -p /app/deploy/snapshot
+RUN mkdir -p /app/deploy/snapshot && chown -R node:node /app
+
+USER node
 
 EXPOSE 3000
 

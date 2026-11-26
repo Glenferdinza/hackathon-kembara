@@ -14,13 +14,15 @@ Aplikasi sistem manajemen peminjaman perkakas presisi, pelacakan umur pakai tool
   - Pemantauan sisa umur pakai (menit), status kritis (`<= 15%`), riwayat penggunaan (`ToolUsageLog`), serta fitur **Reset Asah (`RESHARPEN`)**.
 - **Data Karyawan & Akun Operator Otomatis (`/employees`)**: Pembuatan akun portal `OPERATOR` otomatis berbasis NIK karyawan (`EMP-XXXX`) lengkap dengan status sinkronisasi dan reset kata sandi.
 - **Antrean Request Pinjam (`/requests`)**: Pemrosesan pengajuan pinjam dari Operator dengan scan QR unit hingga siap diambil (`SIAP_DIAMBIL`).
-- **Loket Peminjaman (`/loans`), Pengembalian (`/returns`), & Monitoring (`/monitoring`)**: Peminjaman cepat barcode, inspeksi pengembalian (wajib input `usedMinutes`, kondisi `BAIK` / `PERLU_ASAH` / `RUSAK` / `HILANG`), serta pengingat keterlambatan WhatsApp ke pemegang fisik terakhir (`currentHolder`).
-- **Audit Log & Laporan (`/history`) serta Manajemen Akun (`/users`)**: Pencatatan riwayat transaksi, notifikasi sistem, dan kontrol akses khusus `SUPER_ADMIN`.
+- **Loket Peminjaman (`/loans`), Pengembalian & Koreksi (`/returns`), & Monitoring (`/monitoring`)**: Peminjaman cepat barcode, verifikasi pengembalian (antrean pengajuan Operator + inspeksi kondisi `BAIK`/`PERLU_ASAH`/`RUSAK`/`HILANG` + pencatatan rentang jam pakai riil `Jam Mulai - Jam Selesai` / opsi `0 menit`), fitur koreksi kesalahan input Admin (edit/batal pinjaman, koreksi pengembalian, edit/revert pergantian shift, penyesuaian manual umur unit), serta pengingat keterlambatan WhatsApp ke pemegang fisik terakhir (`currentHolder`).
+- **Audit Log & Laporan (`/history`) serta Manajemen Akun (`/users`)**: Pencatatan riwayat transaksi, analitik Live Time & persentase keausan, notifikasi sistem, dan kontrol akses khusus `SUPER_ADMIN`.
 
 ### 2. Portal Khusus Operator Produksi (`/operator`)
-- **Isolasi Peran (`OPERATOR`)**: Operator login memakai NIK dan hanya mengakses Portal Operator (`/operator`, `/operator/request`, `/operator/handover`, `/download`, `/help`).
-- **Two-Way Loan Request (`/operator/request` & `/operator`)**: Operator mengajukan pinjam, Admin Tool Room menyiapkan + scan QR unit (`SIAP_DIAMBIL`), lalu Operator memverifikasi fisik dan klik **Terima** (`DIPINJAM`) atau **Tolak**.
-- **Shift Handover Waiting List (`/operator/handover`)**: Operator Shift 1 menginput menit pemakaian (`usedMinutes`), catatan kondisi, dan foto bukti opsional; Operator Shift 2 menerima notifikasi waiting list untuk menerima atau menolak alih pinjam sehingga tanggung jawab (`currentHolderId`) berpindah resmi.
+- **Isolasi Peran (`OPERATOR`) & Ganti Sandi Perdana**: Operator login memakai NIK dan sandi bawaan (`operator123`), lalu wajib mengganti ke kata sandi pribadi di `/operator/change-password` pada login pertama maupun setelah reset sandi oleh Admin.
+- **3 Menu Utama Sederhana**:
+  1. **1. Peminjaman (`/operator/request`)**: Pengajuan request pinjam alat/inventaris, dilanjutkan konfirmasi terima fisik setelah Admin memindai barcode unit (`SIAP_DIAMBIL`).
+  2. **2. Pengembalian (`/operator/return`)**: Pencatatan jam pemakaian riil (`Jam Mulai - Jam Selesai` atau belum dipakai `0 menit`) dan kondisi untuk masuk antrean verifikasi loket Admin (`/returns`).
+  3. **3. Pergantian Shift (`/operator/handover`)**: Input jam pemakaian riil, catatan kondisi, dan foto bukti opsional untuk mengalihkan tanggung jawab (`currentHolderId`) ke Operator shift berikutnya.
 
 ### 3. Keamanan Framework, Distribusi Hybrid (`.exe` + PWA), & Server 24/7
 - **Next.js `16.4.6` (`output: 'standalone'`)**: Upgrade keamanan aktif beserta optimasi build produksi.
@@ -54,8 +56,10 @@ Aplikasi sistem manajemen peminjaman perkakas presisi, pelacakan umur pakai tool
    npm run build
    ```
 
-### B. Deploy Server 24/7 On-Premise di PC PT YPTI (Sekali Klik)
-Panduan lengkap tersedia di [deploy/SERVER_SETUP_GUIDE.md](deploy/SERVER_SETUP_GUIDE.md). Ringkasnya:
+### B. Deploy Server 24/7 On-Premise di PC PT YPTI (Windows & Linux)
+- **Server Linux (Ubuntu/Debian/RHEL — Penyimpanan Disk Lokal `/opt/ypti-toolroom`)**:
+  Panduan lengkap salin dari Windows ke Linux, pembersihan CRLF, `chmod +x`, inisialisasi direktori persisten non-root (`deploy/linux/init-storage.sh`), dan auto-build penuh BE + FE + DB (`deploy/linux/auto-build.sh`) tersedia di **[deploy/LINUX_DEPLOY_README.md](deploy/LINUX_DEPLOY_README.md)**.
+- **Server Windows (Docker Desktop)**: Panduan tersedia di [deploy/SERVER_SETUP_GUIDE.md](deploy/SERVER_SETUP_GUIDE.md). Ringkasnya:
 1. *(Opsional jika memindahkan data dari Supabase)* Dari laptop/jaringan yang terhubung ke database sumber, jalankan:
    ```powershell
    deploy\export-migration-bundle.bat
@@ -63,14 +67,23 @@ Panduan lengkap tersedia di [deploy/SERVER_SETUP_GUIDE.md](deploy/SERVER_SETUP_G
    Berkas snapshot akan tersimpan ke `deploy\snapshot\ypti-db-snapshot.json`.
 2. Di PC Server PT YPTI (pastikan **Docker Desktop** terpasang dan menyala), klik kanan **`deploy-ypti-server.bat`** lalu pilih **Run as administrator**.
 3. Skrip otomatis membuat `.env.server`, menyalakan container 24/7 (`db`, `app`, `caddy`, `db-backup`), mendorong skema Prisma, memulihkan snapshot (atau seed Excel jika tanpa snapshot), menjalankan `backfill-v2`, serta memverifikasi `/api/health`.
-4. Utilitas harian tambahan tersedia di `deploy\backup-now.bat` dan `deploy\restore-backup.bat`.
+4. Utilitas harian tambahan tersedia di `deploy\backup-now.bat` dan `deploy\restore-backup.bat` (serta `deploy/linux/backup-now.sh` dan `deploy/linux/restore-backup.sh` di Linux).
 
-### C. Menerbitkan Installer Windows `.exe` via GitHub Actions
+### C. Deploy ke Vercel (Cloud Hosting)
+1. Impor repositori ke dashboard **Vercel** (`Framework Preset`: Next.js, build command `npm run build` sudah menjalankan `prisma generate && next build`, konfigurasi `maxDuration` tersedia di `vercel.json`).
+2. Salin variabel dari `.env.example` ke **Project Settings -> Environment Variables**:
+   - `DATABASE_URL`: String PostgreSQL Supabase **Transaction Pooler** (`port 6543` dengan `?pgbouncer=true&sslmode=require`).
+   - `DIRECT_URL`: String PostgreSQL **Session Pooler / Direct** (`port 5432` dengan `?sslmode=require`).
+   - `NEXTAUTH_SECRET`: String acak minimal 32 karakter untuk tanda tangan sesi HMAC cookie.
+   - `NEXT_PUBLIC_APP_NAME`, `NEXT_PUBLIC_DESKTOP_RELEASE_URL`, `DESKTOP_EXE_DIRECT_URL` (opsional), dan `DASHCAM_TELEMETRY_KEY` (opsional untuk webhook sensor/Dashcam).
+3. Pastikan skema database sudah sinkron melalui `npx prisma db push` (atau `prisma/migrations_manual_v2.sql` di Supabase SQL Editor) + `npx tsx prisma/backfill-v2.ts`.
+
+### D. Menerbitkan Installer Windows `.exe` via GitHub Actions
 1. Masuk ke **GitHub Repository -> Settings -> Secrets and variables -> Actions**.
-2. Tambahkan `DESKTOP_APP_URL` berisi URL produksi aplikasi (contoh domain server/Vercel/Cloudflare Tunnel PT YPTI).
+2. Tambahkan `DESKTOP_APP_URL` berisi URL produksi aplikasi (contoh URL Vercel atau domain server lokal PT YPTI).
 3. Push tag rilis (contoh `git tag v1.0.0 && git push origin v1.0.0`) atau jalankan workflow *Release Windows Desktop Installer* secara manual; file `PT-YPTI-ToolRoom-Setup-*.exe` akan otomatis terbit di **GitHub Releases** dan tersambung ke halaman `/download`.
 
-### D. Menjalankan Cepat di Windows (Mode Script Lokal Lama)
+### E. Menjalankan Cepat di Windows (Mode Script Lokal Lama)
 Jika hanya ingin mencoba lokal tanpa Docker setelah Node.js dan `.env` siap:
 - `install-desktop-app.bat` untuk memasang shortcut Desktop Windows.
 - `run-desktop.bat` untuk menyalakan `npm run start` di jendela Edge/Chrome mandiri.

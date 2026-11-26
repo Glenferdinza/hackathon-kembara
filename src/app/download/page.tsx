@@ -270,7 +270,7 @@ function DownloadContent({
                     <span className="font-bold text-emerald-900">
                       Akses Unduhan Terverifikasi
                     </span>
-                    <span className="font-mono font-bold tabular-nums text-[11px] px-2 py-0.5 rounded bg-white border border-emerald-200 text-emerald-900">
+                    <span className="font-mono font-bold tabular-nums text-xs text-emerald-900">
                       {secondsLeft > 0 ? `Berlaku ${formatCountdown(secondsLeft)}` : 'Token Kedaluwarsa'}
                     </span>
                   </div>

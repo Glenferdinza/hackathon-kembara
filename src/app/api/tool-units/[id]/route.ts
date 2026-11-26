@@ -17,7 +17,7 @@ export async function PATCH(
 
     const { id } = await context.params;
     const body = await request.json();
-    const { action, supplierCode, notes, maxLifeMinutes } = body;
+    const { action, supplierCode, notes, maxLifeMinutes, remainingLifeMinutes, reason } = body;
 
     const unit = await prisma.toolUnit.findUnique({
       where: { id },
@@ -43,8 +43,8 @@ export async function PATCH(
       }
 
       const nextMaxLife =
-        maxLifeMinutes !== undefined && parseInt(maxLifeMinutes, 10) >= 10
-          ? parseInt(maxLifeMinutes, 10)
+        maxLifeMinutes !== undefined && parseInt(String(maxLifeMinutes), 10) >= 10
+          ? parseInt(String(maxLifeMinutes), 10)
           : unit.maxLifeMinutes;
 
       const updated = await prisma.$transaction(async (tx) => {
@@ -56,6 +56,21 @@ export async function PATCH(
             resharpenCount: { increment: 1 },
             status: 'TERSEDIA',
             notes: notes?.trim() || `Diasah ulang & reset umur pakai (${nextMaxLife} menit)`,
+          },
+        });
+
+        await tx.toolUsageLog.create({
+          data: {
+            toolUnitId: unit.id,
+            employeeId: session.employeeId || null,
+            usedMinutes: 0,
+            remainingAfter: nextMaxLife,
+            isUnused: false,
+            trackingSource: 'MANUAL',
+            actionType: 'RESHARPEN',
+            notes:
+              notes?.trim() ||
+              `Reset asah ulang ke-${res.resharpenCount} oleh ${session.name} (Umur direset ke ${nextMaxLife} menit)`,
           },
         });
 
@@ -75,6 +90,66 @@ export async function PATCH(
             adminId: session.id,
             adminName: session.name || 'Admin',
             details: `Reset umur pakai unit ${unit.unitCode} pasca asah ulang (ke-${res.resharpenCount}) menjadi ${nextMaxLife} menit, status kembali TERSEDIA.`,
+          },
+        });
+
+        return res;
+      });
+
+      return NextResponse.json({ success: true, data: updated });
+    }
+
+    if (action === 'ADJUSTMENT') {
+      const cleanReason = typeof reason === 'string' ? reason.trim() : typeof notes === 'string' ? notes.trim() : '';
+      if (!cleanReason) {
+        return NextResponse.json(
+          { error: 'Alasan penyesuaian manual sisa umur pakai wajib diisi.' },
+          { status: 400 }
+        );
+      }
+
+      const targetRem = parseInt(String(remainingLifeMinutes ?? ''), 10);
+      if (isNaN(targetRem) || targetRem < 0 || targetRem > unit.maxLifeMinutes) {
+        return NextResponse.json(
+          {
+            error: `Sisa umur pakai hasil penyesuaian harus antara 0 sampai ${unit.maxLifeMinutes} menit.`,
+          },
+          { status: 400 }
+        );
+      }
+
+      const deltaUsed = unit.remainingLifeMinutes - targetRem;
+      const nextUsedTotal = Math.max(0, unit.usedLifeMinutes + deltaUsed);
+
+      const updated = await prisma.$transaction(async (tx) => {
+        const res = await tx.toolUnit.update({
+          where: { id },
+          data: {
+            remainingLifeMinutes: targetRem,
+            usedLifeMinutes: nextUsedTotal,
+            notes: cleanReason,
+          },
+        });
+
+        await tx.toolUsageLog.create({
+          data: {
+            toolUnitId: unit.id,
+            employeeId: session.employeeId || null,
+            usedMinutes: Math.max(0, deltaUsed),
+            remainingAfter: targetRem,
+            isUnused: false,
+            trackingSource: 'MANUAL',
+            actionType: 'ADJUSTMENT',
+            notes: `Penyesuaian manual Admin (${session.name}): ${unit.remainingLifeMinutes} -> ${targetRem} mnt. Alasan: ${cleanReason}`,
+          },
+        });
+
+        await tx.auditLog.create({
+          data: {
+            action: 'PENYESUAIAN_UMUR_UNIT',
+            adminId: session.id,
+            adminName: session.name || 'Admin',
+            details: `Penyesuaian manual sisa umur unit ${unit.unitCode}: ${unit.remainingLifeMinutes} -> ${targetRem} menit. Alasan: ${cleanReason}`,
           },
         });
 

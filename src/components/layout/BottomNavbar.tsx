@@ -46,16 +46,22 @@ export function BottomNavbar({
     ? [
         {
           key: 'operator-dashboard',
-          label: 'Dasbor',
+          label: 'Beranda',
           href: '/operator',
           count: operatorPendingCount,
           icon: LayoutDashboard,
         },
         {
           key: 'operator-request',
-          label: 'Request',
+          label: 'Pinjam',
           href: '/operator/request',
           icon: FilePlus2,
+        },
+        {
+          key: 'operator-return',
+          label: 'Kembali',
+          href: '/operator/return',
+          icon: RotateCcw,
         },
         {
           key: 'operator-handover',
@@ -131,14 +137,14 @@ export function BottomNavbar({
                 aria-hidden="true"
                 strokeWidth={isActive ? 2.2 : 1.75}
                 className={`w-[21px] h-[21px] md:w-6 md:h-6 shrink-0 transition-colors ${
-                  isActive ? 'text-[#1E40AF]' : 'text-slate-500'
+                  isActive ? 'text-[#1E40AF]' : 'text-slate-600'
                 }`}
               />
               <span
-                className={`text-[11px] md:text-xs leading-[14px] tracking-[0.01em] whitespace-nowrap truncate max-w-full text-center tabular-nums ${
+                className={`text-xs leading-[15px] tracking-[0.01em] whitespace-nowrap truncate max-w-full text-center tabular-nums ${
                   isActive
                     ? 'text-[#1E40AF] font-semibold'
-                    : 'text-slate-500 font-medium'
+                    : 'text-slate-600 font-medium'
                 }`}
               >
                 {tab.label}

@@ -1,5 +1,11 @@
 import { NextResponse } from 'next/server';
-import { loginAdmin, logoutAdmin, getSession, updateOwnAccountProfile } from '@/lib/auth';
+import {
+  loginAdmin,
+  logoutAdmin,
+  getSession,
+  updateOwnAccountProfile,
+  changeMandatoryOperatorPassword,
+} from '@/lib/auth';
 
 export async function POST(request: Request) {
   try {
@@ -37,6 +43,29 @@ export async function PATCH(request: Request) {
     }
 
     const body = await request.json();
+
+    if (body?.action === 'mandatory_change') {
+      const newPassword = typeof body?.newPassword === 'string' ? body.newPassword : '';
+      const confirmPassword = typeof body?.confirmPassword === 'string' ? body.confirmPassword : '';
+      if (!newPassword || !confirmPassword) {
+        return NextResponse.json(
+          { error: 'Kata sandi baru dan konfirmasi kata sandi wajib diisi.' },
+          { status: 400 }
+        );
+      }
+      if (newPassword !== confirmPassword) {
+        return NextResponse.json(
+          { error: 'Konfirmasi kata sandi baru tidak cocok.' },
+          { status: 400 }
+        );
+      }
+      const result = await changeMandatoryOperatorPassword(session.id, newPassword);
+      if (!result.success) {
+        return NextResponse.json({ error: result.error }, { status: 400 });
+      }
+      return NextResponse.json({ success: true, user: result.user });
+    }
+
     const result = await updateOwnAccountProfile(session.id, {
       name: body?.name,
       currentPassword: body?.currentPassword,

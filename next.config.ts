@@ -8,12 +8,11 @@ const nextConfig: NextConfig = {
     agentUpgrade: 'security',
   },
   allowedDevOrigins: [
-    '*.trycloudflare.com',
-    'activists-periodic-peninsula-diet.trycloudflare.com',
-    '*.loca.lt',
-    'sinergi-presisi.loca.lt',
-    'localhost:3000',
-    '127.0.0.1:3000',
+    'localhost',
+    '127.0.0.1',
+    '10.133.239.171',
+    '192.168.137.1',
+    '192.168.56.1',
   ],
   turbopack: {
     rules: {

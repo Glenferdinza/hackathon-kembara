@@ -9,6 +9,7 @@ import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { BarcodeScannerModal } from '@/components/qr/QrScannerModal';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { useBarcodeScanner } from '@/hooks/useBarcodeScanner';
+import { formatUsageWindowLabel } from '@/lib/usage-time';
 
 interface ScannedUnitDetail {
   id: string;
@@ -42,10 +43,14 @@ interface ScannedUnitDetail {
     id: string;
     usedMinutes: number;
     remainingAfter: number;
+    usageStartAt?: string | null;
+    usageEndAt?: string | null;
+    isUnused?: boolean;
+    trackingSource?: string;
     actionType: string;
     notes?: string | null;
     createdAt: string;
-    employee: { nik: string; name: string; shift?: string | null };
+    employee?: { nik: string; name: string; shift?: string | null } | null;
   }>;
 }
 
@@ -58,6 +63,10 @@ function ScanToolContent() {
   const [loading, setLoading] = useState(false);
   const [unitDetail, setUnitDetail] = useState<ScannedUnitDetail | null>(null);
   const [isScannerOpen, setIsScannerOpen] = useState(false);
+  const [isAdjustOpen, setIsAdjustOpen] = useState(false);
+  const [adjustRemaining, setAdjustRemaining] = useState('');
+  const [adjustReason, setAdjustReason] = useState('');
+  const [submittingAdjust, setSubmittingAdjust] = useState(false);
   const queryInputRef = useRef<HTMLInputElement | null>(null);
   const lookupSeqRef = useRef(0);
   const lastAutoCodeRef = useRef('');
@@ -150,10 +159,60 @@ function ScanToolContent() {
     }
   };
 
+  const handleOpenAdjust = () => {
+    if (!unitDetail) return;
+    setAdjustRemaining(String(unitDetail.remainingLifeMinutes));
+    setAdjustReason('');
+    setIsAdjustOpen(true);
+  };
+
+  const handleSaveAdjust = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!unitDetail) return;
+    if (!adjustReason.trim()) {
+      showToast('Alasan penyesuaian manual wajib diisi.', 'error');
+      return;
+    }
+    const targetRem = parseInt(adjustRemaining, 10);
+    if (isNaN(targetRem) || targetRem < 0 || targetRem > unitDetail.maxLifeMinutes) {
+      showToast(
+        `Sisa umur pakai harus antara 0 sampai ${unitDetail.maxLifeMinutes} menit.`,
+        'error'
+      );
+      return;
+    }
+
+    setSubmittingAdjust(true);
+    try {
+      const res = await fetch(`/api/tool-units/${unitDetail.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'ADJUSTMENT',
+          remainingLifeMinutes: targetRem,
+          reason: adjustReason.trim(),
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        showToast(json.error || 'Gagal menyesuaikan sisa umur pakai.', 'error');
+      } else {
+        showToast('Penyesuaian sisa umur pakai unit tersimpan.', 'success');
+        setIsAdjustOpen(false);
+        await lookupUnit(unitDetail.unitCode);
+      }
+    } catch {
+      showToast('Terjadi kesalahan jaringan.', 'error');
+    } finally {
+      setSubmittingAdjust(false);
+    }
+  };
+
   const pct =
     unitDetail && unitDetail.maxLifeMinutes > 0
       ? Math.max(0, Math.min(100, Math.round((unitDetail.remainingLifeMinutes / unitDetail.maxLifeMinutes) * 100)))
       : 0;
+  const wearPct = 100 - pct;
   const activeLoan = unitDetail?.loanItems?.[0];
   const currentHolder = activeLoan?.currentHolder || activeLoan?.loanTransaction?.employee;
 
@@ -249,16 +308,25 @@ function ScanToolContent() {
                   </p>
                 </div>
 
-                {(unitDetail.status === 'PERLU_ASAH' || unitDetail.status === 'RUSAK') && (
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <button
                     type="button"
-                    onClick={handleResharpen}
-                    className="px-3.5 py-2 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded flex items-center gap-1.5 cursor-pointer"
+                    onClick={handleOpenAdjust}
+                    className="px-3 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded cursor-pointer"
                   >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Selesai Asah &amp; Reset Umur</span>
+                    Sesuaikan Umur Manual
                   </button>
-                )}
+                  {(unitDetail.status === 'PERLU_ASAH' || unitDetail.status === 'RUSAK') && (
+                    <button
+                      type="button"
+                      onClick={handleResharpen}
+                      className="px-3.5 py-2 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Selesai Asah &amp; Reset Umur</span>
+                    </button>
+                  )}
+                </div>
               </div>
 
               {/* Indikator Sisa Umur Pakai */}
@@ -276,8 +344,11 @@ function ScanToolContent() {
                       style={{ width: `${pct}%` }}
                     />
                   </div>
-                  <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-slate-500 tabular-nums">
-                    <span>Total Terpakai {unitDetail.usedLifeMinutes.toLocaleString('id-ID')} menit</span>
+                  <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-slate-600 tabular-nums">
+                    <span>
+                      Terpakai {unitDetail.usedLifeMinutes.toLocaleString('id-ID')} mnt (Keausan{' '}
+                      <strong className="text-slate-900">{wearPct}%</strong>)
+                    </span>
                     <span>Riwayat Asah Ulang {unitDetail.resharpenCount} kali</span>
                   </div>
                 </div>
@@ -314,10 +385,10 @@ function ScanToolContent() {
                   <table className="w-full text-left text-xs min-w-[600px]">
                     <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-heading font-bold">
                       <tr>
-                        <th className="py-2 px-3">WAKTU</th>
+                        <th className="py-2 px-3">TANGGAL LOG</th>
                         <th className="py-2 px-3">OPERATOR</th>
-                        <th className="py-2 px-3">AKSI</th>
-                        <th className="py-2 px-3 text-right">DURASI PAKAI</th>
+                        <th className="py-2 px-3">AKSI / SUMBER</th>
+                        <th className="py-2 px-3">PEMAKAIAN RIIL</th>
                         <th className="py-2 px-3 text-right">SISA UMUR</th>
                         <th className="py-2 px-3">CATATAN</th>
                       </tr>
@@ -326,29 +397,37 @@ function ScanToolContent() {
                       {unitDetail.usageLogs && unitDetail.usageLogs.length > 0 ? (
                         unitDetail.usageLogs.map((log) => (
                           <tr key={log.id} className="hover:bg-slate-50">
-                            <td className="py-2 px-3 tabular-nums text-slate-600">
+                            <td className="py-2 px-3 tabular-nums text-slate-600 whitespace-nowrap">
                               {new Date(log.createdAt).toLocaleString('id-ID')}
                             </td>
                             <td className="py-2 px-3 font-medium text-slate-900">
-                              {log.employee.name} ({log.employee.nik})
+                              {log.employee ? `${log.employee.name} (${log.employee.nik})` : 'Admin / Sistem'}
                             </td>
-                            <td className="py-2 px-3 font-semibold text-slate-700">
-                              {log.actionType}
+                            <td className="py-2 px-3 font-semibold text-slate-700 whitespace-nowrap">
+                              {log.actionType}{' '}
+                              <span className="text-[11px] font-mono text-slate-500">
+                                [{log.trackingSource || 'MANUAL'}]
+                              </span>
                             </td>
-                            <td className="py-2 px-3 text-right font-bold text-slate-900 tabular-nums">
-                              {log.usedMinutes.toLocaleString('id-ID')} mnt
+                            <td className="py-2 px-3 font-bold text-slate-900 tabular-nums whitespace-nowrap">
+                              {formatUsageWindowLabel(
+                                log.usageStartAt,
+                                log.usageEndAt,
+                                log.usedMinutes,
+                                log.isUnused
+                              )}
                             </td>
-                            <td className="py-2 px-3 text-right font-bold text-[#1E40AF] tabular-nums">
+                            <td className="py-2 px-3 text-right font-bold text-[#1E40AF] tabular-nums whitespace-nowrap">
                               {log.remainingAfter.toLocaleString('id-ID')} mnt
                             </td>
-                            <td className="py-2 px-3 text-slate-500">
+                            <td className="py-2 px-3 text-slate-600">
                               {log.notes || '-'}
                             </td>
                           </tr>
                         ))
                       ) : (
                         <tr>
-                          <td colSpan={6} className="py-4 text-center text-slate-400">
+                          <td colSpan={6} className="py-4 text-center text-slate-600">
                             Belum ada catatan penggunaan menit pada unit ini.
                           </td>
                         </tr>
@@ -361,6 +440,72 @@ function ScanToolContent() {
           </div>
         )}
       </div>
+
+      {isAdjustOpen && unitDetail && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40"
+          onClick={() => setIsAdjustOpen(false)}
+        >
+          <div
+            className="bg-white rounded border border-slate-200 shadow-xl max-w-md w-full overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-3 border-b border-slate-200 bg-slate-50">
+              <h2 className="text-sm font-bold font-heading text-slate-900">
+                Penyesuaian Manual Umur Unit {unitDetail.unitCode}
+              </h2>
+              <p className="text-[11px] text-slate-600 tabular-nums">
+                Sisa saat ini: {unitDetail.remainingLifeMinutes} / Maks {unitDetail.maxLifeMinutes} menit
+              </p>
+            </div>
+            <form onSubmit={handleSaveAdjust} className="p-5 space-y-4 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Sisa Umur Pakai Baru (Menit) *
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={unitDetail.maxLifeMinutes}
+                  required
+                  value={adjustRemaining}
+                  onChange={(e) => setAdjustRemaining(e.target.value)}
+                  className="w-full bg-white border border-slate-300 rounded px-3 py-2 font-mono font-bold tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Alasan Penyesuaian (Wajib untuk Audit Log) *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={adjustReason}
+                  onChange={(e) => setAdjustReason(e.target.value)}
+                  placeholder="Contoh: Koreksi hasil inspeksi fisik mata potong"
+                  className="w-full bg-white border border-slate-300 rounded px-3 py-2"
+                />
+              </div>
+              <div className="pt-2 border-t border-slate-200 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsAdjustOpen(false)}
+                  className="px-3.5 py-1.5 text-xs text-slate-700 bg-white border border-slate-300 rounded cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={submittingAdjust}
+                  className="px-4 py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded cursor-pointer disabled:opacity-50"
+                >
+                  {submittingAdjust ? 'Menyimpan...' : 'Simpan Penyesuaian'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       <BarcodeScannerModal
         isOpen={isScannerOpen}

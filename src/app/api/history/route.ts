@@ -4,6 +4,17 @@ import { getSession } from '@/lib/auth';
 
 export async function GET(request: Request) {
   try {
+    const session = await getSession();
+    if (!session || !session.id) {
+      return NextResponse.json({ error: 'Akses ditolak. Sesi autentikasi tidak valid.' }, { status: 401 });
+    }
+    if (session.role === 'OPERATOR') {
+      return NextResponse.json(
+        { error: 'Akses ditolak. Laporan riwayat hanya untuk Admin Tool Room.' },
+        { status: 403 }
+      );
+    }
+
     const { searchParams } = new URL(request.url);
     const tab = searchParams.get('tab') || 'transactions'; // transactions, usage, delinquency, lifespan, audit
     const search = searchParams.get('search') || '';
@@ -184,22 +195,48 @@ export async function GET(request: Request) {
 
     // 4. UMUR PAKAI & KONDISI (HAL. 8 - TAB 4)
     if (tab === 'lifespan') {
-      const returns = await prisma.returnTransaction.findMany({
-        include: {
-          loanTransaction: {
-            include: {
-              employee: true,
-              items: {
-                include: { tool: true, inventory: true },
+      const [returns, usageLogs, toolUnits, tools, inventories] = await Promise.all([
+        prisma.returnTransaction.findMany({
+          include: {
+            loanTransaction: {
+              include: {
+                employee: true,
+                items: {
+                  include: { tool: true, inventory: true },
+                },
               },
             },
           },
-        },
-        orderBy: { returnDate: 'desc' },
-      });
-
-      const [tools, inventories] = await Promise.all([
+          orderBy: { returnDate: 'desc' },
+          take: 50,
+        }),
+        prisma.toolUsageLog.findMany({
+          include: {
+            toolUnit: {
+              select: {
+                id: true,
+                unitCode: true,
+                maxLifeMinutes: true,
+                remainingLifeMinutes: true,
+                usedLifeMinutes: true,
+                tool: { select: { code: true, name: true, lifeAlertPercent: true } },
+              },
+            },
+            employee: { select: { id: true, nik: true, name: true, shift: true } },
+            loanTransaction: { select: { id: true, transactionNumber: true, loanDate: true } },
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 100,
+        }),
+        prisma.toolUnit.findMany({
+          include: {
+            tool: { select: { code: true, name: true, lifeAlertPercent: true } },
+          },
+          orderBy: { remainingLifeMinutes: 'asc' },
+          take: 100,
+        }),
         prisma.tool.findMany({
+          where: { OR: [{ repairStock: { gt: 0 } }, { scrapStock: { gt: 0 } }] },
           select: {
             id: true,
             code: true,
@@ -212,6 +249,7 @@ export async function GET(request: Request) {
           },
         }),
         prisma.inventory.findMany({
+          where: { OR: [{ repairStock: { gt: 0 } }, { scrapStock: { gt: 0 } }] },
           select: {
             id: true,
             code: true,
@@ -238,10 +276,34 @@ export async function GET(request: Request) {
         ...inventories.map((i) => ({ ...i, itemType: 'INVENTORY' as const, type: i.category?.name || '-' })),
       ].filter((i) => i.repairStock > 0 || i.scrapStock > 0);
 
+      const unitWearStats = toolUnits.map((u) => {
+        const wearPct =
+          u.maxLifeMinutes > 0
+            ? Math.min(100, Math.max(0, Math.round(((u.maxLifeMinutes - u.remainingLifeMinutes) / u.maxLifeMinutes) * 100)))
+            : 0;
+        const remainPct = 100 - wearPct;
+        return {
+          id: u.id,
+          unitCode: u.unitCode,
+          toolCode: u.tool.code,
+          toolName: u.tool.name,
+          status: u.status,
+          maxLifeMinutes: u.maxLifeMinutes,
+          usedLifeMinutes: u.usedLifeMinutes,
+          remainingLifeMinutes: u.remainingLifeMinutes,
+          resharpenCount: u.resharpenCount,
+          wearPercent: wearPct,
+          remainPercent: remainPct,
+          isCritical: remainPct <= (u.tool.lifeAlertPercent || 15),
+        };
+      });
+
       return NextResponse.json({
         summary: conditionSummary,
         maintenanceItems: itemsInMaintenance,
-        returnLogs: returns.slice(0, 50),
+        returnLogs: returns,
+        usageLogs,
+        unitWearStats,
       });
     }
 
@@ -318,6 +380,19 @@ export async function POST(request: Request) {
               resharpenCount: { increment: 1 },
               status: 'TERSEDIA',
               notes: `Selesai asah/servis massal & reset umur pakai (${u.maxLifeMinutes} menit)`,
+            },
+          });
+
+          await tx.toolUsageLog.create({
+            data: {
+              toolUnitId: u.id,
+              employeeId: session.employeeId || null,
+              usedMinutes: 0,
+              remainingAfter: u.maxLifeMinutes,
+              isUnused: false,
+              trackingSource: 'MANUAL',
+              actionType: 'RESHARPEN',
+              notes: `Selesai asah/servis massal oleh ${session.name || 'Admin'} (Umur direset ke ${u.maxLifeMinutes} menit)`,
             },
           });
         }

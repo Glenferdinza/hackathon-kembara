@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { AppShell } from '@/components/layout/AppShell';
@@ -66,26 +66,50 @@ export default function OperatorRequestPage() {
     setExpectedReturnDate(computePresetDate(hours));
   };
 
+  const prevSearchRef = useRef<string | null>(null);
+
   useEffect(() => {
     let active = true;
+    const trimmedSearch = search.trim();
+    const shouldFetchBoth = prevSearchRef.current === null || prevSearchRef.current !== trimmedSearch;
+
     const timer = window.setTimeout(async () => {
       setLoading(true);
       try {
-        const q = encodeURIComponent(search.trim());
-        const [toolRes, invRes] = await Promise.all([
-          fetch(`/api/tools?limit=${pageSize}&page=${activeTab === 'TOOL' ? page : 1}&status=AKTIF&search=${q}`),
-          fetch(`/api/inventories?limit=${pageSize}&page=${activeTab === 'INVENTORY' ? page : 1}&status=AKTIF&search=${q}`),
-        ]);
-        if (!active) return;
-        if (toolRes.ok) {
-          const j = await toolRes.json();
-          setTools(j.data || []);
-          setTotalTools(j.pagination?.total ?? (j.data || []).length);
-        }
-        if (invRes.ok) {
-          const j = await invRes.json();
-          setInventories(j.data || []);
-          setTotalInventories(j.pagination?.total ?? (j.data || []).length);
+        const q = encodeURIComponent(trimmedSearch);
+        if (shouldFetchBoth) {
+          const [toolRes, invRes] = await Promise.all([
+            fetch(`/api/tools?limit=${pageSize}&page=${activeTab === 'TOOL' ? page : 1}&status=AKTIF&search=${q}`),
+            fetch(`/api/inventories?limit=${pageSize}&page=${activeTab === 'INVENTORY' ? page : 1}&status=AKTIF&search=${q}`),
+          ]);
+          if (!active) return;
+          if (toolRes.ok) {
+            const j = await toolRes.json();
+            setTools(j.data || []);
+            setTotalTools(j.pagination?.total ?? (j.data || []).length);
+          }
+          if (invRes.ok) {
+            const j = await invRes.json();
+            setInventories(j.data || []);
+            setTotalInventories(j.pagination?.total ?? (j.data || []).length);
+          }
+          prevSearchRef.current = trimmedSearch;
+        } else if (activeTab === 'TOOL') {
+          const toolRes = await fetch(`/api/tools?limit=${pageSize}&page=${page}&status=AKTIF&search=${q}`);
+          if (!active) return;
+          if (toolRes.ok) {
+            const j = await toolRes.json();
+            setTools(j.data || []);
+            setTotalTools(j.pagination?.total ?? (j.data || []).length);
+          }
+        } else {
+          const invRes = await fetch(`/api/inventories?limit=${pageSize}&page=${page}&status=AKTIF&search=${q}`);
+          if (!active) return;
+          if (invRes.ok) {
+            const j = await invRes.json();
+            setInventories(j.data || []);
+            setTotalInventories(j.pagination?.total ?? (j.data || []).length);
+          }
         }
       } catch {
         if (active) showToast('Gagal memuat katalog perkakas.', 'error');
@@ -201,7 +225,7 @@ export default function OperatorRequestPage() {
             <h1 className="text-base lg:text-lg font-semibold text-slate-900 tracking-tight">
               Ajukan Request Pinjam Perkakas &amp; Inventaris
             </h1>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-slate-600 mt-0.5">
               Pilih barang yang dibutuhkan agar langsung masuk ke antrean loket Admin Tool Room untuk disiapkan.
             </p>
           </div>

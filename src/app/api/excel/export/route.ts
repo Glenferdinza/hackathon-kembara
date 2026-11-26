@@ -1,9 +1,21 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { getSession } from '@/lib/auth';
 import * as XLSX from 'xlsx';
 
 export async function GET(request: Request) {
   try {
+    const session = await getSession();
+    if (!session || !session.id) {
+      return NextResponse.json({ error: 'Akses ditolak. Sesi autentikasi tidak valid.' }, { status: 401 });
+    }
+    if (session.role === 'OPERATOR') {
+      return NextResponse.json(
+        { error: 'Akses ditolak. Ekspor laporan Excel khusus Admin Tool Room.' },
+        { status: 403 }
+      );
+    }
+
     const { searchParams } = new URL(request.url);
     const type = searchParams.get('type') || 'all'; // all, tools, inventories, loans, overdue
 
@@ -24,6 +36,7 @@ export async function GET(request: Request) {
         'KATEGORI': t.category.name,
         'SPESIFIKASI': t.specifications || '-',
         'SATUAN': t.unit,
+        'UMUR MAKS (MENIT)': t.maxLifeMinutes,
         'TOTAL STOK': t.totalStock,
         'STOK TERSEDIA': t.availableStock,
         'SEDANG DIPINJAM': t.borrowedStock,
@@ -119,6 +132,61 @@ export async function GET(request: Request) {
 
       const wsLoans = XLSX.utils.json_to_sheet(loanRows);
       XLSX.utils.book_append_sheet(workbook, wsLoans, 'Riwayat Transaksi');
+    }
+
+    // 4. Sheet Pemakaian Live Time & Keausan Tool
+    if (type === 'all' || type === 'usage' || type === 'lifespan') {
+      const usageLogs = await prisma.toolUsageLog.findMany({
+        include: {
+          toolUnit: {
+            include: { tool: { select: { code: true, name: true } } },
+          },
+          employee: { select: { nik: true, name: true } },
+          loanTransaction: { select: { transactionNumber: true, loanDate: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 1000,
+      });
+
+      const usageRows = usageLogs.map((log, idx) => {
+        const maxLife = log.toolUnit?.maxLifeMinutes || 1200;
+        const wearPct =
+          maxLife > 0
+            ? Math.min(100, Math.max(0, Math.round(((maxLife - log.remainingAfter) / maxLife) * 100)))
+            : 0;
+        return {
+          'NO': idx + 1,
+          'KODE UNIT': log.toolUnit?.unitCode || '-',
+          'KODE TOOL': log.toolUnit?.tool?.code || '-',
+          'NAMA TOOL': log.toolUnit?.tool?.name || '-',
+          'NO. PINJAMAN': log.loanTransaction?.transactionNumber || '-',
+          'WAKTU PINJAM': log.loanTransaction?.loanDate
+            ? new Date(log.loanTransaction.loanDate).toLocaleString('id-ID')
+            : '-',
+          'NIK OPERATOR': log.employee?.nik || '-',
+          'NAMA OPERATOR': log.employee?.name || 'Admin / Sistem',
+          'AKSI': log.actionType,
+          'SUMBER': log.trackingSource,
+          'JAM MULAI PAKAI': log.usageStartAt
+            ? new Date(log.usageStartAt).toLocaleString('id-ID')
+            : log.isUnused
+            ? 'Belum dipakai'
+            : '-',
+          'JAM SELESAI PAKAI': log.usageEndAt
+            ? new Date(log.usageEndAt).toLocaleString('id-ID')
+            : log.isUnused
+            ? 'Belum dipakai'
+            : '-',
+          'DURASI PAKAI (MENIT)': log.usedMinutes,
+          'SISA UMUR (MENIT)': log.remainingAfter,
+          'KEAUSAN (%)': `${wearPct}%`,
+          'CATATAN': log.notes || '-',
+          'TANGGAL LOG': new Date(log.createdAt).toLocaleString('id-ID'),
+        };
+      });
+
+      const wsUsage = XLSX.utils.json_to_sheet(usageRows);
+      XLSX.utils.book_append_sheet(workbook, wsUsage, 'Pemakaian Live Time');
     }
 
     const buffer = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });

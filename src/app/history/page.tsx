@@ -7,6 +7,7 @@ import { Pagination } from '@/components/ui/Pagination';
 import { SkeletonTable } from '@/components/ui/SkeletonTable';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { RefreshButton } from '@/components/ui/RefreshButton';
+import { formatUsageWindowLabel } from '@/lib/usage-time';
 
 type ReportTab = 'riwayat' | 'pemakaian' | 'keterlambatan' | 'umur_pakai';
 
@@ -66,6 +67,41 @@ interface MaintenanceItem {
   scrapStock: number;
 }
 
+interface LifespanUsageLog {
+  id: string;
+  usedMinutes: number;
+  remainingAfter: number;
+  usageStartAt?: string | null;
+  usageEndAt?: string | null;
+  isUnused?: boolean;
+  trackingSource?: string;
+  actionType: string;
+  notes?: string | null;
+  createdAt: string;
+  toolUnit?: {
+    unitCode: string;
+    maxLifeMinutes: number;
+    tool?: { code: string; name: string } | null;
+  } | null;
+  employee?: { nik: string; name: string } | null;
+  loanTransaction?: { transactionNumber: string; loanDate: string } | null;
+}
+
+interface UnitWearStat {
+  id: string;
+  unitCode: string;
+  toolCode: string;
+  toolName: string;
+  status: string;
+  maxLifeMinutes: number;
+  usedLifeMinutes: number;
+  remainingLifeMinutes: number;
+  resharpenCount: number;
+  wearPercent: number;
+  remainPercent: number;
+  isCritical: boolean;
+}
+
 function isLowStockItem(item: { totalStock: number; availableStock: number; minStock: number }): boolean {
   if (item.totalStock <= 0) return false;
   return item.minStock > 0
@@ -109,6 +145,8 @@ export default function HistoryPage() {
     summary: { totalReturns: number; baikCount: number; ausCount: number; rusakCount: number; hilangCount: number };
     maintenanceItems: MaintenanceItem[];
     returnLogs: unknown[];
+    usageLogs?: LifespanUsageLog[];
+    unitWearStats?: UnitWearStat[];
   } | null>(null);
   const [repairingId, setRepairingId] = useState<string | null>(null);
 
@@ -214,7 +252,7 @@ export default function HistoryPage() {
     if (activeTab === 'riwayat') return '/api/excel/export?type=loans';
     if (activeTab === 'pemakaian') return '/api/excel/export?type=tools';
     if (activeTab === 'keterlambatan') return '/api/excel/export?type=overdue';
-    return '/api/excel/export?type=all';
+    return '/api/excel/export?type=lifespan';
   };
 
   return (
@@ -313,7 +351,7 @@ export default function HistoryPage() {
                     ? 'Cari kode barang, nama, jenis...'
                     : 'Cari NIK atau nama pekerja...'
                 }
-                className="w-full bg-white border border-slate-300 rounded px-3 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#1E40AF]"
+                className="w-full bg-white border border-slate-300 rounded px-3 py-1.5 text-xs text-slate-800 placeholder:text-slate-500 focus:outline-none focus:border-[#1E40AF]"
               />
             </div>
             {search && (
@@ -935,6 +973,157 @@ export default function HistoryPage() {
                     </div>
                   ))
                 )}
+              </div>
+            </div>
+
+            {/* Tabel Analitik Pemakaian Live Time & Keausan Tool */}
+            <div className="space-y-2 pt-2">
+              <div className="pb-2 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-xs font-bold font-heading text-slate-900 uppercase">
+                  Log Pemakaian Riil Alat (Live Time &amp; Persentase Keausan)
+                </h3>
+                <span className="text-xs text-slate-600 tabular-nums">
+                  {lifespanData?.usageLogs?.length || 0} catatan terakhir
+                </span>
+              </div>
+
+              {/* Mobile Card View (< 768px) */}
+              <div className="md:hidden divide-y divide-slate-200 border border-slate-200 rounded bg-white">
+                {!lifespanData?.usageLogs || lifespanData.usageLogs.length === 0 ? (
+                  <div className="p-6 text-center text-xs text-slate-600">
+                    Belum ada log pemakaian menit riil pada unit tool.
+                  </div>
+                ) : (
+                  lifespanData.usageLogs.map((log) => {
+                    const maxLife = log.toolUnit?.maxLifeMinutes || 1200;
+                    const wearPct =
+                      maxLife > 0
+                        ? Math.min(
+                            100,
+                            Math.max(0, Math.round(((maxLife - log.remainingAfter) / maxLife) * 100))
+                          )
+                        : 0;
+                    return (
+                      <div key={log.id} className="p-3.5 space-y-1.5 text-xs">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-mono font-bold text-[#1E40AF]">
+                              {log.toolUnit?.unitCode || '-'}
+                            </div>
+                            <div className="text-[13px] font-bold text-slate-900">
+                              {log.toolUnit?.tool?.name || '-'}
+                            </div>
+                            <div className="text-slate-600">
+                              {log.employee ? `${log.employee.name} (${log.employee.nik})` : 'Admin / Sistem'}
+                            </div>
+                          </div>
+                          <span className="shrink-0 font-bold text-slate-800 tabular-nums">
+                            Aus {wearPct}%
+                          </span>
+                        </div>
+                        <div className="font-semibold text-slate-900 tabular-nums">
+                          {formatUsageWindowLabel(
+                            log.usageStartAt,
+                            log.usageEndAt,
+                            log.usedMinutes,
+                            log.isUnused
+                          )}
+                        </div>
+                        <div className="flex items-center justify-between text-slate-600 tabular-nums">
+                          <span>
+                            {log.actionType} [{log.trackingSource || 'MANUAL'}]
+                          </span>
+                          <span className="font-bold text-[#1E40AF]">
+                            Sisa {log.remainingAfter.toLocaleString('id-ID')} mnt
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              <div className="hidden md:block overflow-x-auto bg-white border border-slate-200 rounded">
+                <table className="w-full text-left text-xs min-w-[920px]">
+                  <thead className="border-b border-slate-200 text-slate-600 font-semibold font-heading uppercase tracking-wider bg-slate-50">
+                    <tr>
+                      <th className="py-2.5 px-3">UNIT &amp; TOOL</th>
+                      <th className="py-2.5 px-3">OPERATOR / PINJAMAN</th>
+                      <th className="py-2.5 px-3">AKSI / SUMBER</th>
+                      <th className="py-2.5 px-3">WAKTU PAKAI RIIL</th>
+                      <th className="py-2.5 px-3 text-right">SISA UMUR &amp; KEAUSAN</th>
+                      <th className="py-2.5 px-3">TGL LOG</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {!lifespanData?.usageLogs || lifespanData.usageLogs.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="py-6 text-center text-slate-600">
+                          Belum ada log pemakaian menit riil pada unit tool.
+                        </td>
+                      </tr>
+                    ) : (
+                      lifespanData.usageLogs.map((log) => {
+                        const maxLife = log.toolUnit?.maxLifeMinutes || 1200;
+                        const wearPct =
+                          maxLife > 0
+                            ? Math.min(
+                                100,
+                                Math.max(0, Math.round(((maxLife - log.remainingAfter) / maxLife) * 100))
+                              )
+                            : 0;
+                        return (
+                          <tr key={log.id} className="hover:bg-slate-50">
+                            <td className="py-2.5 px-3">
+                              <div className="font-mono font-bold text-[#1E40AF]">
+                                {log.toolUnit?.unitCode || '-'}
+                              </div>
+                              <div className="text-slate-800 font-medium">
+                                {log.toolUnit?.tool?.name || '-'}
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <div className="font-semibold text-slate-900">
+                                {log.employee ? `${log.employee.name} (${log.employee.nik})` : 'Admin / Sistem'}
+                              </div>
+                              {log.loanTransaction && (
+                                <div className="font-mono text-[11px] text-slate-600">
+                                  {log.loanTransaction.transactionNumber} (Pinjam{' '}
+                                  {new Date(log.loanTransaction.loanDate).toLocaleDateString('id-ID')})
+                                </div>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-3 whitespace-nowrap">
+                              <span className="font-semibold text-slate-800">{log.actionType}</span>
+                              <span className="ml-1.5 font-mono text-[11px] text-slate-600">
+                                [{log.trackingSource || 'MANUAL'}]
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-3 font-semibold text-slate-900 tabular-nums whitespace-nowrap">
+                              {formatUsageWindowLabel(
+                                log.usageStartAt,
+                                log.usageEndAt,
+                                log.usedMinutes,
+                                log.isUnused
+                              )}
+                            </td>
+                            <td className="py-2.5 px-3 text-right tabular-nums whitespace-nowrap">
+                              <div className="font-bold text-[#1E40AF]">
+                                {log.remainingAfter.toLocaleString('id-ID')} / {maxLife.toLocaleString('id-ID')} mnt
+                              </div>
+                              <div className="text-[11px] font-semibold text-slate-700">
+                                Aus {wearPct}%
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-3 text-slate-600 tabular-nums whitespace-nowrap">
+                              {new Date(log.createdAt).toLocaleString('id-ID')}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
               </div>
             </div>
           </div>

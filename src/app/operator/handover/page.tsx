@@ -8,6 +8,12 @@ import { useToast } from '@/components/ui/Toast';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { SkeletonTable } from '@/components/ui/SkeletonTable';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { UsageTimeWindowInput } from '@/components/ui/UsageTimeWindowInput';
+import {
+  buildUsageWindowClientPayload,
+  computeMinutesFromTimePair,
+  formatUsageWindowLabel,
+} from '@/lib/usage-time';
 
 interface HeldItem {
   id: string;
@@ -21,8 +27,9 @@ interface HeldItem {
     maxLifeMinutes: number;
     remainingLifeMinutes: number;
   } | null;
-  loanTransaction: { transactionNumber: string };
+  loanTransaction: { transactionNumber: string; loanDate?: string };
   handovers?: Array<{ id: string }>;
+  returnRequests?: Array<{ id: string }>;
 }
 
 interface EmployeeOption {
@@ -38,6 +45,9 @@ interface HandoverHistory {
   id: string;
   handoverNumber: string;
   usedMinutes: number;
+  usageStartAt?: string | null;
+  usageEndAt?: string | null;
+  isUnused?: boolean;
   status: string;
   conditionNotes?: string | null;
   proofImageData?: string | null;
@@ -98,7 +108,9 @@ export default function OperatorHandoverPage() {
 
   const [selectedItemId, setSelectedItemId] = useState('');
   const [toEmployeeId, setToEmployeeId] = useState('');
-  const [usedMinutes, setUsedMinutes] = useState('0');
+  const [startTime, setStartTime] = useState('');
+  const [endTime, setEndTime] = useState('');
+  const [isUnused, setIsUnused] = useState(false);
   const [conditionNotes, setConditionNotes] = useState('');
   const [proofImageData, setProofImageData] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -120,18 +132,20 @@ export default function OperatorHandoverPage() {
 
     if (sumRes.ok) {
       const sumJson = await sumRes.json();
-      const availableForHandover = (sumJson.heldItems || []).filter(
-        (item: HeldItem) => !item.handovers || item.handovers.length === 0
+      const availableForHandover = ((sumJson.heldItems || []) as HeldItem[]).filter(
+        (item) =>
+          (!item.handovers || item.handovers.length === 0) &&
+          (!item.returnRequests || item.returnRequests.length === 0)
       );
       setHeldItems(availableForHandover);
 
       if (typeof window !== 'undefined') {
         const params = new URLSearchParams(window.location.search);
         const pre = params.get('itemId');
-        if (pre && availableForHandover.some((i: HeldItem) => i.id === pre)) {
+        if (pre && availableForHandover.some((i) => i.id === pre)) {
           setSelectedItemId(pre);
-        } else if (availableForHandover.length > 0 && !selectedItemId) {
-          setSelectedItemId(availableForHandover[0].id);
+        } else if (availableForHandover.length > 0) {
+          setSelectedItemId((prev) => prev || availableForHandover[0].id);
         }
       }
     }
@@ -148,7 +162,7 @@ export default function OperatorHandoverPage() {
       const hovJson = await hovRes.json();
       setHistoryList(hovJson.data || []);
     }
-  }, [selectedItemId]);
+  }, []);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -163,64 +177,21 @@ export default function OperatorHandoverPage() {
 
   useEffect(() => {
     let active = true;
-    const init = async () => {
+    const timer = window.setTimeout(async () => {
+      if (!active) return;
       try {
-        const [authRes, sumRes, empRes, hovRes] = await Promise.all([
-          fetch('/api/auth'),
-          fetch('/api/operator/summary'),
-          fetch('/api/employees'),
-          fetch('/api/handovers'),
-        ]);
-        if (!active) return;
-
-        let currentEmpId = '';
-        if (authRes.ok) {
-          const authJson = await authRes.json();
-          currentEmpId = authJson.user?.employeeId || '';
-          setMyEmployeeId(currentEmpId);
-        }
-
-        if (sumRes.ok) {
-          const sumJson = await sumRes.json();
-          const availableForHandover = (sumJson.heldItems || []).filter(
-            (item: HeldItem) => !item.handovers || item.handovers.length === 0
-          );
-          setHeldItems(availableForHandover);
-
-          if (typeof window !== 'undefined') {
-            const params = new URLSearchParams(window.location.search);
-            const pre = params.get('itemId');
-            if (pre && availableForHandover.some((i: HeldItem) => i.id === pre)) {
-              setSelectedItemId(pre);
-            } else if (availableForHandover.length > 0) {
-              setSelectedItemId((prev) => prev || availableForHandover[0].id);
-            }
-          }
-        }
-
-        if (empRes.ok) {
-          const empJson = await empRes.json();
-          const candidates = (empJson.data || []).filter(
-            (e: EmployeeOption) => e.status === 'AKTIF' && e.id !== currentEmpId
-          );
-          setEmployees(candidates);
-        }
-
-        if (hovRes.ok) {
-          const hovJson = await hovRes.json();
-          setHistoryList(hovJson.data || []);
-        }
+        await fetchHandoverBundle();
       } catch {
         if (active) showToast('Gagal memuat data pengalihan shift.', 'error');
       } finally {
         if (active) setLoading(false);
       }
-    };
-    init();
+    }, 0);
     return () => {
       active = false;
+      window.clearTimeout(timer);
     };
-  }, [showToast]);
+  }, [fetchHandoverBundle, showToast]);
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -242,7 +213,8 @@ export default function OperatorHandoverPage() {
   };
 
   const selectedItem = heldItems.find((i) => i.id === selectedItemId) || null;
-  const parsedUsed = Math.max(0, parseInt(usedMinutes || '0', 10) || 0);
+  const computedUsed = isUnused ? 0 : computeMinutesFromTimePair(startTime, endTime);
+  const parsedUsed = computedUsed ?? 0;
   const currentRem = selectedItem?.toolUnit?.remainingLifeMinutes ?? 0;
   const maxLife = selectedItem?.toolUnit?.maxLifeMinutes ?? 0;
   const projectedRem = Math.max(0, currentRem - parsedUsed);
@@ -254,20 +226,21 @@ export default function OperatorHandoverPage() {
       showToast('Pilih barang yang dialihkan serta operator penerima.', 'error');
       return;
     }
-    if (isNaN(parseInt(usedMinutes, 10)) || parseInt(usedMinutes, 10) < 0) {
-      showToast('Durasi pemakaian dalam menit wajib diisi angka valid.', 'error');
+    if (!isUnused && computedUsed === null) {
+      showToast('Isi Jam Mulai dan Jam Selesai pemakaian, atau centang Belum sempat dipakai.', 'error');
       return;
     }
 
     setSubmitting(true);
     try {
+      const usagePayload = buildUsageWindowClientPayload(startTime, endTime, isUnused);
       const res = await fetch('/api/handovers', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           loanItemId: selectedItemId,
           toEmployeeId,
-          usedMinutes: parsedUsed,
+          ...usagePayload,
           proofImageData,
           conditionNotes,
         }),
@@ -281,7 +254,9 @@ export default function OperatorHandoverPage() {
           'success'
         );
         setToEmployeeId('');
-        setUsedMinutes('0');
+        setStartTime('');
+        setEndTime('');
+        setIsUnused(false);
         setConditionNotes('');
         setProofImageData(null);
         setSelectedItemId('');
@@ -325,17 +300,17 @@ export default function OperatorHandoverPage() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
           <div>
             <h1 className="text-base lg:text-lg font-semibold text-slate-900 tracking-tight">
-              Pengalihan Hak Pinjam Antar Shift &amp; Input Umur Pakai
+              3. Pergantian Shift &amp; Catat Jam Pakai
             </h1>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Catat durasi menit pemakaian Anda lalu alihkan tanggung jawab perkakas ke Operator Shift berikutnya tanpa harus kembali ke Tool Room.
+            <p className="text-xs text-slate-600 mt-0.5">
+              Catat jam mulai sampai selesai pemakaian Anda lalu oper tanggung jawab perkakas ke Operator Shift berikutnya.
             </p>
           </div>
           <Link
             href="/operator"
             className="px-3.5 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded self-start sm:self-auto"
           >
-            Kembali ke Dasbor
+            Kembali ke Beranda
           </Link>
         </div>
 
@@ -350,7 +325,7 @@ export default function OperatorHandoverPage() {
           ) : heldItems.length === 0 ? (
             <EmptyState
               title="Tidak Ada Barang Siap Dialihkan"
-              description="Saat ini tidak ada perkakas aktif di tangan Anda atau seluruhnya sudah berstatus menunggu persetujuan shift penerima."
+              description="Saat ini tidak ada perkakas aktif di tangan Anda atau seluruhnya sudah menunggu persetujuan shift penerima / loket."
             />
           ) : (
             <form onSubmit={handleSubmitHandover} className="space-y-4 text-xs">
@@ -395,28 +370,53 @@ export default function OperatorHandoverPage() {
                 </div>
               </div>
 
+              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded space-y-2">
+                <UsageTimeWindowInput
+                  startTime={startTime}
+                  endTime={endTime}
+                  isUnused={isUnused}
+                  onStartTimeChange={setStartTime}
+                  onEndTimeChange={setEndTime}
+                  onIsUnusedChange={setIsUnused}
+                  referenceTimeHint={
+                    selectedItem?.loanTransaction?.loanDate
+                      ? `Patokan pinjam: ${new Date(selectedItem.loanTransaction.loanDate).toLocaleString('id-ID', {
+                          day: '2-digit',
+                          month: 'short',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}`
+                      : undefined
+                  }
+                />
+                {selectedItem?.toolUnit && (
+                  <div className="text-[11px] text-slate-700 tabular-nums pt-1 border-t border-slate-200">
+                    Sisa umur saat ini {currentRem.toLocaleString('id-ID')} mnt &rarr; setelah pengurangan{' '}
+                    <span
+                      className={
+                        projectedPct <= (selectedItem.tool?.lifeAlertPercent || 15)
+                          ? 'font-bold text-[#991B1B]'
+                          : 'font-bold text-[#1E40AF]'
+                      }
+                    >
+                      {projectedRem.toLocaleString('id-ID')} mnt ({projectedPct}%)
+                    </span>
+                  </div>
+                )}
+              </div>
+
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="space-y-1.5">
                   <label className="block font-semibold text-slate-700">
-                    Durasi Pemakaian Anda (Menit) *
+                    Catatan Kondisi Fisik / Lokasi Meja Mesin
                   </label>
                   <input
-                    type="number"
-                    min="0"
-                    required
-                    value={usedMinutes}
-                    onChange={(e) => setUsedMinutes(e.target.value)}
-                    placeholder="Contoh: 240 (4 jam)"
-                    className="w-full bg-white border border-slate-300 rounded px-3 py-2 font-mono font-bold tabular-nums text-slate-900 focus:outline-none focus:border-[#1E40AF]"
+                    type="text"
+                    value={conditionNotes}
+                    onChange={(e) => setConditionNotes(e.target.value)}
+                    placeholder="Contoh: Kondisi mata potong masih tajam, diletakkan di meja mesin Makino V33i"
+                    className="w-full bg-white border border-slate-300 rounded px-3 py-2 focus:outline-none focus:border-[#1E40AF]"
                   />
-                  {selectedItem?.toolUnit && (
-                    <div className="text-[11px] text-slate-600 tabular-nums pt-0.5">
-                      Sisa umur saat ini {currentRem.toLocaleString('id-ID')} mnt → setelah pengurangan{' '}
-                      <span className={projectedPct <= (selectedItem.tool?.lifeAlertPercent || 15) ? 'font-bold text-red-800' : 'font-bold text-[#1E40AF]'}>
-                        {projectedRem.toLocaleString('id-ID')} mnt ({projectedPct}%)
-                      </span>
-                    </div>
-                  )}
                 </div>
 
                 <div className="space-y-1.5">
@@ -442,7 +442,7 @@ export default function OperatorHandoverPage() {
                       <button
                         type="button"
                         onClick={() => setProofImageData(null)}
-                        className="text-[11px] text-red-700 hover:underline font-semibold cursor-pointer"
+                        className="text-[11px] text-[#991B1B] hover:underline font-semibold cursor-pointer"
                       >
                         Hapus Foto
                       </button>
@@ -451,26 +451,13 @@ export default function OperatorHandoverPage() {
                 </div>
               </div>
 
-              <div className="space-y-1.5">
-                <label className="block font-semibold text-slate-700">
-                  Catatan Kondisi Fisik / Lokasi Meja Mesin
-                </label>
-                <input
-                  type="text"
-                  value={conditionNotes}
-                  onChange={(e) => setConditionNotes(e.target.value)}
-                  placeholder="Contoh: Kondisi mata potong masih tajam, diletakkan di meja mesin Makino V33i"
-                  className="w-full bg-white border border-slate-300 rounded px-3 py-2 focus:outline-none focus:border-[#1E40AF]"
-                />
-              </div>
-
               <div className="pt-2 border-t border-slate-200 flex items-center justify-end">
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="w-full sm:w-auto px-5 py-2 font-bold font-heading text-white bg-[#1E40AF] hover:bg-blue-800 rounded transition-colors disabled:opacity-50 cursor-pointer uppercase tracking-wider"
+                  className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-5 py-2 font-bold font-heading text-white bg-[#1E40AF] hover:bg-blue-800 rounded transition-colors disabled:opacity-50 cursor-pointer uppercase tracking-wider"
                 >
-                  {submitting ? 'Mengirim ke Waiting List...' : 'Kirim Pengalihan ke Waiting List'}
+                  {submitting ? 'Mengirim ke Waiting List...' : 'Kirim Pengalihan ke Shift Berikutnya'}
                 </button>
               </div>
             </form>
@@ -492,7 +479,6 @@ export default function OperatorHandoverPage() {
             />
           ) : (
             <>
-              {/* Mobile Card View (< 768px) */}
               <div className="md:hidden divide-y divide-slate-200">
                 {historyList.map((h) => (
                   <div key={h.id} className="p-3.5 space-y-2 text-xs">
@@ -521,7 +507,9 @@ export default function OperatorHandoverPage() {
 
                     <div className="text-xs text-slate-700">
                       {h.fromEmployee.name} &rarr; <strong className="text-slate-900">{h.toEmployee.name}</strong>
-                      <span className="ml-2 font-bold tabular-nums text-slate-900">({h.usedMinutes} mnt)</span>
+                    </div>
+                    <div className="text-xs font-semibold text-slate-700 tabular-nums">
+                      {formatUsageWindowLabel(h.usageStartAt, h.usageEndAt, h.usedMinutes, h.isUnused)}
                     </div>
 
                     {h.status === 'PENDING' && h.fromEmployee.id === myEmployeeId && (
@@ -539,15 +527,14 @@ export default function OperatorHandoverPage() {
                 ))}
               </div>
 
-              {/* Desktop Table (>= 768px) */}
               <div className="hidden md:block overflow-x-auto">
-                <table className="w-full text-left text-xs min-w-[760px]">
+                <table className="w-full text-left text-xs min-w-[780px]">
                   <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-heading font-bold">
                     <tr>
                       <th className="py-2.5 px-3">NO. SERAH TERIMA</th>
                       <th className="py-2.5 px-3">BARANG / BARCODE UNIT</th>
                       <th className="py-2.5 px-3">DARI &rarr; KEPADA</th>
-                      <th className="py-2.5 px-3 text-right">DURASI PAKAI</th>
+                      <th className="py-2.5 px-3">WAKTU PEMAKAIAN</th>
                       <th className="py-2.5 px-3 text-center">STATUS</th>
                       <th className="py-2.5 px-3 text-right">AKSI</th>
                     </tr>
@@ -571,8 +558,8 @@ export default function OperatorHandoverPage() {
                         <td className="py-2.5 px-3 text-slate-700">
                           {h.fromEmployee.name} &rarr; <span className="font-semibold text-slate-900">{h.toEmployee.name}</span>
                         </td>
-                        <td className="py-2.5 px-3 text-right font-bold tabular-nums">
-                          {h.usedMinutes} menit
+                        <td className="py-2.5 px-3 font-semibold text-slate-800 tabular-nums">
+                          {formatUsageWindowLabel(h.usageStartAt, h.usageEndAt, h.usedMinutes, h.isUnused)}
                         </td>
                         <td className="py-2.5 px-3 text-center">
                           <span

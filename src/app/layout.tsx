@@ -22,6 +22,11 @@ const publicSans = Public_Sans({
 export const metadata: Metadata = {
   title: "PT YPTI - Sistem Manajemen Tool Room & Inventaris",
   description: "Enterprise Tool Room & Inventory Management System PT Yogya Presisi Tehnikatama Industri",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "YPTI ERP",
+  },
   icons: {
     icon: [
       { url: '/logo.png', sizes: 'any', type: 'image/png' },

@@ -179,3 +179,112 @@ ALTER TABLE "ShiftHandover" ADD CONSTRAINT "ShiftHandover_fromEmployeeId_fkey" F
 -- AddForeignKey
 ALTER TABLE "ShiftHandover" ADD CONSTRAINT "ShiftHandover_toEmployeeId_fkey" FOREIGN KEY ("toEmployeeId") REFERENCES "Employee"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
+-- =============================================================
+-- V3 EXTENSION: Forced Operator Password Change, ReturnRequest, Live Usage Window & Dashcam Readiness
+-- =============================================================
+ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "mustChangePassword" BOOLEAN NOT NULL DEFAULT false;
+
+ALTER TABLE "ToolUsageLog" ALTER COLUMN "employeeId" DROP NOT NULL;
+ALTER TABLE "ToolUsageLog" ADD COLUMN IF NOT EXISTS "loanItemId" TEXT;
+ALTER TABLE "ToolUsageLog" ADD COLUMN IF NOT EXISTS "returnTransactionId" TEXT;
+ALTER TABLE "ToolUsageLog" ADD COLUMN IF NOT EXISTS "usageStartAt" TIMESTAMP(3);
+ALTER TABLE "ToolUsageLog" ADD COLUMN IF NOT EXISTS "usageEndAt" TIMESTAMP(3);
+ALTER TABLE "ToolUsageLog" ADD COLUMN IF NOT EXISTS "isUnused" BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE "ToolUsageLog" ADD COLUMN IF NOT EXISTS "trackingSource" TEXT NOT NULL DEFAULT 'MANUAL';
+ALTER TABLE "ToolUsageLog" ADD COLUMN IF NOT EXISTS "externalEventId" TEXT;
+
+CREATE UNIQUE INDEX IF NOT EXISTS "ToolUsageLog_externalEventId_key" ON "ToolUsageLog"("externalEventId");
+CREATE INDEX IF NOT EXISTS "ToolUsageLog_loanTransactionId_idx" ON "ToolUsageLog"("loanTransactionId");
+CREATE INDEX IF NOT EXISTS "ToolUsageLog_handoverId_idx" ON "ToolUsageLog"("handoverId");
+CREATE INDEX IF NOT EXISTS "ToolUsageLog_returnTransactionId_idx" ON "ToolUsageLog"("returnTransactionId");
+
+ALTER TABLE "ShiftHandover" ADD COLUMN IF NOT EXISTS "usageStartAt" TIMESTAMP(3);
+ALTER TABLE "ShiftHandover" ADD COLUMN IF NOT EXISTS "usageEndAt" TIMESTAMP(3);
+ALTER TABLE "ShiftHandover" ADD COLUMN IF NOT EXISTS "isUnused" BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE "ShiftHandover" ADD COLUMN IF NOT EXISTS "trackingSource" TEXT NOT NULL DEFAULT 'MANUAL';
+ALTER TABLE "ShiftHandover" ADD COLUMN IF NOT EXISTS "externalEventId" TEXT;
+ALTER TABLE "ShiftHandover" ADD COLUMN IF NOT EXISTS "editedByAdminId" TEXT;
+ALTER TABLE "ShiftHandover" ADD COLUMN IF NOT EXISTS "editedAt" TIMESTAMP(3);
+ALTER TABLE "ShiftHandover" ADD COLUMN IF NOT EXISTS "editReason" TEXT;
+
+ALTER TABLE "ReturnTransaction" ADD COLUMN IF NOT EXISTS "usedMinutes" INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE "ReturnTransaction" ADD COLUMN IF NOT EXISTS "usageStartAt" TIMESTAMP(3);
+ALTER TABLE "ReturnTransaction" ADD COLUMN IF NOT EXISTS "usageEndAt" TIMESTAMP(3);
+ALTER TABLE "ReturnTransaction" ADD COLUMN IF NOT EXISTS "isUnused" BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE "ReturnTransaction" ADD COLUMN IF NOT EXISTS "trackingSource" TEXT NOT NULL DEFAULT 'MANUAL';
+ALTER TABLE "ReturnTransaction" ADD COLUMN IF NOT EXISTS "externalEventId" TEXT;
+ALTER TABLE "ReturnTransaction" ADD COLUMN IF NOT EXISTS "editedByAdminId" TEXT;
+ALTER TABLE "ReturnTransaction" ADD COLUMN IF NOT EXISTS "editedAt" TIMESTAMP(3);
+ALTER TABLE "ReturnTransaction" ADD COLUMN IF NOT EXISTS "editReason" TEXT;
+
+CREATE TABLE IF NOT EXISTS "ReturnRequest" (
+    "id" TEXT NOT NULL,
+    "requestNumber" TEXT NOT NULL,
+    "loanTransactionId" TEXT NOT NULL,
+    "loanItemId" TEXT NOT NULL,
+    "employeeId" TEXT NOT NULL,
+    "toolUnitId" TEXT,
+    "quantity" INTEGER NOT NULL DEFAULT 1,
+    "condition" TEXT NOT NULL DEFAULT 'BAIK',
+    "usedMinutes" INTEGER NOT NULL DEFAULT 0,
+    "usageStartAt" TIMESTAMP(3),
+    "usageEndAt" TIMESTAMP(3),
+    "isUnused" BOOLEAN NOT NULL DEFAULT false,
+    "trackingSource" TEXT NOT NULL DEFAULT 'MANUAL',
+    "externalEventId" TEXT,
+    "notes" TEXT,
+    "status" TEXT NOT NULL DEFAULT 'MENUNGGU_VERIFIKASI_ADMIN',
+    "verifiedById" TEXT,
+    "verifiedAt" TIMESTAMP(3),
+    "rejectionReason" TEXT,
+    "returnTransactionId" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "ReturnRequest_pkey" PRIMARY KEY ("id")
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS "ReturnRequest_requestNumber_key" ON "ReturnRequest"("requestNumber");
+CREATE INDEX IF NOT EXISTS "ReturnRequest_status_idx" ON "ReturnRequest"("status");
+CREATE INDEX IF NOT EXISTS "ReturnRequest_employeeId_status_idx" ON "ReturnRequest"("employeeId", "status");
+CREATE INDEX IF NOT EXISTS "ReturnRequest_loanItemId_status_idx" ON "ReturnRequest"("loanItemId", "status");
+
+DO $$ BEGIN
+  ALTER TABLE "ReturnRequest" ADD CONSTRAINT "ReturnRequest_loanTransactionId_fkey" FOREIGN KEY ("loanTransactionId") REFERENCES "LoanTransaction"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "ReturnRequest" ADD CONSTRAINT "ReturnRequest_loanItemId_fkey" FOREIGN KEY ("loanItemId") REFERENCES "LoanItem"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "ReturnRequest" ADD CONSTRAINT "ReturnRequest_employeeId_fkey" FOREIGN KEY ("employeeId") REFERENCES "Employee"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "ReturnRequest" ADD CONSTRAINT "ReturnRequest_toolUnitId_fkey" FOREIGN KEY ("toolUnitId") REFERENCES "ToolUnit"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "ReturnRequest" ADD CONSTRAINT "ReturnRequest_verifiedById_fkey" FOREIGN KEY ("verifiedById") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "ToolUsageLog" ADD CONSTRAINT "ToolUsageLog_loanTransactionId_fkey" FOREIGN KEY ("loanTransactionId") REFERENCES "LoanTransaction"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "ToolUsageLog" ADD CONSTRAINT "ToolUsageLog_loanItemId_fkey" FOREIGN KEY ("loanItemId") REFERENCES "LoanItem"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "ToolUsageLog" ADD CONSTRAINT "ToolUsageLog_handoverId_fkey" FOREIGN KEY ("handoverId") REFERENCES "ShiftHandover"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "ToolUsageLog" ADD CONSTRAINT "ToolUsageLog_returnTransactionId_fkey" FOREIGN KEY ("returnTransactionId") REFERENCES "ReturnTransaction"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+CREATE INDEX IF NOT EXISTS "ToolUsageLog_trackingSource_createdAt_idx" ON "ToolUsageLog"("trackingSource", "createdAt");
+CREATE INDEX IF NOT EXISTS "ToolUsageLog_usageStartAt_usageEndAt_idx" ON "ToolUsageLog"("usageStartAt", "usageEndAt");
+

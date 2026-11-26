@@ -114,6 +114,7 @@ export async function POST(request: Request) {
           data: {
             passwordHash,
             status: emp.status === 'NONAKTIF' ? 'NONAKTIF' : 'AKTIF',
+            mustChangePassword: true,
             name: emp.name,
             department: emp.department,
           },
@@ -134,6 +135,7 @@ export async function POST(request: Request) {
             role: 'OPERATOR',
             department: emp.department,
             status: emp.status === 'NONAKTIF' ? 'NONAKTIF' : 'AKTIF',
+            mustChangePassword: true,
             employeeId: emp.id,
           },
         });
@@ -230,6 +232,7 @@ export async function POST(request: Request) {
             role: 'OPERATOR',
             department: emp.department,
             status: 'AKTIF',
+            mustChangePassword: true,
             employeeId: emp.id,
           },
         });

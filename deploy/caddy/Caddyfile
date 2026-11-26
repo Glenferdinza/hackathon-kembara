@@ -5,6 +5,10 @@
 {$CADDY_SITE_ADDRESS::443} {
   {$CADDY_TLS_DIRECTIVE:tls internal}
 
+  request_body {
+    max_size 10MB
+  }
+
   encode gzip zstd
 
   reverse_proxy app:3000 {
@@ -16,6 +20,10 @@
 }
 
 :80 {
+  request_body {
+    max_size 10MB
+  }
+
   encode gzip zstd
 
   reverse_proxy app:3000 {

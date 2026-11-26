@@ -8,6 +8,12 @@ export async function GET(request: Request) {
     if (!session || !session.id) {
       return NextResponse.json({ error: 'Sesi autentikasi tidak valid.' }, { status: 401 });
     }
+    if (session.mustChangePassword) {
+      return NextResponse.json(
+        { error: 'Wajib mengganti kata sandi awal sebelum mengakses sistem.' },
+        { status: 403 }
+      );
+    }
 
     const { searchParams } = new URL(request.url);
     const countOnly = searchParams.get('countOnly') === 'true';
@@ -15,7 +21,9 @@ export async function GET(request: Request) {
 
     if (countOnly) {
       const [waitingAdminCount, readyForOperatorCount] = await Promise.all([
-        prisma.loanRequest.count({ where: { status: 'MENUNGGU_ADMIN' } }),
+        session.role === 'OPERATOR'
+          ? Promise.resolve(0)
+          : prisma.loanRequest.count({ where: { status: 'MENUNGGU_ADMIN' } }),
         session.employeeId
           ? prisma.loanRequest.count({
               where: { employeeId: session.employeeId, status: 'SIAP_DIAMBIL' },
@@ -114,6 +122,12 @@ export async function POST(request: Request) {
     const session = await getSession();
     if (!session || !session.id) {
       return NextResponse.json({ error: 'Sesi autentikasi tidak valid.' }, { status: 401 });
+    }
+    if (session.mustChangePassword) {
+      return NextResponse.json(
+        { error: 'Wajib mengganti kata sandi awal sebelum mengakses sistem.' },
+        { status: 403 }
+      );
     }
 
     const body = await request.json();

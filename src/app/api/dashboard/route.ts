@@ -1,61 +1,383 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { getSession } from '@/lib/auth';
 
 export async function GET(request: Request) {
   try {
+    const session = await getSession();
+    if (!session || !session.id) {
+      return NextResponse.json({ error: 'Akses ditolak. Sesi autentikasi tidak valid.' }, { status: 401 });
+    }
+    if (session.role === 'OPERATOR') {
+      return NextResponse.json(
+        { error: 'Akses ditolak. Dashboard Admin hanya untuk Admin Tool Room.' },
+        { status: 403 }
+      );
+    }
+
     const { searchParams } = new URL(request.url);
     const summaryOnly = searchParams.get('summaryOnly') === '1';
     const now = new Date();
 
-    // 1. Tool KPIs
-    const tools = await prisma.tool.findMany({
-      where: { status: 'AKTIF' },
-      include: { category: true },
-      orderBy: { code: 'asc' },
-    });
+    const summarizeBucket = (
+      rows: Array<{
+        totalStock: number;
+        availableStock: number;
+        borrowedStock: number;
+        repairStock: number;
+        scrapStock: number;
+        minStock: number;
+      }>
+    ) => {
+      let totalUnits = 0;
+      let available = 0;
+      let borrowed = 0;
+      let repair = 0;
+      let scrap = 0;
+      let lowStock = 0;
+      for (const r of rows) {
+        totalUnits += r.totalStock;
+        available += r.availableStock;
+        borrowed += r.borrowedStock;
+        repair += r.repairStock;
+        scrap += r.scrapStock;
+        const effectiveMin = r.minStock > 0 ? r.minStock : 0;
+        const isLow =
+          r.totalStock > 0 &&
+          (effectiveMin > 0
+            ? r.availableStock <= effectiveMin && r.availableStock < r.totalStock
+            : r.availableStock === 0);
+        if (isLow) lowStock++;
+      }
+      return {
+        types: rows.length,
+        totalUnits,
+        available,
+        borrowed,
+        repair,
+        scrap,
+        lowStock,
+      };
+    };
 
-    const totalToolTypes = tools.length;
-    const totalToolUnits = tools.reduce((acc, t) => acc + t.totalStock, 0);
-    const availableTools = tools.reduce((acc, t) => acc + t.availableStock, 0);
-    const borrowedTools = tools.reduce((acc, t) => acc + t.borrowedStock, 0);
-    const repairTools = tools.reduce((acc, t) => acc + t.repairStock, 0);
-    const scrapTools = tools.reduce((acc, t) => acc + t.scrapStock, 0);
+    const countCriticalUnits = (
+      units: Array<{
+        maxLifeMinutes: number;
+        remainingLifeMinutes: number;
+        tool: { lifeAlertPercent: number } | null;
+      }>
+    ) => {
+      let count = 0;
+      for (const unit of units) {
+        if (unit.maxLifeMinutes > 0) {
+          const pct = (unit.remainingLifeMinutes / unit.maxLifeMinutes) * 100;
+          const alertPct = unit.tool?.lifeAlertPercent || 15;
+          if (pct <= alertPct) count++;
+        }
+      }
+      return count;
+    };
 
-    // 2. Inventory KPIs
-    const inventories = await prisma.inventory.findMany({
-      where: { status: 'AKTIF' },
-      include: { category: true },
-      orderBy: { code: 'asc' },
-    });
+    const buildActionItems = (counts: {
+      overdueCount: number;
+      pendingRequestsCount: number;
+      pendingReturnsCount: number;
+      criticalLifeCount: number;
+      dueSoonCount: number;
+      lowStockCount: number;
+      totalRepair: number;
+    }) => {
+      const items: Array<{
+        id: string;
+        dismissKey: string;
+        type: string;
+        urgent: boolean;
+        title: string;
+        description: string;
+        link: string;
+      }> = [];
 
-    const totalInventoryTypes = inventories.length;
-    const totalInventoryUnits = inventories.reduce((acc, i) => acc + i.totalStock, 0);
-    const availableInventories = inventories.reduce((acc, i) => acc + i.availableStock, 0);
-    const borrowedInventories = inventories.reduce((acc, i) => acc + i.borrowedStock, 0);
-    const repairInventories = inventories.reduce((acc, i) => acc + i.repairStock, 0);
-    const scrapInventories = inventories.reduce((acc, i) => acc + i.scrapStock, 0);
+      if (counts.overdueCount > 0) {
+        items.push({
+          id: 'act-overdue',
+          dismissKey: `act-overdue:${counts.overdueCount}`,
+          type: 'DANGER',
+          urgent: true,
+          title: 'Tindak Lanjut Keterlambatan',
+          description: `${counts.overdueCount} transaksi telah melewati tenggat waktu pengembalian. Segera hubungi peminjam via WhatsApp.`,
+          link: '/monitoring',
+        });
+      }
+      if (counts.pendingRequestsCount > 0) {
+        items.push({
+          id: 'act-pending-requests',
+          dismissKey: `act-pending-requests:${counts.pendingRequestsCount}`,
+          type: 'DANGER',
+          urgent: true,
+          title: 'Antrean Request Pinjam Baru',
+          description: `${counts.pendingRequestsCount} pengajuan pinjaman operator menunggu disiapkan dan scan barcode unit.`,
+          link: '/requests',
+        });
+      }
+      if (counts.pendingReturnsCount > 0) {
+        items.push({
+          id: 'act-pending-returns',
+          dismissKey: `act-pending-returns:${counts.pendingReturnsCount}`,
+          type: 'DANGER',
+          urgent: true,
+          title: 'Antrean Pengembalian Operator',
+          description: `${counts.pendingReturnsCount} pengajuan pengembalian dari operator menunggu verifikasi fisik di loket.`,
+          link: '/returns',
+        });
+      }
+      if (counts.criticalLifeCount > 0) {
+        items.push({
+          id: 'act-critical-life',
+          dismissKey: `act-critical-life:${counts.criticalLifeCount}`,
+          type: 'DANGER',
+          urgent: true,
+          title: 'Peringatan Umur Pakai Kritis',
+          description: `${counts.criticalLifeCount} unit perkakas mendekati batas umur pakai kritis. Perlu pengecekan dan jadwal pengasahan segera.`,
+          link: '/scan-tool',
+        });
+      }
+      if (counts.dueSoonCount > 0) {
+        items.push({
+          id: 'act-due-soon',
+          dismissKey: `act-due-soon:${counts.dueSoonCount}`,
+          type: 'WARNING',
+          urgent: false,
+          title: 'Jatuh Tempo Hari Ini',
+          description: `${counts.dueSoonCount} transaksi jatuh tempo dalam waktu kurang dari 24 jam shift kerja.`,
+          link: '/monitoring',
+        });
+      }
+      if (counts.lowStockCount > 0) {
+        items.push({
+          id: 'act-low-stock',
+          dismissKey: `act-low-stock:${counts.lowStockCount}`,
+          type: 'WARNING',
+          urgent: false,
+          title: 'Peringatan Stok Menipis',
+          description: `${counts.lowStockCount} barang memiliki stok siap pakai di bawah batas minimum. Perlu pengadaan stok baru.`,
+          link: '/master-tool',
+        });
+      }
+      if (counts.totalRepair > 0) {
+        items.push({
+          id: 'act-repair',
+          dismissKey: `act-repair:${counts.totalRepair}`,
+          type: 'INFO',
+          urgent: false,
+          title: 'Verifikasi Barang Rusak / Asah',
+          description: `${counts.totalRepair} unit barang berada di status perlu asah atau perbaikan.`,
+          link: '/history?tab=umur_pakai',
+        });
+      }
+      return items;
+    };
 
-    // 3. Transactions KPIs (hanya muat transaksi aktif di database, hindari scan seluruh riwayat SELESAI)
-    const activeLoans = await prisma.loanTransaction.findMany({
-      where: { status: { not: 'SELESAI' } },
-      include: {
-        employee: true,
-        items: {
-          include: {
-            tool: true,
-            inventory: true,
-            currentHolder: {
-              select: { id: true, nik: true, name: true, department: true, phone: true },
+    if (summaryOnly) {
+      const [
+        tools,
+        inventories,
+        activeLoans,
+        pendingRequestsCount,
+        pendingReturnsCount,
+        activeToolUnits,
+        notifications,
+      ] = await Promise.all([
+        prisma.tool.findMany({
+          where: { status: 'AKTIF' },
+          select: {
+            totalStock: true,
+            availableStock: true,
+            borrowedStock: true,
+            repairStock: true,
+            scrapStock: true,
+            minStock: true,
+          },
+        }),
+        prisma.inventory.findMany({
+          where: { status: 'AKTIF' },
+          select: {
+            totalStock: true,
+            availableStock: true,
+            borrowedStock: true,
+            repairStock: true,
+            scrapStock: true,
+            minStock: true,
+          },
+        }),
+        prisma.loanTransaction.findMany({
+          where: { status: { not: 'SELESAI' } },
+          select: { expectedReturnDate: true },
+        }),
+        prisma.loanRequest.count({ where: { status: 'MENUNGGU_ADMIN' } }),
+        prisma.returnRequest.count({ where: { status: 'MENUNGGU_VERIFIKASI_ADMIN' } }),
+        prisma.toolUnit.findMany({
+          where: { status: { in: ['TERSEDIA', 'DISIAPKAN', 'DIPINJAM'] } },
+          select: {
+            maxLifeMinutes: true,
+            remainingLifeMinutes: true,
+            tool: { select: { lifeAlertPercent: true } },
+          },
+        }),
+        prisma.notification.findMany({
+          where: {
+            OR: [{ targetRole: null }, { targetRole: { in: ['ADMIN', 'ALL'] } }],
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 10,
+        }),
+      ]);
+
+      const tSummary = summarizeBucket(tools);
+      const iSummary = summarizeBucket(inventories);
+      const lowStockCount = tSummary.lowStock + iSummary.lowStock;
+      const totalRepair = tSummary.repair + iSummary.repair;
+
+      let overdueCount = 0;
+      let dueSoonCount = 0;
+      for (const loan of activeLoans) {
+        const diffHours = (new Date(loan.expectedReturnDate).getTime() - now.getTime()) / (1000 * 60 * 60);
+        if (diffHours < 0) overdueCount++;
+        else if (diffHours <= 24) dueSoonCount++;
+      }
+
+      const criticalLifeCount = countCriticalUnits(activeToolUnits);
+      const actionItems = buildActionItems({
+        overdueCount,
+        pendingRequestsCount,
+        pendingReturnsCount,
+        criticalLifeCount,
+        dueSoonCount,
+        lowStockCount,
+        totalRepair,
+      });
+
+      return NextResponse.json({
+        kpi: {
+          totalToolTypes: tSummary.types,
+          totalToolUnits: tSummary.totalUnits,
+          availableTools: tSummary.available,
+          borrowedTools: tSummary.borrowed,
+          totalInventoryTypes: iSummary.types,
+          totalInventoryUnits: iSummary.totalUnits,
+          availableInventories: iSummary.available,
+          borrowedInventories: iSummary.borrowed,
+          totalPhysicalUnits: tSummary.totalUnits + iSummary.totalUnits,
+          totalAvailable: tSummary.available + iSummary.available,
+          totalBorrowed: tSummary.borrowed + iSummary.borrowed,
+          activeLoansCount: activeLoans.length,
+          overdueLoansCount: overdueCount,
+          dueSoonCount,
+          lowStockCount,
+        },
+        barChartData: [],
+        donutChartData: [],
+        actionItems,
+        upcomingLoans: [],
+        allStockItems: [],
+        notifications,
+      });
+    }
+
+    // Full Dashboard Payload (all queries run in parallel with lean select projections)
+    const [
+      tools,
+      inventories,
+      activeLoans,
+      pendingRequestsCount,
+      pendingReturnsCount,
+      activeToolUnits,
+      notifications,
+    ] = await Promise.all([
+      prisma.tool.findMany({
+        where: { status: 'AKTIF' },
+        select: {
+          id: true,
+          code: true,
+          name: true,
+          location: true,
+          unit: true,
+          totalStock: true,
+          availableStock: true,
+          borrowedStock: true,
+          repairStock: true,
+          scrapStock: true,
+          minStock: true,
+          category: { select: { name: true } },
+        },
+        orderBy: { code: 'asc' },
+      }),
+      prisma.inventory.findMany({
+        where: { status: 'AKTIF' },
+        select: {
+          id: true,
+          code: true,
+          name: true,
+          location: true,
+          unit: true,
+          totalStock: true,
+          availableStock: true,
+          borrowedStock: true,
+          repairStock: true,
+          scrapStock: true,
+          minStock: true,
+          category: { select: { name: true } },
+        },
+        orderBy: { code: 'asc' },
+      }),
+      prisma.loanTransaction.findMany({
+        where: { status: { not: 'SELESAI' } },
+        select: {
+          id: true,
+          transactionNumber: true,
+          loanDate: true,
+          expectedReturnDate: true,
+          purpose: true,
+          employee: {
+            select: { id: true, nik: true, name: true, department: true, phone: true },
+          },
+          items: {
+            select: {
+              quantity: true,
+              status: true,
+              tool: { select: { name: true } },
+              inventory: { select: { name: true } },
+              currentHolder: {
+                select: { id: true, nik: true, name: true, department: true, phone: true },
+              },
             },
           },
         },
-      },
-      orderBy: { expectedReturnDate: 'asc' },
-    });
+        orderBy: { expectedReturnDate: 'asc' },
+      }),
+      prisma.loanRequest.count({ where: { status: 'MENUNGGU_ADMIN' } }),
+      prisma.returnRequest.count({ where: { status: 'MENUNGGU_VERIFIKASI_ADMIN' } }),
+      prisma.toolUnit.findMany({
+        where: { status: { in: ['TERSEDIA', 'DISIAPKAN', 'DIPINJAM'] } },
+        select: {
+          maxLifeMinutes: true,
+          remainingLifeMinutes: true,
+          tool: { select: { lifeAlertPercent: true } },
+        },
+      }),
+      prisma.notification.findMany({
+        where: {
+          OR: [{ targetRole: null }, { targetRole: { in: ['ADMIN', 'ALL'] } }],
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 10,
+      }),
+    ]);
+
+    const tSummary = summarizeBucket(tools);
+    const iSummary = summarizeBucket(inventories);
 
     let overdueCount = 0;
     let dueSoonCount = 0;
-
     for (const loan of activeLoans) {
       const exp = new Date(loan.expectedReturnDate).getTime();
       const diffHours = (exp - now.getTime()) / (1000 * 60 * 60);
@@ -67,7 +389,6 @@ export async function GET(request: Request) {
       }
     }
 
-    // 4. Combined Stock Table (Zero Alarm Fatigue: hanya alert bila unit tersedia berkurang menyentuh/di bawah minStock, bukan saat 1/1 unit penuh di rak)
     const allStockItems = [
       ...tools.map((t) => {
         const effectiveMin = t.minStock > 0 ? t.minStock : 0;
@@ -119,9 +440,8 @@ export async function GET(request: Request) {
       }),
     ];
 
-    const lowStockCount = allStockItems.filter((i) => i.isLowStock).length;
+    const lowStockCount = tSummary.lowStock + iSummary.lowStock;
 
-    // 5. Bar Chart: Stock by Category
     const categoryStats: Record<string, { name: string; total: number; available: number; borrowed: number }> = {};
     for (const t of tools) {
       const catName = t.category.name;
@@ -144,120 +464,30 @@ export async function GET(request: Request) {
 
     const barChartData = Object.values(categoryStats);
 
-    // 6. Donut Chart: Physical Stock Composition ("Kamar Stok")
-    const totalPhysicalUnits = totalToolUnits + totalInventoryUnits;
-    const totalAvailable = availableTools + availableInventories;
-    const totalBorrowed = borrowedTools + borrowedInventories;
-    const totalRepair = repairTools + repairInventories;
-    const totalScrap = scrapTools + scrapInventories;
+    const totalPhysicalUnits = tSummary.totalUnits + iSummary.totalUnits;
+    const totalAvailable = tSummary.available + iSummary.available;
+    const totalBorrowed = tSummary.borrowed + iSummary.borrowed;
+    const totalRepair = tSummary.repair + iSummary.repair;
+    const totalScrap = tSummary.scrap + iSummary.scrap;
 
     const donutChartData = [
-      { name: 'Stok Tersedia', value: totalAvailable, color: '#1E40AF' }, // Corporate Precision Blue
-      { name: 'Sedang Dipinjam', value: totalBorrowed, color: '#64748B' }, // Slate Blue
-      { name: 'Dalam Perbaikan', value: totalRepair, color: '#D97706' }, // Muted Amber
-      { name: 'Rusak / Afkir', value: totalScrap, color: '#991B1B' }, // Deep Rose/Burgundy
+      { name: 'Stok Tersedia', value: totalAvailable, color: '#1E40AF' },
+      { name: 'Sedang Dipinjam', value: totalBorrowed, color: '#64748B' },
+      { name: 'Dalam Perbaikan', value: totalRepair, color: '#D97706' },
+      { name: 'Rusak / Afkir', value: totalScrap, color: '#991B1B' },
     ];
 
-    // 7. Action Items Panel ("Menunggu Tindakan") + Urgent Classification
-    const [pendingRequestsCount, activeToolUnits] = await Promise.all([
-      prisma.loanRequest.count({ where: { status: 'MENUNGGU_ADMIN' } }),
-      prisma.toolUnit.findMany({
-        where: { status: { in: ['TERSEDIA', 'DISIAPKAN', 'DIPINJAM'] } },
-        select: {
-          maxLifeMinutes: true,
-          remainingLifeMinutes: true,
-          tool: { select: { lifeAlertPercent: true } },
-        },
-      }),
-    ]);
+    const criticalLifeCount = countCriticalUnits(activeToolUnits);
+    const actionItems = buildActionItems({
+      overdueCount,
+      pendingRequestsCount,
+      pendingReturnsCount,
+      criticalLifeCount,
+      dueSoonCount,
+      lowStockCount,
+      totalRepair,
+    });
 
-    let criticalLifeCount = 0;
-    for (const unit of activeToolUnits) {
-      if (unit.maxLifeMinutes > 0) {
-        const pct = (unit.remainingLifeMinutes / unit.maxLifeMinutes) * 100;
-        const alertPct = unit.tool?.lifeAlertPercent || 15;
-        if (pct <= alertPct) criticalLifeCount++;
-      }
-    }
-
-    const actionItems: Array<{
-      id: string;
-      dismissKey: string;
-      type: string;
-      urgent: boolean;
-      title: string;
-      description: string;
-      link: string;
-    }> = [];
-
-    if (overdueCount > 0) {
-      actionItems.push({
-        id: 'act-overdue',
-        dismissKey: `act-overdue:${overdueCount}`,
-        type: 'DANGER',
-        urgent: true,
-        title: 'Tindak Lanjut Keterlambatan',
-        description: `${overdueCount} transaksi telah melewati tenggat waktu pengembalian. Segera hubungi peminjam via WhatsApp.`,
-        link: '/monitoring',
-      });
-    }
-    if (pendingRequestsCount > 0) {
-      actionItems.push({
-        id: 'act-pending-requests',
-        dismissKey: `act-pending-requests:${pendingRequestsCount}`,
-        type: 'DANGER',
-        urgent: true,
-        title: 'Antrean Request Pinjam Baru',
-        description: `${pendingRequestsCount} pengajuan pinjaman operator menunggu disiapkan dan scan barcode unit.`,
-        link: '/requests',
-      });
-    }
-    if (criticalLifeCount > 0) {
-      actionItems.push({
-        id: 'act-critical-life',
-        dismissKey: `act-critical-life:${criticalLifeCount}`,
-        type: 'DANGER',
-        urgent: true,
-        title: 'Peringatan Umur Pakai Kritis',
-        description: `${criticalLifeCount} unit perkakas mendekati batas umur pakai kritis. Perlu pengecekan dan jadwal pengasahan segera.`,
-        link: '/scan-tool',
-      });
-    }
-    if (dueSoonCount > 0) {
-      actionItems.push({
-        id: 'act-due-soon',
-        dismissKey: `act-due-soon:${dueSoonCount}`,
-        type: 'WARNING',
-        urgent: false,
-        title: 'Jatuh Tempo Hari Ini',
-        description: `${dueSoonCount} transaksi jatuh tempo dalam waktu kurang dari 24 jam shift kerja.`,
-        link: '/monitoring',
-      });
-    }
-    if (lowStockCount > 0) {
-      actionItems.push({
-        id: 'act-low-stock',
-        dismissKey: `act-low-stock:${lowStockCount}`,
-        type: 'WARNING',
-        urgent: false,
-        title: 'Peringatan Stok Menipis',
-        description: `${lowStockCount} barang memiliki stok siap pakai di bawah batas minimum. Perlu pengadaan stok baru.`,
-        link: '/master-tool',
-      });
-    }
-    if (totalRepair > 0) {
-      actionItems.push({
-        id: 'act-repair',
-        dismissKey: `act-repair:${totalRepair}`,
-        type: 'INFO',
-        urgent: false,
-        title: 'Verifikasi Barang Rusak / Asah',
-        description: `${totalRepair} unit barang berada di status perlu asah atau perbaikan.`,
-        link: '/history?tab=umur_pakai',
-      });
-    }
-
-    // 8. Upcoming & Active Due Loans (arah pemegang fisik terakhir / currentHolder)
     const upcomingLoans = activeLoans.map((l) => {
       const exp = new Date(l.expectedReturnDate).getTime();
       const diffHours = (exp - now.getTime()) / (1000 * 60 * 60);
@@ -296,25 +526,16 @@ export async function GET(request: Request) {
       };
     });
 
-    // 9. Notifications (khusus role Admin / Umum, cegah kebocoran notif privat OPERATOR)
-    const notifications = await prisma.notification.findMany({
-      where: {
-        OR: [{ targetRole: null }, { targetRole: { in: ['ADMIN', 'ALL'] } }],
-      },
-      orderBy: { createdAt: 'desc' },
-      take: 10,
-    });
-
     return NextResponse.json({
       kpi: {
-        totalToolTypes,
-        totalToolUnits,
-        availableTools,
-        borrowedTools,
-        totalInventoryTypes,
-        totalInventoryUnits,
-        availableInventories,
-        borrowedInventories,
+        totalToolTypes: tSummary.types,
+        totalToolUnits: tSummary.totalUnits,
+        availableTools: tSummary.available,
+        borrowedTools: tSummary.borrowed,
+        totalInventoryTypes: iSummary.types,
+        totalInventoryUnits: iSummary.totalUnits,
+        availableInventories: iSummary.available,
+        borrowedInventories: iSummary.borrowed,
         totalPhysicalUnits,
         totalAvailable,
         totalBorrowed,
@@ -323,11 +544,11 @@ export async function GET(request: Request) {
         dueSoonCount,
         lowStockCount,
       },
-      barChartData: summaryOnly ? [] : barChartData,
-      donutChartData: summaryOnly ? [] : donutChartData,
+      barChartData,
+      donutChartData,
       actionItems,
-      upcomingLoans: summaryOnly ? [] : upcomingLoans,
-      allStockItems: summaryOnly ? [] : allStockItems,
+      upcomingLoans,
+      allStockItems,
       notifications,
     });
   } catch (error) {

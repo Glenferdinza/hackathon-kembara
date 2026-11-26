@@ -3,9 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
+    "dev": "next dev -H 0.0.0.0",
+    "build": "prisma generate && next build",
+    "start": "next start -H 0.0.0.0",
+    "postinstall": "prisma generate",
     "lint": "eslint",
     "db:export-snapshot": "node scripts/db-snapshot.mjs export",
     "db:bootstrap": "node scripts/bootstrap-db.mjs"

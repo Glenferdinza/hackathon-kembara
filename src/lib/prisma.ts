@@ -11,23 +11,31 @@ function createPrismaClient(): PrismaClient {
   if (!connectionString) {
     return new PrismaClient({
       log: process.env.NODE_ENV === 'development' ? ['warn', 'error'] : ['error'],
+      transactionOptions: {
+        maxWait: 10000,
+        timeout: 30000,
+      },
     });
   }
 
   const pool = new Pool({
     connectionString,
-    max: 10,
+    max: process.env.VERCEL ? 3 : 10,
     idleTimeoutMillis: 30000,
-    connectionTimeoutMillis: 5000,
+    connectionTimeoutMillis: 10000,
   });
   const adapter = new PrismaPg(pool);
 
   return new PrismaClient({
     adapter,
     log: process.env.NODE_ENV === 'development' ? ['warn', 'error'] : ['error'],
+    transactionOptions: {
+      maxWait: 10000,
+      timeout: 30000,
+    },
   });
 }
 
 export const prisma = globalForPrisma.prisma ?? createPrismaClient();
 
-if (process.env.NODE_ENV !== 'production') globalForPrisma.prisma = prisma;
+globalForPrisma.prisma = prisma;

@@ -8,6 +8,7 @@ const OPERATOR_ALLOWED_API_PREFIXES = [
   '/api/auth',
   '/api/operator',
   '/api/loan-requests',
+  '/api/return-requests',
   '/api/handovers',
   '/api/tools',
   '/api/inventories',
@@ -21,6 +22,7 @@ const OPERATOR_READONLY_API_PREFIXES = [
   '/api/inventories',
   '/api/employees',
   '/api/categories',
+  '/api/tool-units',
 ];
 
 export async function proxy(request: NextRequest) {
@@ -50,17 +52,28 @@ export async function proxy(request: NextRequest) {
   }
 
   let parsedRole: string | null = null;
+  let parsedMustChangePassword = false;
   if (sessionCookie) {
-    const parsed = await verifySessionToken<{ id?: string; role?: string; status?: string }>(sessionCookie);
+    const parsed = await verifySessionToken<{
+      id?: string;
+      role?: string;
+      status?: string;
+      mustChangePassword?: boolean;
+    }>(sessionCookie);
     if (parsed?.id && parsed?.role && parsed.status !== 'NONAKTIF') {
       parsedRole = parsed.role;
+      parsedMustChangePassword = Boolean(parsed.mustChangePassword);
     }
   }
 
-  // 2. Jika sudah login dan mencoba mengakses halaman login, alihkan sesuai peran
+  // 2. Jika sudah login dan mencoba mengakses halaman login, alihkan sesuai peran / status sandi
   if (pathname === '/login') {
     if (sessionCookie && parsedRole) {
-      const dest = parsedRole === 'OPERATOR' ? '/operator' : '/';
+      const dest = parsedMustChangePassword
+        ? '/operator/change-password'
+        : parsedRole === 'OPERATOR'
+        ? '/operator'
+        : '/';
       return NextResponse.redirect(new URL(dest, request.url));
     }
     return NextResponse.next();
@@ -75,6 +88,28 @@ export async function proxy(request: NextRequest) {
       );
     }
     return NextResponse.redirect(new URL('/login', request.url));
+  }
+
+  // 3B. Paksa ganti kata sandi perdana sebelum mengakses fitur lain
+  if (parsedMustChangePassword) {
+    if (pathname.startsWith('/api/')) {
+      if (pathname.startsWith('/api/auth')) {
+        return NextResponse.next();
+      }
+      return NextResponse.json(
+        { error: 'Wajib mengganti kata sandi awal sebelum mengakses sistem.' },
+        { status: 403 }
+      );
+    }
+    if (pathname !== '/operator/change-password') {
+      return NextResponse.redirect(new URL('/operator/change-password', request.url));
+    }
+    return NextResponse.next();
+  }
+
+  if (pathname === '/operator/change-password') {
+    const dest = parsedRole === 'OPERATOR' ? '/operator' : '/';
+    return NextResponse.redirect(new URL(dest, request.url));
   }
 
   // 4. Isolasi portal khusus peran OPERATOR

@@ -21,6 +21,7 @@ const TABLE_ORDER = [
   'loanRequestItem',
   'loanItem',
   'returnTransaction',
+  'returnRequest',
   'shiftHandover',
   'toolUsageLog',
   'notification',

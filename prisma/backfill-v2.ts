@@ -14,6 +14,7 @@ async function main() {
   const defaultHash = await bcrypt.hash('operator123', salt);
 
   let createdUsers = 0;
+  let flaggedDefaultUsers = 0;
   for (const emp of employees) {
     if (!emp.user) {
       const collision = await prisma.user.findUnique({ where: { email: emp.nik } });
@@ -26,14 +27,26 @@ async function main() {
             role: 'OPERATOR',
             department: emp.department,
             status: emp.status === 'NONAKTIF' ? 'NONAKTIF' : 'AKTIF',
+            mustChangePassword: true,
             employeeId: emp.id,
           },
         });
         createdUsers += 1;
       }
+    } else if (emp.user.role === 'OPERATOR' && !emp.user.mustChangePassword) {
+      const stillDefault = await bcrypt.compare('operator123', emp.user.passwordHash);
+      if (stillDefault) {
+        await prisma.user.update({
+          where: { id: emp.user.id },
+          data: { mustChangePassword: true },
+        });
+        flaggedDefaultUsers += 1;
+      }
     }
   }
-  console.log(`Created ${createdUsers} Operator login accounts (ID: NIK, pass: operator123).`);
+  console.log(
+    `Created ${createdUsers} Operator login accounts & flagged ${flaggedDefaultUsers} default accounts for forced password change.`
+  );
 
   // 2. Backfill ToolUnit QR rows for Tools without units
   const tools = await prisma.tool.findMany({

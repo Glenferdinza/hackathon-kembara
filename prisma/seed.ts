@@ -11,8 +11,9 @@ async function main() {
   // 1. Clean existing records (in reverse dependency order)
   await prisma.auditLog.deleteMany({});
   await prisma.notification.deleteMany({});
-  await prisma.shiftHandover.deleteMany({});
   await prisma.toolUsageLog.deleteMany({});
+  await prisma.shiftHandover.deleteMany({});
+  await prisma.returnRequest.deleteMany({});
   await prisma.loanRequestItem.deleteMany({});
   await prisma.loanRequest.deleteMany({});
   await prisma.returnTransaction.deleteMany({});
@@ -145,6 +146,7 @@ async function main() {
       role: 'OPERATOR',
       department: emp.department,
       status: 'AKTIF',
+      mustChangePassword: true,
       employeeId: emp.id,
     })),
   });

@@ -1,8 +1,20 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { getSession } from '@/lib/auth';
 
 export async function GET(request: Request) {
   try {
+    const session = await getSession();
+    if (!session || !session.id) {
+      return NextResponse.json({ error: 'Akses ditolak. Sesi autentikasi tidak valid.' }, { status: 401 });
+    }
+    if (session.role === 'OPERATOR') {
+      return NextResponse.json(
+        { error: 'Akses ditolak. Endpoint monitoring khusus Admin Tool Room.' },
+        { status: 403 }
+      );
+    }
+
     const { searchParams } = new URL(request.url);
     const filter = searchParams.get('filter') || 'ALL'; // ALL, OVERDUE, DUE_SOON
     const search = searchParams.get('search') || '';
