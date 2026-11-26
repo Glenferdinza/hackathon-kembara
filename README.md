@@ -70,13 +70,12 @@ Aplikasi sistem manajemen peminjaman perkakas presisi, pelacakan umur pakai tool
 4. Utilitas harian tambahan tersedia di `deploy\backup-now.bat` dan `deploy\restore-backup.bat` (serta `deploy/linux/backup-now.sh` dan `deploy/linux/restore-backup.sh` di Linux).
 
 ### C. Deploy ke Vercel (Cloud Hosting)
-1. Impor repositori ke dashboard **Vercel** (`Framework Preset`: Next.js, build command `npm run build` sudah menjalankan `prisma generate && next build`, konfigurasi `maxDuration` tersedia di `vercel.json`).
-2. Salin variabel dari `.env.example` ke **Project Settings -> Environment Variables**:
-   - `DATABASE_URL`: String PostgreSQL Supabase **Transaction Pooler** (`port 6543` dengan `?pgbouncer=true&sslmode=require`).
-   - `DIRECT_URL`: String PostgreSQL **Session Pooler / Direct** (`port 5432` dengan `?sslmode=require`).
+1. Impor repositori ke dashboard **Vercel** (`Framework Preset`: Next.js). `vercel.json` otomatis menjalankan `scripts/vercel-build.mjs` yang mengeksekusi `prisma generate`, `prisma db push`, inisialisasi seed otomatis jika database baru masih kosong, lalu `next build`.
+2. Hubungkan database **Vercel Postgres / Prisma Postgres / Supabase** atau salin variabel dari `.env.example` ke **Project Settings -> Environment Variables**:
+   - `DATABASE_URL`: String PostgreSQL (atau `POSTGRES_PRISMA_URL` dari Vercel Storage; untuk Supabase gunakan **Transaction Pooler** `port 6543` dengan `?pgbouncer=true&sslmode=require`).
+   - `DIRECT_URL`: String PostgreSQL langsung (`port 5432` atau `POSTGRES_URL_NON_POOLING`).
    - `NEXTAUTH_SECRET`: String acak minimal 32 karakter untuk tanda tangan sesi HMAC cookie.
    - `NEXT_PUBLIC_APP_NAME`, `NEXT_PUBLIC_DESKTOP_RELEASE_URL`, `DESKTOP_EXE_DIRECT_URL` (opsional), dan `DASHCAM_TELEMETRY_KEY` (opsional untuk webhook sensor/Dashcam).
-3. Pastikan skema database sudah sinkron melalui `npx prisma db push` (atau `prisma/migrations_manual_v2.sql` di Supabase SQL Editor) + `npx tsx prisma/backfill-v2.ts`.
 
 ### D. Menerbitkan Installer Windows `.exe` via GitHub Actions
 1. Masuk ke **GitHub Repository -> Settings -> Secrets and variables -> Actions**.
