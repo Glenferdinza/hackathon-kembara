@@ -326,8 +326,8 @@ function LoginPageInner() {
             </form>
 
             {!isStandalonePwa && (
-              <div className="pt-3 border-t border-slate-100 space-y-2 text-center">
-                {deferredPrompt && (
+              <div className="pt-3 border-t border-slate-100 text-center">
+                {deferredPrompt ? (
                   <button
                     type="button"
                     onClick={handleInstallOperatorPwa}
@@ -336,17 +336,20 @@ function LoginPageInner() {
                   >
                     <Smartphone className="w-4 h-4 shrink-0" />
                     <span>
-                      {installingPwa ? 'Memasang Aplikasi...' : 'Pasang Web App (PWA) Operator'}
+                      {installingPwa
+                        ? 'Memasang Aplikasi...'
+                        : 'Pasang Web App (PWA) ke Layar Utama'}
                     </span>
                   </button>
+                ) : (
+                  <Link
+                    href="/download"
+                    className="inline-flex items-center justify-center gap-1.5 text-xs font-medium text-slate-600 hover:text-[#1E40AF] transition-colors py-1"
+                  >
+                    <Smartphone className="w-3.5 h-3.5 shrink-0" />
+                    <span className="underline">Pasang Web App (PWA) ke Layar Utama</span>
+                  </Link>
                 )}
-                <Link
-                  href="/download"
-                  className="inline-flex items-center justify-center gap-1.5 text-xs font-medium text-slate-600 hover:text-[#1E40AF] transition-colors py-1"
-                >
-                  <Smartphone className="w-3.5 h-3.5 shrink-0" />
-                  <span className="underline">Pasang Web App (PWA) ke Layar Utama</span>
-                </Link>
               </div>
             )}
           </>

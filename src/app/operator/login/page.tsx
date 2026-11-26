@@ -210,27 +210,30 @@ export default function OperatorLoginPage() {
         </form>
 
         {!isStandalonePwa && (
-          <div className="pt-3 border-t border-slate-100 space-y-2 text-center">
-            {deferredPrompt && (
+          <div className="pt-3 border-t border-slate-100 text-center">
+            {deferredPrompt ? (
               <button
                 type="button"
                 onClick={handleInstallPwa}
                 disabled={installingPwa}
-                className="w-full min-h-[42px] sm:min-h-0 inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-[#1E40AF] bg-white border border-slate-300 hover:bg-slate-50 rounded transition-colors cursor-pointer"
+                className="w-full min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-[#1E40AF] bg-white border border-slate-300 hover:bg-slate-50 rounded transition-colors cursor-pointer"
               >
                 <Smartphone className="w-4 h-4 shrink-0" />
                 <span>
-                  {installingPwa ? 'Memasang Aplikasi...' : 'Pasang Web App (PWA) di Perangkat'}
+                  {installingPwa
+                    ? 'Memasang Aplikasi...'
+                    : 'Pasang Web App (PWA) ke Layar Utama'}
                 </span>
               </button>
+            ) : (
+              <Link
+                href="/download"
+                className="inline-flex items-center justify-center gap-1.5 text-xs font-medium text-slate-600 hover:text-[#1E40AF] transition-colors py-1"
+              >
+                <Smartphone className="w-3.5 h-3.5 shrink-0" />
+                <span className="underline">Pasang Web App (PWA) ke Layar Utama</span>
+              </Link>
             )}
-            <Link
-              href="/download?target=pwa"
-              className="inline-flex items-center justify-center gap-1.5 text-xs font-medium text-slate-600 hover:text-[#1E40AF] transition-colors py-1"
-            >
-              <Smartphone className="w-3.5 h-3.5 shrink-0" />
-              <span className="underline">Pasang Web App (PWA) ke Layar Utama</span>
-            </Link>
           </div>
         )}
       </div>
