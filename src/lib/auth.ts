@@ -240,13 +240,13 @@ export async function loginAdmin(
   if (loginScope === 'OPERATOR' && user.role !== 'OPERATOR') {
     return {
       success: false,
-      error: 'Akun ini terdaftar sebagai Admin / Super Admin. Silakan masuk melalui tab Admin Tool Room.',
+      error: 'Akun ini terdaftar sebagai Admin / Super Admin. Silakan masuk melalui halaman login Admin (/login).',
     };
   }
   if (loginScope === 'ADMIN' && user.role === 'OPERATOR') {
     return {
       success: false,
-      error: 'Akun ini terdaftar sebagai Operator Produksi. Silakan masuk melalui tab Portal Operator.',
+      error: 'Akun Operator Produksi masuk melalui Portal Operator (/operator/login).',
     };
   }
 

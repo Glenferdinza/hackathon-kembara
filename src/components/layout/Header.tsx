@@ -459,9 +459,9 @@ export function Header({
         sessionStorage.removeItem('ypti_erp_active_user');
       }
       await fetch('/api/auth', { method: 'DELETE' });
-      router.push('/login');
+      router.push(effectiveRole === 'OPERATOR' ? '/operator/login' : '/login');
     } catch {
-      router.push('/login');
+      router.push(effectiveRole === 'OPERATOR' ? '/operator/login' : '/login');
     }
   };
 

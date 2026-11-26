@@ -102,7 +102,8 @@ Jika hanya ingin mencoba lokal tanpa Docker setelah Node.js dan `.env` siap:
 - Kata Sandi bawaan: `admin123`
 - Mengelola antrean `/requests`, cek QR `/scan-tool`, peminjaman, pengembalian, monitoring, serta data master (tanpa `/users`).
 
-### Operator Produksi (Portal Operator)
-- ID Pengguna: NIK Karyawan (contoh `EMP-0101`)
-- Kata Sandi bawaan: `operator123`
+### Operator Produksi (Portal Operator - `/operator/login` & PWA)
+- URL Masuk Khusus Operator: `/operator/login` (terpisah penuh dari halaman login Admin `/login`)
+- ID Pengguna: NIK KTP 16 digit angka (contoh `3404071504950001`, opsional kode badge internal `EMP-0101`)
+- Kata Sandi awal: `operator123` (wajib diganti kata sandi pribadi baru saat login perdana)
 - Otomatis dibuat saat menambah karyawan atau melalui `backfill-v2.ts` / tombol sinkronisasi akun di `/employees`.

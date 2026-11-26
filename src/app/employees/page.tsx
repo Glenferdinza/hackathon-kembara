@@ -11,6 +11,7 @@ import { RefreshButton } from '@/components/ui/RefreshButton';
 interface Employee {
   id: string;
   nik: string;
+  employeeCode?: string | null;
   name: string;
   role?: string;
   department: string;
@@ -52,6 +53,7 @@ export default function EmployeesPage() {
 
   // Form State
   const [nik, setNik] = useState('');
+  const [employeeCode, setEmployeeCode] = useState('');
   const [name, setName] = useState('');
   const [role, setRole] = useState('Operator CNC');
   const [department, setDepartment] = useState('Machining CNC');
@@ -125,6 +127,7 @@ export default function EmployeesPage() {
 
   const handleOpenAdd = () => {
     setNik('');
+    setEmployeeCode('');
     setName('');
     setRole('Operator CNC');
     setDepartment('Machining CNC');
@@ -136,6 +139,7 @@ export default function EmployeesPage() {
 
   const handleOpenEdit = (emp: Employee) => {
     setSelectedEmp(emp);
+    setEmployeeCode(emp.employeeCode || '');
     setName(emp.name);
     setRole(emp.role || 'Operator CNC');
     setDepartment(emp.department);
@@ -154,8 +158,13 @@ export default function EmployeesPage() {
   // Add Employee (Hal. 7 Flowchart)
   const handleAddSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!nik || !name || !department) {
-      showToast('NIK, Nama, dan Departemen wajib diisi.', 'error');
+    const digitsOnlyNik = nik.replace(/\D/g, '');
+    if (!digitsOnlyNik || !name || !department) {
+      showToast('NIK KTP (16 digit), Nama, dan Departemen wajib diisi.', 'error');
+      return;
+    }
+    if (!/^\d{16}$/.test(digitsOnlyNik)) {
+      showToast('NIK wajib berupa tepat 16 digit angka sesuai KTP.', 'error');
       return;
     }
 
@@ -164,7 +173,16 @@ export default function EmployeesPage() {
       const res = await fetch('/api/employees', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ nik, name, role, department, shift, phone, email }),
+        body: JSON.stringify({
+          nik: digitsOnlyNik,
+          employeeCode: employeeCode.trim() || undefined,
+          name,
+          role,
+          department,
+          shift,
+          phone,
+          email,
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -173,7 +191,7 @@ export default function EmployeesPage() {
       }
 
       showToast(
-        `Anggota ${cleanNikText(nik)} berhasil didaftarkan beserta akun login Operator (Sandi awal: operator123).`,
+        `Anggota dengan NIK ${digitsOnlyNik} berhasil didaftarkan beserta akun login Operator (Sandi awal: operator123).`,
         'success'
       );
       setIsAddOpen(false);
@@ -228,6 +246,7 @@ export default function EmployeesPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           id: selectedEmp.id,
+          employeeCode: employeeCode.trim() || null,
           name,
           role,
           department,
@@ -285,8 +304,6 @@ export default function EmployeesPage() {
       showToast('Terjadi kesalahan jaringan.', 'error');
     }
   };
-
-  const cleanNikText = (val: string) => val.trim().toUpperCase();
 
   return (
     <AppShell>
@@ -374,7 +391,12 @@ export default function EmployeesPage() {
                 <div key={emp.id} className="p-3.5 space-y-2.5 text-xs">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="font-mono font-bold text-slate-900 tabular-nums">{emp.nik}</div>
+                      <div className="font-mono font-bold text-slate-900 tabular-nums">
+                        {emp.nik}
+                        {emp.employeeCode && (
+                          <span className="ml-2 text-slate-600 font-medium">({emp.employeeCode})</span>
+                        )}
+                      </div>
                       <div className="text-[13px] font-bold text-slate-900 mt-0.5">{emp.name}</div>
                       <div className="text-xs text-slate-600 mt-0.5">
                         {emp.role || 'Operator CNC'} | {emp.department}
@@ -446,7 +468,10 @@ export default function EmployeesPage() {
                   {employees.map((emp) => (
                     <tr key={emp.id} className="hover:bg-slate-50/80 transition-colors">
                       <td className="py-2.5 px-3 font-bold text-slate-900 whitespace-nowrap tabular-nums">
-                        {emp.nik}
+                        <div>{emp.nik}</div>
+                        {emp.employeeCode && (
+                          <div className="text-[11px] font-medium text-slate-600">{emp.employeeCode}</div>
+                        )}
                       </td>
                       <td className="py-2.5 px-3 font-medium text-slate-900 whitespace-nowrap">
                         {emp.name}
@@ -569,31 +594,51 @@ export default function EmployeesPage() {
             <form onSubmit={handleAddSubmit} className="p-4 sm:p-5 space-y-3 text-xs overflow-y-auto">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    NIK / ID Karyawan *
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="font-semibold text-slate-700">
+                      NIK KTP (16 Digit Angka) *
+                    </label>
+                    <span className="text-[11px] font-mono tabular-nums text-slate-600">
+                      {nik.length}/16
+                    </span>
+                  </div>
                   <input
                     type="text"
+                    inputMode="numeric"
+                    maxLength={16}
                     required
                     value={nik}
-                    onChange={(e) => setNik(e.target.value.toUpperCase())}
-                    placeholder="Contoh EMP-0106"
-                    className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 uppercase tabular-nums focus:outline-none focus:border-[#1E40AF]"
+                    onChange={(e) => setNik(e.target.value.replace(/\D/g, '').slice(0, 16))}
+                    placeholder="Masukkan 16 digit NIK sesuai KTP"
+                    className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 font-mono tabular-nums focus:outline-none focus:border-[#1E40AF]"
                   />
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
-                    Nama Lengkap *
+                    Kode Karyawan Internal (Opsional)
                   </label>
                   <input
                     type="text"
-                    required
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="Contoh Ahmad Fauzi"
-                    className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 focus:outline-none focus:border-[#1E40AF]"
+                    value={employeeCode}
+                    onChange={(e) => setEmployeeCode(e.target.value.toUpperCase())}
+                    placeholder="Contoh EMP-0106"
+                    className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 uppercase font-mono tabular-nums focus:outline-none focus:border-[#1E40AF]"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Nama Lengkap *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Contoh Ahmad Fauzi"
+                  className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 focus:outline-none focus:border-[#1E40AF]"
+                />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -728,27 +773,40 @@ export default function EmployeesPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
-                    NIK (Tidak Dapat Diubah)
+                    NIK KTP (Tidak Dapat Diubah)
                   </label>
                   <input
                     type="text"
                     disabled
                     value={selectedEmp.nik}
-                    className="w-full bg-slate-100 border border-slate-200 rounded px-2.5 py-1.5 tabular-nums text-slate-500"
+                    className="w-full bg-slate-100 border border-slate-200 rounded px-2.5 py-1.5 font-mono tabular-nums text-slate-600"
                   />
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
-                    Nama Lengkap *
+                    Kode Karyawan Internal (Opsional)
                   </label>
                   <input
                     type="text"
-                    required
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 focus:outline-none focus:border-[#1E40AF]"
+                    value={employeeCode}
+                    onChange={(e) => setEmployeeCode(e.target.value.toUpperCase())}
+                    placeholder="Contoh EMP-0106"
+                    className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 uppercase font-mono tabular-nums focus:outline-none focus:border-[#1E40AF]"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Nama Lengkap *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 focus:outline-none focus:border-[#1E40AF]"
+                />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

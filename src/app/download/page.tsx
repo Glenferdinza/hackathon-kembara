@@ -222,7 +222,7 @@ function DownloadContent({
 
         {!isAuthenticated && (
           <Link
-            href={targetParam === 'desktop' ? '/login?mode=admin' : '/login?mode=operator'}
+            href={isPwaOnlyFocus || targetParam === 'pwa' ? '/operator/login' : '/login'}
             className="shrink-0 inline-flex items-center justify-center px-4 py-2 text-xs font-semibold text-[#1E40AF] bg-white border border-slate-300 hover:bg-slate-50 rounded transition-colors"
           >
             Kembali ke Halaman Login
@@ -584,10 +584,10 @@ export default function DownloadPage() {
         </div>
 
         <Link
-          href="/login"
+          href="/operator/login"
           className="px-3.5 py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded transition-colors"
         >
-          Masuk ke Sistem
+          Masuk Operator
         </Link>
       </header>
 

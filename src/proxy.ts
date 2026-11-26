@@ -67,7 +67,7 @@ export async function proxy(request: NextRequest) {
   }
 
   // 2. Jika sudah login dan mencoba mengakses halaman login, alihkan sesuai peran / status sandi
-  if (pathname === '/login') {
+  if (pathname === '/login' || pathname === '/operator/login') {
     if (sessionCookie && parsedRole) {
       const dest = parsedMustChangePassword
         ? '/operator/change-password'
@@ -87,7 +87,8 @@ export async function proxy(request: NextRequest) {
         { status: 401 }
       );
     }
-    return NextResponse.redirect(new URL('/login', request.url));
+    const loginDest = pathname.startsWith('/operator') ? '/operator/login' : '/login';
+    return NextResponse.redirect(new URL(loginDest, request.url));
   }
 
   // 3B. Paksa ganti kata sandi perdana sebelum mengakses fitur lain

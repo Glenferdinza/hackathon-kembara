@@ -10,8 +10,11 @@ export async function GET(request: Request) {
     const search = searchParams.get('search');
 
     if (nik) {
-      const employee = await prisma.employee.findUnique({
-        where: { nik: nik.trim().toUpperCase() },
+      const cleanLookup = nik.trim();
+      const employee = await prisma.employee.findFirst({
+        where: {
+          OR: [{ nik: cleanLookup }, { employeeCode: cleanLookup.toUpperCase() }],
+        },
         include: {
           user: { select: { id: true, email: true, role: true, status: true } },
           loans: {
@@ -39,6 +42,7 @@ export async function GET(request: Request) {
     if (search) {
       where.OR = [
         { nik: { contains: search, mode: 'insensitive' } },
+        { employeeCode: { contains: search, mode: 'insensitive' } },
         { name: { contains: search, mode: 'insensitive' } },
         { department: { contains: search, mode: 'insensitive' } },
       ];
@@ -82,6 +86,7 @@ export async function POST(request: Request) {
       action,
       id,
       nik,
+      employeeCode,
       name,
       role,
       department,
@@ -186,18 +191,41 @@ export async function POST(request: Request) {
 
     if (!nik || !name || !department) {
       return NextResponse.json(
-        { error: 'NIK, Nama, dan Departemen wajib diisi.' },
+        { error: 'NIK KTP (16 digit), Nama, dan Departemen wajib diisi.' },
         { status: 400 }
       );
     }
 
-    const cleanNik = String(nik).trim().toUpperCase();
+    const cleanNik = String(nik).replace(/\D/g, '').trim();
+    if (!/^\d{16}$/.test(cleanNik)) {
+      return NextResponse.json(
+        { error: 'NIK wajib berupa tepat 16 digit angka sesuai KTP.' },
+        { status: 400 }
+      );
+    }
+
     const existing = await prisma.employee.findUnique({ where: { nik: cleanNik } });
     if (existing) {
       return NextResponse.json(
-        { error: `NIK / ID "${cleanNik}" sudah terdaftar. Gunakan NIK yang berbeda.` },
+        { error: `NIK "${cleanNik}" sudah terdaftar. Gunakan NIK yang berbeda.` },
         { status: 409 }
       );
+    }
+
+    const cleanEmployeeCode =
+      typeof employeeCode === 'string' && employeeCode.trim()
+        ? employeeCode.trim().toUpperCase()
+        : null;
+    if (cleanEmployeeCode) {
+      const codeCollision = await prisma.employee.findUnique({
+        where: { employeeCode: cleanEmployeeCode },
+      });
+      if (codeCollision) {
+        return NextResponse.json(
+          { error: `Kode Karyawan "${cleanEmployeeCode}" sudah digunakan.` },
+          { status: 409 }
+        );
+      }
     }
 
     const rawPassword =
@@ -211,6 +239,7 @@ export async function POST(request: Request) {
       const emp = await tx.employee.create({
         data: {
           nik: cleanNik,
+          employeeCode: cleanEmployeeCode,
           name: String(name).trim(),
           role: role || 'Operator CNC',
           department: String(department).trim(),
@@ -280,7 +309,7 @@ export async function PUT(request: Request) {
     }
 
     const body = await request.json();
-    const { id, name, role, department, shift, phone, email, status } = body;
+    const { id, employeeCode, name, role, department, shift, phone, email, status } = body;
 
     if (!id) {
       return NextResponse.json({ error: 'ID karyawan wajib disertakan.' }, { status: 400 });
@@ -304,9 +333,17 @@ export async function PUT(request: Request) {
       }
     }
 
+    const nextEmployeeCode =
+      employeeCode !== undefined
+        ? typeof employeeCode === 'string' && employeeCode.trim()
+          ? employeeCode.trim().toUpperCase()
+          : null
+        : undefined;
+
     const updated = await prisma.employee.update({
       where: { id },
       data: {
+        ...(nextEmployeeCode !== undefined ? { employeeCode: nextEmployeeCode } : {}),
         ...(name ? { name: String(name).trim() } : {}),
         ...(role ? { role: String(role).trim() } : {}),
         ...(department ? { department: String(department).trim() } : {}),

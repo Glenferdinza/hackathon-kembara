@@ -288,3 +288,6 @@ EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 CREATE INDEX IF NOT EXISTS "ToolUsageLog_trackingSource_createdAt_idx" ON "ToolUsageLog"("trackingSource", "createdAt");
 CREATE INDEX IF NOT EXISTS "ToolUsageLog_usageStartAt_usageEndAt_idx" ON "ToolUsageLog"("usageStartAt", "usageEndAt");
 
+ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "employeeCode" TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS "Employee_employeeCode_key" ON "Employee"("employeeCode");
+

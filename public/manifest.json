@@ -3,7 +3,7 @@
   "name": "PT YPTI Tool Room & Inventory ERP",
   "short_name": "YPTI ERP",
   "description": "Enterprise Tool Room & Inventory Management System PT Yogya Presisi Tehnikatama Industri",
-  "start_url": "/",
+  "start_url": "/operator",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",

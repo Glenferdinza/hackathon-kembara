@@ -36,7 +36,8 @@ model User {
 // -------------------------------------------------------------
 model Employee {
   id                String            @id @default(uuid())
-  nik               String            @unique // ID Karyawan / Login Operator e.g. EMP-0101
+  nik               String            @unique // NIK KTP 16 digit angka e.g. 3404071504950001
+  employeeCode      String?           @unique // Kode badge/karyawan internal opsional e.g. EMP-0101
   name              String
   role              String?           @default("Operator CNC")
   department        String
