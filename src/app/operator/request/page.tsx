@@ -1,13 +1,36 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { AppShell } from '@/components/layout/AppShell';
 import { useToast } from '@/components/ui/Toast';
+import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { SkeletonTable } from '@/components/ui/SkeletonTable';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Pagination } from '@/components/ui/Pagination';
+
+interface MyReadyRequest {
+  id: string;
+  requestNumber: string;
+  items: Array<{
+    id: string;
+    requestedQty: number;
+    tool?: { name: string } | null;
+    inventory?: { name: string } | null;
+    assignedUnits?: Array<{ id: string; unitCode: string }>;
+  }>;
+}
+
+interface MyWaitingRequest {
+  id: string;
+  requestNumber: string;
+  purpose?: string | null;
+  items: Array<{
+    requestedQty: number;
+    tool?: { name: string } | null;
+    inventory?: { name: string } | null;
+  }>;
+}
 
 interface CatalogItem {
   id: string;
@@ -37,8 +60,8 @@ function computePresetDate(hours: number) {
 }
 
 export default function OperatorRequestPage() {
-  const router = useRouter();
   const { showToast } = useToast();
+  const { confirm } = useConfirm();
   const [activeTab, setActiveTab] = useState<'TOOL' | 'INVENTORY'>('TOOL');
   const [search, setSearch] = useState(() => {
     if (typeof window !== 'undefined') {
@@ -59,6 +82,30 @@ export default function OperatorRequestPage() {
   const [expectedReturnDate, setExpectedReturnDate] = useState(() => computePresetDate(8));
   const [activePreset, setActivePreset] = useState<number>(8);
   const [submitting, setSubmitting] = useState(false);
+
+  const [readyRequests, setReadyRequests] = useState<MyReadyRequest[]>([]);
+  const [waitingRequests, setWaitingRequests] = useState<MyWaitingRequest[]>([]);
+  const [queueBusyId, setQueueBusyId] = useState<string | null>(null);
+
+  const loadMyRequests = useCallback(async () => {
+    try {
+      const res = await fetch('/api/operator/summary');
+      if (res.ok) {
+        const json = await res.json();
+        setReadyRequests(json.readyRequests || []);
+        setWaitingRequests(json.waitingAdminRequests || []);
+      }
+    } catch {
+      // silent
+    }
+  }, []);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      void loadMyRequests();
+    }, 0);
+    return () => window.clearTimeout(t);
+  }, [loadMyRequests]);
 
   const applyDeadlinePreset = (hours: number) => {
     setActivePreset(hours);
@@ -208,12 +255,85 @@ export default function OperatorRequestPage() {
           `Request ${json.data?.requestNumber} berhasil dikirim ke antrean Admin Tool Room.`,
           'success'
         );
-        router.push('/operator');
+        setCart([]);
+        setPurpose('');
+        await loadMyRequests();
       }
     } catch {
       showToast('Terjadi kesalahan jaringan.', 'error');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleReadyRequestAction = async (
+    reqId: string,
+    action: 'OPERATOR_ACCEPT' | 'OPERATOR_REJECT'
+  ) => {
+    const isAccept = action === 'OPERATOR_ACCEPT';
+    const ok = await confirm({
+      title: isAccept ? 'Konfirmasi Terima Perkakas' : 'Tolak Penyiapan Barang',
+      message: isAccept
+        ? 'Pastikan fisik unit perkakas sesuai dengan kode barcode sebelum menerima. Lanjutkan?'
+        : 'Tolak barang yang disiapkan? Unit barcode akan dikembalikan tersedia di Tool Room.',
+      confirmText: isAccept ? 'Terima Sekarang' : 'Ya, Tolak',
+      cancelText: 'Batal',
+      type: isAccept ? 'primary' : 'warning',
+    });
+    if (!ok) return;
+
+    setQueueBusyId(reqId);
+    try {
+      const res = await fetch(`/api/loan-requests/${reqId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        showToast(json.error || 'Gagal memproses konfirmasi.', 'error');
+      } else {
+        showToast(
+          isAccept ? 'Peminjaman resmi aktif di tangan Anda.' : 'Penyiapan barang ditolak.',
+          'success'
+        );
+        await loadMyRequests();
+      }
+    } catch {
+      showToast('Terjadi kesalahan jaringan.', 'error');
+    } finally {
+      setQueueBusyId(null);
+    }
+  };
+
+  const handleCancelWaiting = async (reqId: string, requestNumber: string) => {
+    const ok = await confirm({
+      title: `Batalkan Request ${requestNumber}`,
+      message: 'Batalkan pengajuan pinjam yang masih menunggu diproses Admin Tool Room ini?',
+      confirmText: 'Ya, Batalkan Request',
+      cancelText: 'Tutup',
+      type: 'danger',
+    });
+    if (!ok) return;
+
+    setQueueBusyId(reqId);
+    try {
+      const res = await fetch(`/api/loan-requests/${reqId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'CANCEL' }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        showToast(json.error || 'Gagal membatalkan request.', 'error');
+      } else {
+        showToast(`Request ${requestNumber} berhasil dibatalkan.`, 'info');
+        await loadMyRequests();
+      }
+    } catch {
+      showToast('Terjadi kesalahan jaringan.', 'error');
+    } finally {
+      setQueueBusyId(null);
     }
   };
 
@@ -223,7 +343,7 @@ export default function OperatorRequestPage() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
           <div>
             <h1 className="text-base lg:text-lg font-semibold text-slate-900 tracking-tight">
-              Ajukan Request Pinjam Perkakas &amp; Inventaris
+              1. Peminjaman Alat &amp; Inventaris
             </h1>
             <p className="text-xs text-slate-600 mt-0.5">
               Pilih barang yang dibutuhkan agar langsung masuk ke antrean loket Admin Tool Room untuk disiapkan.
@@ -231,9 +351,9 @@ export default function OperatorRequestPage() {
           </div>
           <Link
             href="/operator"
-            className="px-3.5 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded transition-colors self-start sm:self-auto"
+            className="min-h-[44px] sm:min-h-0 inline-flex items-center px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded transition-colors self-start sm:self-auto"
           >
-            Kembali ke Dasbor Operator
+            &larr; Kembali ke Menu Utama
           </Link>
         </div>
 
@@ -294,7 +414,7 @@ export default function OperatorRequestPage() {
             ) : (
               <>
                 {/* Mobile Card List (< 768px) */}
-                <div className="md:hidden divide-y divide-slate-200 border border-slate-200 rounded">
+                <div className="md:hidden divide-y divide-slate-200 border-y border-slate-200">
                   {paginated.map((item) => (
                     <div key={item.id} className="p-3 flex items-center justify-between gap-3 text-xs">
                       <div className="min-w-0 flex-1">
@@ -322,7 +442,7 @@ export default function OperatorRequestPage() {
                 </div>
 
                 {/* Desktop Table (>= 768px) */}
-                <div className="hidden md:block overflow-x-auto border border-slate-200 rounded">
+                <div className="hidden md:block overflow-x-auto border-y border-slate-200">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-heading font-bold">
                       <tr>
@@ -397,11 +517,11 @@ export default function OperatorRequestPage() {
             </div>
 
             {cart.length === 0 ? (
-              <div className="p-6 text-center bg-slate-50 border border-dashed border-slate-200 rounded text-slate-600">
+              <div className="p-6 text-center bg-slate-50 border-y border-dashed border-slate-200 text-slate-600">
                 Belum ada barang dipilih. Klik &quot;+ Pilih&quot; pada daftar katalog.
               </div>
             ) : (
-              <div className="divide-y divide-slate-200 border border-slate-200 rounded">
+              <div className="divide-y divide-slate-200 border-y border-slate-200">
                 {cart.map((c) => (
                   <div key={`${c.itemType}-${c.id}`} className="p-2.5 flex items-center justify-between gap-2">
                     <div className="min-w-0 flex-1">
@@ -493,6 +613,89 @@ export default function OperatorRequestPage() {
             </button>
           </form>
         </div>
+
+        {(readyRequests.length > 0 || waitingRequests.length > 0) && (
+          <div className="bg-white border border-slate-200 rounded overflow-hidden">
+            <div className="px-4 py-3 bg-slate-50 border-b border-slate-200">
+              <h2 className="text-xs font-bold font-heading text-slate-900 uppercase tracking-wider">
+                Antrean Request Peminjaman Anda ({readyRequests.length + waitingRequests.length})
+              </h2>
+            </div>
+
+            <div className="divide-y divide-slate-200 text-xs">
+              {readyRequests.map((req) => (
+                <div
+                  key={req.id}
+                  className="p-3.5 sm:px-4 bg-[#FFFBEB]/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-bold text-[#1E40AF]">SIAP DIAMBIL</span>
+                      <span className="font-mono font-bold text-slate-900">{req.requestNumber}</span>
+                    </div>
+                    <div className="text-slate-800">
+                      {req.items
+                        .map(
+                          (it) =>
+                            `${it.tool?.name || it.inventory?.name} (${it.requestedQty})${
+                              it.assignedUnits?.length
+                                ? ` [${it.assignedUnits.map((u) => u.unitCode).join(', ')}]`
+                                : ''
+                            }`
+                        )
+                        .join(', ')}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={queueBusyId === req.id}
+                      onClick={() => handleReadyRequestAction(req.id, 'OPERATOR_REJECT')}
+                      className="min-h-[44px] sm:min-h-0 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded cursor-pointer disabled:opacity-50"
+                    >
+                      Tolak
+                    </button>
+                    <button
+                      type="button"
+                      disabled={queueBusyId === req.id}
+                      onClick={() => handleReadyRequestAction(req.id, 'OPERATOR_ACCEPT')}
+                      className="min-h-[44px] sm:min-h-0 px-4 py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded cursor-pointer disabled:opacity-50"
+                    >
+                      {queueBusyId === req.id ? 'Memproses...' : 'Terima Barang'}
+                    </button>
+                  </div>
+                </div>
+              ))}
+
+              {waitingRequests.map((wr) => (
+                <div
+                  key={wr.id}
+                  className="p-3.5 sm:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-bold text-[#92400E]">MENUNGGU ADMIN</span>
+                      <span className="font-mono font-bold text-slate-900">{wr.requestNumber}</span>
+                    </div>
+                    <div className="text-slate-700">
+                      {wr.items
+                        .map((it) => `${it.tool?.name || it.inventory?.name} (${it.requestedQty})`)
+                        .join(', ')}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={queueBusyId === wr.id}
+                    onClick={() => handleCancelWaiting(wr.id, wr.requestNumber)}
+                    className="self-start sm:self-auto min-h-[44px] sm:min-h-0 px-3.5 py-1.5 text-xs font-semibold text-[#991B1B] bg-white border border-slate-300 hover:bg-red-50 rounded cursor-pointer disabled:opacity-50 shrink-0"
+                  >
+                    {queueBusyId === wr.id ? 'Membatalkan...' : 'Batalkan'}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </AppShell>
   );

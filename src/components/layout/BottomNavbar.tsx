@@ -42,6 +42,10 @@ export function BottomNavbar({
   const pathname = usePathname();
   const isOperator = userRole === 'OPERATOR';
 
+  if (isOperator) {
+    return null;
+  }
+
   const tabs: NavTabItem[] = isOperator
     ? [
         {

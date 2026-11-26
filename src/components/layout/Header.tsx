@@ -932,12 +932,17 @@ export function Header({
           </svg>
         </button>
 
-        <div className="hidden sm:block text-sm lg:text-base font-heading font-semibold text-slate-900 tracking-tight leading-tight whitespace-nowrap">
+        <div
+          className={`${
+            effectiveRole === 'OPERATOR' ? 'block' : 'hidden sm:block'
+          } text-sm lg:text-base font-heading font-semibold text-slate-900 tracking-tight leading-tight whitespace-nowrap truncate`}
+        >
           {breadcrumbs.current}
         </div>
       </div>
 
-      {/* Responsive Global Search with Live Recommendations Dropdown */}
+      {/* Responsive Global Search with Live Recommendations Dropdown (Admin / Super Admin) */}
+      {effectiveRole !== 'OPERATOR' ? (
       <div ref={searchContainerRef} className="relative flex-1 min-w-0 max-w-lg mx-1 sm:mx-4">
         <form onSubmit={handleGlobalSearchSubmit} className="relative flex items-center w-full">
           <svg
@@ -1055,6 +1060,9 @@ export function Header({
           </div>
         )}
       </div>
+      ) : (
+        <div className="flex-1" />
+      )}
 
       <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
         <div ref={notificationsContainerRef} className="relative">

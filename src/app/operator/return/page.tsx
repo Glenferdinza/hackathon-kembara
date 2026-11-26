@@ -247,9 +247,9 @@ export default function OperatorReturnPage() {
           </div>
           <Link
             href="/operator"
-            className="px-3.5 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded self-start sm:self-auto"
+            className="min-h-[44px] sm:min-h-0 inline-flex items-center px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded self-start sm:self-auto"
           >
-            Kembali ke Beranda
+            &larr; Kembali ke Menu Utama
           </Link>
         </div>
 
