@@ -184,7 +184,8 @@ export async function getSession(): Promise<AdminSession | null> {
 
 export async function loginAdmin(
   usernameInput: string,
-  passwordPlain: string
+  passwordPlain: string,
+  loginScope?: 'OPERATOR' | 'ADMIN'
 ): Promise<{ success: boolean; error?: string; user?: AdminSession }> {
   await ensureDefaultUsers();
 
@@ -210,7 +211,18 @@ export async function loginAdmin(
   }
 
   if (!user) {
-    return { success: false, error: 'ID Pengguna tidak ditemukan dalam sistem.' };
+    user = await prisma.user.findFirst({
+      where: { email: { equals: cleanUsername, mode: 'insensitive' } },
+      include: {
+        employee: {
+          select: { id: true, nik: true, department: true },
+        },
+      },
+    });
+  }
+
+  if (!user) {
+    return { success: false, error: 'ID Pengguna / Username tidak ditemukan dalam sistem.' };
   }
 
   if (user.status === 'NONAKTIF') {
@@ -223,6 +235,19 @@ export async function loginAdmin(
   const isValid = await bcrypt.compare(passwordPlain, user.passwordHash);
   if (!isValid) {
     return { success: false, error: 'Kata sandi yang dimasukkan tidak sesuai.' };
+  }
+
+  if (loginScope === 'OPERATOR' && user.role !== 'OPERATOR') {
+    return {
+      success: false,
+      error: 'Akun ini terdaftar sebagai Admin / Super Admin. Silakan masuk melalui tab Admin Tool Room.',
+    };
+  }
+  if (loginScope === 'ADMIN' && user.role === 'OPERATOR') {
+    return {
+      success: false,
+      error: 'Akun ini terdaftar sebagai Operator Produksi. Silakan masuk melalui tab Portal Operator.',
+    };
   }
 
   const sessionData: AdminSession = {

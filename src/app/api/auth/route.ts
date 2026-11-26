@@ -9,12 +9,16 @@ import {
 
 export async function POST(request: Request) {
   try {
-    const { email, password } = await request.json();
+    const { email, password, loginScope } = await request.json();
     if (!email || !password) {
       return NextResponse.json({ error: 'ID Pengguna dan kata sandi wajib diisi.' }, { status: 400 });
     }
 
-    const result = await loginAdmin(String(email), String(password));
+    const scope =
+      loginScope === 'OPERATOR' || loginScope === 'ADMIN'
+        ? (loginScope as 'OPERATOR' | 'ADMIN')
+        : undefined;
+    const result = await loginAdmin(String(email), String(password), scope);
     if (!result.success) {
       return NextResponse.json({ error: result.error }, { status: 401 });
     }

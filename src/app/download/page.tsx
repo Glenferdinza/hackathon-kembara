@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
+import { useSearchParams } from 'next/navigation';
 import { AppShell } from '@/components/layout/AppShell';
 import { Download, Monitor, Smartphone, CheckCircle2, RefreshCw } from 'lucide-react';
 
@@ -48,10 +49,15 @@ function DownloadContent({
   isAuthenticated: boolean;
   sessionUser: SessionUser | null;
 }) {
+  const searchParams = useSearchParams();
+  const targetParam = searchParams.get('target')?.toLowerCase();
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [pwaInstalled, setPwaInstalled] = useState(false);
   const [installingPwa, setInstallingPwa] = useState(false);
   const [installFeedback, setInstallFeedback] = useState('');
+  const [showAdminDesktopPanel, setShowAdminDesktopPanel] = useState(
+    targetParam !== 'pwa'
+  );
 
   // Form verifikasi akses unduhan .exe
   const [adminId, setAdminId] = useState('');
@@ -67,6 +73,7 @@ function DownloadContent({
   const isOperatorRole = sessionUser?.role === 'OPERATOR';
   const isAdminLoggedIn =
     sessionUser?.role === 'ADMIN' || sessionUser?.role === 'SUPER_ADMIN';
+  const isPwaOnlyFocus = isOperatorRole || (!showAdminDesktopPanel && targetParam === 'pwa');
 
   useEffect(() => {
     if (isAdminLoggedIn && sessionUser?.email) {
@@ -215,7 +222,7 @@ function DownloadContent({
 
         {!isAuthenticated && (
           <Link
-            href="/login"
+            href={targetParam === 'desktop' ? '/login?mode=admin' : '/login?mode=operator'}
             className="shrink-0 inline-flex items-center justify-center px-4 py-2 text-xs font-semibold text-[#1E40AF] bg-white border border-slate-300 hover:bg-slate-50 rounded transition-colors"
           >
             Kembali ke Halaman Login
@@ -223,8 +230,17 @@ function DownloadContent({
         )}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
-        <section className="bg-white border border-slate-200 rounded flex flex-col">
+      <div
+        className={`grid gap-5 items-start ${
+          isPwaOnlyFocus ? 'grid-cols-1 max-w-xl mx-auto w-full' : 'grid-cols-1 lg:grid-cols-2'
+        }`}
+      >
+        {!isPwaOnlyFocus && (
+          <section
+            className={`bg-white border border-slate-200 rounded flex flex-col ${
+              targetParam === 'desktop' ? 'order-first' : 'order-last lg:order-first'
+            }`}
+          >
           <div className="px-4 sm:px-5 py-3.5 sm:py-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
               <Monitor className="w-4 h-4 text-[#1E40AF]" />
@@ -422,8 +438,13 @@ function DownloadContent({
             )}
           </div>
         </section>
+        )}
 
-        <section className="bg-white border border-slate-200 rounded flex flex-col">
+        <section
+          className={`bg-white border border-slate-200 rounded flex flex-col ${
+            targetParam === 'desktop' ? 'order-last' : 'order-first lg:order-last'
+          }`}
+        >
           <div className="px-4 sm:px-5 py-3.5 sm:py-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
               <Smartphone className="w-4 h-4 text-slate-700" />
@@ -438,11 +459,11 @@ function DownloadContent({
 
           <div className="p-5 flex-1 flex flex-col justify-between space-y-5 text-xs text-slate-600">
             <div className="space-y-3">
-              <p className="leading-relaxed">
+              <p className="leading-relaxed max-w-[65ch]">
                 Cocok untuk Operator produksi di area mesin maupun Admin yang ingin membuka sistem layaknya aplikasi native tanpa mengunduh file installer besar. Mendukung kamera scan barcode dan foto bukti Shift Handover.
               </p>
 
-              <div className="border-t border-slate-100 pt-3 space-y-1.5">
+              <div className="border-t border-slate-100 pt-3 space-y-1.5 max-w-[65ch]">
                 <p className="font-semibold text-slate-800">Panduan Instalasi Manual Browser</p>
                 <ul className="list-disc pl-4 space-y-1 text-slate-600">
                   <li>Chrome / Edge Desktop, klik ikon pasang di sisi kanan kolom alamat web.</li>
@@ -482,6 +503,17 @@ function DownloadContent({
               <p className="text-xs text-slate-600 text-center text-pretty">
                 Tombol pasang 1-klik aktif otomatis pada browser yang mendukung prompt&nbsp;PWA.
               </p>
+              {isPwaOnlyFocus && !isOperatorRole && (
+                <div className="pt-2 text-center border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => setShowAdminDesktopPanel(true)}
+                    className="text-xs font-medium text-slate-600 hover:text-[#1E40AF] underline cursor-pointer"
+                  >
+                    Butuh installer Desktop Windows (.exe) khusus Admin? Tampilkan opsi Admin
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </section>
@@ -527,7 +559,9 @@ export default function DownloadPage() {
   if (authState === 'auth') {
     return (
       <AppShell>
-        <DownloadContent isAuthenticated sessionUser={sessionUser} />
+        <Suspense fallback={null}>
+          <DownloadContent isAuthenticated sessionUser={sessionUser} />
+        </Suspense>
       </AppShell>
     );
   }
@@ -558,7 +592,9 @@ export default function DownloadPage() {
       </header>
 
       <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-8">
-        <DownloadContent isAuthenticated={false} sessionUser={null} />
+        <Suspense fallback={null}>
+          <DownloadContent isAuthenticated={false} sessionUser={null} />
+        </Suspense>
       </main>
     </div>
   );
