@@ -34,7 +34,8 @@ interface HeldItem {
 
 interface EmployeeOption {
   id: string;
-  nik: string;
+  nik?: string;
+  employeeCode?: string | null;
   name: string;
   department: string;
   shift?: string | null;
@@ -363,7 +364,9 @@ export default function OperatorHandoverPage() {
                     <option value="">Pilih operator penerima pengalihan...</option>
                     {employees.map((emp) => (
                       <option key={emp.id} value={emp.id}>
-                        {emp.name} ({emp.nik}) | {emp.shift || emp.department}
+                        {emp.name}
+                        {emp.employeeCode ? ` (${emp.employeeCode})` : emp.nik ? ` (${emp.nik})` : ''} |{' '}
+                        {emp.shift || emp.department}
                       </option>
                     ))}
                   </select>

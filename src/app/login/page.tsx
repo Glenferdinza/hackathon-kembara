@@ -1,6 +1,6 @@
 'use client';
 
-import React, { Suspense, useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -17,10 +17,13 @@ function LoginPageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const modeParam = searchParams.get('mode')?.toUpperCase();
+  const hasExplicitMode = modeParam === 'OPERATOR' || modeParam === 'ADMIN';
 
   const [activeTab, setActiveTab] = useState<LoginTab>(
     modeParam === 'OPERATOR' ? 'OPERATOR' : 'ADMIN'
   );
+  const [contextReady, setContextReady] = useState<boolean>(hasExplicitMode);
+  const userPickedTabRef = useRef(false);
 
   // State tab Admin
   const [adminUsername, setAdminUsername] = useState('');
@@ -46,13 +49,19 @@ function LoginPageInner() {
     const standaloneQuery = window.matchMedia('(display-mode: standalone)');
 
     const syncDeviceContext = () => {
-      const standalone = standaloneQuery.matches;
+      const standalone =
+        standaloneQuery.matches ||
+        Boolean((window.navigator as Navigator & { standalone?: boolean }).standalone);
       setIsStandalonePwa(standalone);
-      if (modeParam !== 'ADMIN' && modeParam !== 'OPERATOR') {
-        if (standalone || window.innerWidth < 768) {
+
+      if (!hasExplicitMode && !userPickedTabRef.current) {
+        const ref = document.referrer || '';
+        const cameFromAdminChannel = ref.includes('/download/admin');
+        if (!cameFromAdminChannel && (standalone || window.innerWidth < 768)) {
           setActiveTab('OPERATOR');
         }
       }
+      setContextReady(true);
     };
 
     const timer = window.setTimeout(syncDeviceContext, 0);
@@ -78,9 +87,10 @@ function LoginPageInner() {
       window.removeEventListener('appinstalled', handleAppInstalled);
       standaloneQuery.removeEventListener('change', syncDeviceContext);
     };
-  }, [modeParam]);
+  }, [hasExplicitMode]);
 
   const handleSwitchTab = (nextTab: LoginTab) => {
+    userPickedTabRef.current = true;
     setActiveTab(nextTab);
     setError('');
   };
@@ -197,38 +207,47 @@ function LoginPageInner() {
           </p>
         </div>
 
-        <div
-          role="tablist"
-          aria-label="Pilih tipe akses login"
-          className="grid grid-cols-2 border-b border-slate-200"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'OPERATOR'}
-            onClick={() => handleSwitchTab('OPERATOR')}
-            className={`min-h-[44px] sm:min-h-0 py-2.5 text-xs font-semibold transition-colors cursor-pointer border-b-2 -mb-px ${
-              activeTab === 'OPERATOR'
-                ? 'border-[#1E40AF] text-[#1E40AF]'
-                : 'border-transparent text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Portal Operator
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'ADMIN'}
-            onClick={() => handleSwitchTab('ADMIN')}
-            className={`min-h-[44px] sm:min-h-0 py-2.5 text-xs font-semibold transition-colors cursor-pointer border-b-2 -mb-px ${
-              activeTab === 'ADMIN'
-                ? 'border-[#1E40AF] text-[#1E40AF]'
-                : 'border-transparent text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Admin Tool Room
-          </button>
-        </div>
+        {!contextReady ? (
+          <div className="py-10 space-y-3 animate-pulse" aria-busy="true">
+            <div className="h-9 bg-slate-100 rounded" />
+            <div className="h-10 bg-slate-100 rounded" />
+            <div className="h-10 bg-slate-100 rounded" />
+            <div className="h-10 bg-slate-200 rounded" />
+          </div>
+        ) : (
+          <>
+            <div
+              role="tablist"
+              aria-label="Pilih tipe akses login"
+              className="grid grid-cols-2 border-b border-slate-200"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'OPERATOR'}
+                onClick={() => handleSwitchTab('OPERATOR')}
+                className={`min-h-[44px] sm:min-h-0 py-2.5 text-xs font-semibold transition-colors cursor-pointer border-b-2 -mb-px ${
+                  activeTab === 'OPERATOR'
+                    ? 'border-[#1E40AF] text-[#1E40AF]'
+                    : 'border-transparent text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Portal Operator
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'ADMIN'}
+                onClick={() => handleSwitchTab('ADMIN')}
+                className={`min-h-[44px] sm:min-h-0 py-2.5 text-xs font-semibold transition-colors cursor-pointer border-b-2 -mb-px ${
+                  activeTab === 'ADMIN'
+                    ? 'border-[#1E40AF] text-[#1E40AF]'
+                    : 'border-transparent text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Admin Tool Room
+              </button>
+            </div>
 
         {error && (
           <div className="py-2.5 px-3 bg-[#FEF2F2] border-y border-red-200 text-xs text-[#991B1B] font-semibold leading-snug">
@@ -393,6 +412,8 @@ function LoginPageInner() {
                 <span className="underline">Unduh Aplikasi Admin (.exe &amp; PWA)</span>
               </Link>
             </div>
+          </>
+        )}
           </>
         )}
       </div>

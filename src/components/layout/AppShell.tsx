@@ -89,7 +89,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             if (typeof window !== 'undefined') {
               sessionStorage.removeItem('ypti_erp_active_user');
             }
-            router.replace(pathname.startsWith('/operator') ? '/operator/login' : '/login');
+            router.replace(pathname.startsWith('/operator') ? '/login?mode=operator' : '/login');
             return;
           }
 
@@ -152,7 +152,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           }
         } else {
           if (!hasLocalSession) {
-            router.replace(pathname.startsWith('/operator') ? '/operator/login' : '/login');
+            router.replace(pathname.startsWith('/operator') ? '/login?mode=operator' : '/login');
             return;
           }
         }

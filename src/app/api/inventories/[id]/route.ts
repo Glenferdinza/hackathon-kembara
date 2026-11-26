@@ -4,20 +4,41 @@ import { getSession } from '@/lib/auth';
 
 export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
   try {
+    const session = await getSession();
+    if (!session || !session.id) {
+      return NextResponse.json({ error: 'Sesi login tidak sah atau telah berakhir.' }, { status: 401 });
+    }
+    const isOperator = session.role === 'OPERATOR';
+
     const { id } = await context.params;
     const inventory = await prisma.inventory.findUnique({
       where: { id },
       include: {
         category: true,
-        loanItems: {
-          include: {
-            loanTransaction: {
-              include: { employee: true },
-            },
-          },
-          orderBy: { createdAt: 'desc' },
-          take: 10,
-        },
+        ...(isOperator
+          ? {}
+          : {
+              loanItems: {
+                include: {
+                  loanTransaction: {
+                    include: {
+                      employee: {
+                        select: {
+                          id: true,
+                          nik: true,
+                          employeeCode: true,
+                          name: true,
+                          department: true,
+                          shift: true,
+                        },
+                      },
+                    },
+                  },
+                },
+                orderBy: { createdAt: 'desc' },
+                take: 10,
+              },
+            }),
       },
     });
 
@@ -50,52 +71,96 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
 
     const { name, categoryId, brand, model, serialNumber, trackingType, unit, location, condition, status, totalStock } = body;
 
-    let total = existing.totalStock;
-    let available = existing.availableStock;
-
-    if (totalStock !== undefined && existing.trackingType !== 'INDIVIDUAL') {
-      const newTotal = parseInt(totalStock, 10);
-      const lockedStock = existing.borrowedStock + existing.repairStock + existing.scrapStock;
-      if (isNaN(newTotal) || newTotal < lockedStock) {
+    if (totalStock !== undefined && (trackingType || existing.trackingType) !== 'INDIVIDUAL') {
+      const parsedCheck = parseInt(totalStock, 10);
+      if (isNaN(parsedCheck) || parsedCheck < 0) {
         return NextResponse.json(
-          { error: `Total stok tidak boleh kurang dari jumlah sedang dipinjam/servis/afkir (${lockedStock} unit).` },
+          { error: 'Total stok harus berupa angka bulat non-negatif.' },
           { status: 400 }
         );
       }
-      total = newTotal;
-      available = Math.max(0, newTotal - lockedStock);
     }
 
-    const updated = await prisma.inventory.update({
-      where: { id },
-      data: {
-        name: name !== undefined ? name.trim() : existing.name,
-        categoryId: categoryId || existing.categoryId,
-        brand: brand !== undefined ? brand?.trim() || null : existing.brand,
-        model: model !== undefined ? model?.trim() || null : existing.model,
-        serialNumber: serialNumber !== undefined ? serialNumber?.trim() || null : existing.serialNumber,
-        trackingType: trackingType || existing.trackingType,
-        unit: unit ? unit.toUpperCase() : existing.unit,
-        location: location !== undefined ? location.trim() : existing.location,
-        condition: condition || existing.condition,
-        status: status || existing.status,
-        totalStock: total,
-        availableStock: available,
-      },
-    });
+    const updated = await prisma.$transaction(async (tx) => {
+      const txExisting = await tx.inventory.findUnique({ where: { id } });
+      if (!txExisting) {
+        throw new Error('NOT_FOUND:Inventaris tidak ditemukan.');
+      }
 
-    await prisma.auditLog.create({
-      data: {
-        action: 'UPDATE_INVENTARIS',
-        adminId: session?.id,
-        adminName: session?.name || 'Admin',
-        details: `Memperbarui data inventaris ${updated.code} - ${updated.name}`,
-      },
+      const nextTrackingType = trackingType || txExisting.trackingType;
+      const reservedAgg = await tx.loanRequestItem.aggregate({
+        where: {
+          itemType: 'INVENTORY',
+          inventoryId: id,
+          loanRequest: { status: 'SIAP_DIAMBIL' },
+        },
+        _sum: { requestedQty: true },
+      });
+      const reservedQty = reservedAgg._sum.requestedQty || 0;
+      const lockedStock = txExisting.borrowedStock + txExisting.repairStock + reservedQty;
+
+      let total = txExisting.totalStock;
+      let available = txExisting.availableStock;
+
+      if (nextTrackingType === 'INDIVIDUAL' && txExisting.trackingType !== 'INDIVIDUAL') {
+        if (lockedStock > 1) {
+          throw new Error(
+            `VALIDATION:Tidak dapat mengubah ke pelacakan Individual saat ${lockedStock} unit sedang dipinjam/disiapkan/servis.`
+          );
+        }
+        total = 1;
+        available = Math.max(0, 1 - txExisting.borrowedStock - txExisting.repairStock);
+      } else if (totalStock !== undefined && nextTrackingType !== 'INDIVIDUAL') {
+        const newTotal = parseInt(totalStock, 10);
+        if (isNaN(newTotal) || newTotal < lockedStock) {
+          throw new Error(
+            `VALIDATION:Total stok tidak boleh kurang dari jumlah sedang dipinjam/disiapkan/servis (${lockedStock} unit).`
+          );
+        }
+        total = newTotal;
+        available = Math.max(0, newTotal - txExisting.borrowedStock - txExisting.repairStock);
+      }
+
+      const res = await tx.inventory.update({
+        where: { id },
+        data: {
+          name: name !== undefined ? name.trim() : txExisting.name,
+          categoryId: categoryId || txExisting.categoryId,
+          brand: brand !== undefined ? brand?.trim() || null : txExisting.brand,
+          model: model !== undefined ? model?.trim() || null : txExisting.model,
+          serialNumber: serialNumber !== undefined ? serialNumber?.trim() || null : txExisting.serialNumber,
+          trackingType: nextTrackingType,
+          unit: unit ? unit.toUpperCase() : txExisting.unit,
+          location: location !== undefined ? location.trim() : txExisting.location,
+          condition: condition || txExisting.condition,
+          status: status || txExisting.status,
+          totalStock: total,
+          availableStock: available,
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          action: 'UPDATE_INVENTARIS',
+          adminId: session?.id,
+          adminName: session?.name || 'Admin',
+          details: `Memperbarui data inventaris ${res.code} - ${res.name}`,
+        },
+      });
+
+      return res;
     });
 
     return NextResponse.json({ success: true, data: updated });
   } catch (err) {
-    return NextResponse.json({ error: 'Gagal memperbarui inventaris: ' + String(err) }, { status: 500 });
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    if (rawMsg.startsWith('NOT_FOUND:')) {
+      return NextResponse.json({ error: rawMsg.slice('NOT_FOUND:'.length) }, { status: 404 });
+    }
+    if (rawMsg.startsWith('VALIDATION:')) {
+      return NextResponse.json({ error: rawMsg.slice('VALIDATION:'.length) }, { status: 400 });
+    }
+    return NextResponse.json({ error: 'Gagal memperbarui inventaris: ' + rawMsg }, { status: 500 });
   }
 }
 

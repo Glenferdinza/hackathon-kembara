@@ -30,7 +30,7 @@ export function Code128Svg({
 
   if (!encoded) {
     return (
-      <div className="w-full py-2 text-center text-[10px] font-mono text-slate-400">
+      <div className="w-full py-2 text-center text-[10px] font-mono text-slate-600">
         Kode tidak valid
       </div>
     );

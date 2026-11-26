@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
+import { nextSequentialDocNumberTx } from '@/lib/doc-number';
 
 export async function GET(request: Request) {
   try {
@@ -18,9 +19,10 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const search = searchParams.get('search') || '';
     const status = searchParams.get('status') || '';
+    const activeOnly = searchParams.get('activeOnly') === 'true';
     const employeeId = searchParams.get('employeeId') || '';
-    const page = parseInt(searchParams.get('page') || '1', 10);
-    const limit = parseInt(searchParams.get('limit') || '10', 10);
+    const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10) || 1);
+    const limit = Math.min(500, Math.max(1, parseInt(searchParams.get('limit') || '10', 10) || 10));
     const skip = (page - 1) * limit;
 
     const now = new Date();
@@ -31,9 +33,11 @@ export async function GET(request: Request) {
         { transactionNumber: { contains: search, mode: 'insensitive' } },
         { employee: { name: { contains: search, mode: 'insensitive' } } },
         { employee: { nik: { contains: search, mode: 'insensitive' } } },
+        { employee: { employeeCode: { contains: search, mode: 'insensitive' } } },
         { purpose: { contains: search, mode: 'insensitive' } },
         { items: { some: { toolUnit: { unitCode: { contains: search.toUpperCase(), mode: 'insensitive' } } } } },
         { items: { some: { currentHolder: { name: { contains: search, mode: 'insensitive' } } } } },
+        { items: { some: { currentHolder: { employeeCode: { contains: search, mode: 'insensitive' } } } } },
       ];
     }
 
@@ -44,6 +48,8 @@ export async function GET(request: Request) {
       } else {
         where.status = status;
       }
+    } else if (activeOnly) {
+      where.status = { not: 'SELESAI' };
     }
 
     if (employeeId) {
@@ -60,7 +66,9 @@ export async function GET(request: Request) {
             include: {
               tool: { include: { category: true } },
               toolUnit: true,
-              currentHolder: { select: { id: true, nik: true, name: true, shift: true, phone: true } },
+              currentHolder: {
+                select: { id: true, nik: true, employeeCode: true, name: true, shift: true, phone: true },
+              },
               inventory: { include: { category: true } },
             },
           },
@@ -143,20 +151,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Akun petugas tidak aktif atau tidak ditemukan.' }, { status: 403 });
     }
 
-    // Generate unique transaction number with year and sequence: LOAN-YYYYMM-XXXX
-    const datePrefix = new Date().toISOString().slice(0, 7).replace('-', '');
-    const prefix = `LOAN-${datePrefix}-`;
-    const latestLoan = await prisma.loanTransaction.findFirst({
-      where: { transactionNumber: { startsWith: prefix } },
-      orderBy: { transactionNumber: 'desc' },
-      select: { transactionNumber: true },
-    });
-    const lastSeq = latestLoan ? parseInt(latestLoan.transactionNumber.slice(prefix.length), 10) : 0;
-    const seq = String((Number.isFinite(lastSeq) ? lastSeq : 0) + 1).padStart(4, '0');
-    const transactionNumber = `${prefix}${seq}`;
-
     // Execute atomic transaction: Check stock -> Deduct available -> Add borrowed -> Create loan
     const result = await prisma.$transaction(async (tx) => {
+      const transactionNumber = await nextSequentialDocNumberTx(tx, 'LOAN');
+
       // 1. Verify employee
       const employee = await tx.employee.findUnique({ where: { id: employeeId } });
       if (!employee) {
@@ -275,8 +273,22 @@ export async function POST(request: Request) {
           if (inv.status !== 'AKTIF') {
             throw new Error(`Inventaris "${inv.name}" sedang nonaktif.`);
           }
-          if (inv.availableStock < qty) {
-            throw new Error(`Stok "${inv.name}" tidak mencukupi! Tersedia: ${inv.availableStock}, Diminta: ${qty}.`);
+          const reservedAgg = await tx.loanRequestItem.aggregate({
+            where: {
+              itemType: 'INVENTORY',
+              inventoryId: inv.id,
+              loanRequest: { status: 'SIAP_DIAMBIL' },
+            },
+            _sum: { requestedQty: true },
+          });
+          const reservedQty = reservedAgg._sum.requestedQty || 0;
+          const effectiveAvailable = Math.max(0, inv.availableStock - reservedQty);
+          if (effectiveAvailable < qty) {
+            throw new Error(
+              `Stok "${inv.name}" tidak mencukupi! Tersedia: ${inv.availableStock}${
+                reservedQty > 0 ? ` (${reservedQty} unit dikunci di antrean SIAP_DIAMBIL)` : ''
+              }, Diminta: ${qty}.`
+            );
           }
 
           // Atomically update Inventory stock

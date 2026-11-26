@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
 import { dispatchPushToUsers } from '@/lib/web-push';
+import { nextSequentialDocNumberTx } from '@/lib/doc-number';
 
 export async function GET(request: Request) {
   try {
@@ -161,39 +162,97 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Profil karyawan tidak aktif atau tidak ditemukan.' }, { status: 400 });
     }
 
-    // Validasi stok awal tiap item
-    for (const item of items) {
-      const qty = parseInt(item.requestedQty || item.quantity || '1', 10);
+    const typedItems = items as Array<{
+      itemType?: string;
+      toolId?: string;
+      inventoryId?: string;
+      requestedQty?: number | string;
+      quantity?: number | string;
+    }>;
+
+    // Validasi bentuk & agregasi kuantitas per item sebelum transaksi
+    const toolTotals = new Map<string, number>();
+    const invTotals = new Map<string, number>();
+    const normalizedItems: Array<{
+      itemType: 'TOOL' | 'INVENTORY';
+      toolId: string | null;
+      inventoryId: string | null;
+      requestedQty: number;
+    }> = [];
+
+    for (const item of typedItems) {
+      const qty = parseInt(String(item.requestedQty || item.quantity || '1'), 10);
       if (!qty || qty <= 0) {
         return NextResponse.json({ error: 'Jumlah permintaan tiap item minimal 1.' }, { status: 400 });
       }
       if (item.itemType === 'TOOL' && item.toolId) {
-        const tool = await prisma.tool.findUnique({ where: { id: item.toolId } });
-        if (!tool || tool.availableStock < qty) {
-          return NextResponse.json(
-            { error: `Stok "${tool?.name || 'Tool'}" tidak mencukupi (tersedia ${tool?.availableStock ?? 0}).` },
-            { status: 400 }
-          );
-        }
+        const tid = String(item.toolId);
+        toolTotals.set(tid, (toolTotals.get(tid) || 0) + qty);
+        normalizedItems.push({
+          itemType: 'TOOL',
+          toolId: tid,
+          inventoryId: null,
+          requestedQty: qty,
+        });
       } else if (item.itemType === 'INVENTORY' && item.inventoryId) {
-        const inv = await prisma.inventory.findUnique({ where: { id: item.inventoryId } });
-        if (!inv || inv.availableStock < qty) {
-          return NextResponse.json(
-            { error: `Stok "${inv?.name || 'Inventaris'}" tidak mencukupi (tersedia ${inv?.availableStock ?? 0}).` },
-            { status: 400 }
-          );
-        }
+        const iid = String(item.inventoryId);
+        invTotals.set(iid, (invTotals.get(iid) || 0) + qty);
+        normalizedItems.push({
+          itemType: 'INVENTORY',
+          toolId: null,
+          inventoryId: iid,
+          requestedQty: qty,
+        });
       } else {
         return NextResponse.json({ error: 'Item request tidak valid.' }, { status: 400 });
       }
     }
 
-    const now = new Date();
-    const ym = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}`;
-    const rand = Math.floor(1000 + Math.random() * 9000);
-    const requestNumber = `REQ-${ym}-${rand}`;
-
     const created = await prisma.$transaction(async (tx) => {
+      for (const [tid, qty] of toolTotals.entries()) {
+        const tool = await tx.tool.findUnique({ where: { id: tid } });
+        if (!tool || tool.status !== 'AKTIF') {
+          throw new Error(`Tool "${tool?.name || tid}" tidak ditemukan atau sedang nonaktif.`);
+        }
+        const totalUnits = await tx.toolUnit.count({ where: { toolId: tid } });
+        const readyUnits =
+          totalUnits > 0
+            ? await tx.toolUnit.count({ where: { toolId: tid, status: 'TERSEDIA' } })
+            : tool.availableStock;
+        const effectiveAvail = Math.min(tool.availableStock, readyUnits);
+        if (effectiveAvail < qty) {
+          throw new Error(
+            `Stok "${tool.name}" tidak mencukupi (tersedia ${effectiveAvail}, diminta ${qty}).`
+          );
+        }
+      }
+
+      for (const [iid, qty] of invTotals.entries()) {
+        const inv = await tx.inventory.findUnique({ where: { id: iid } });
+        if (!inv || inv.status !== 'AKTIF') {
+          throw new Error(`Inventaris "${inv?.name || iid}" tidak ditemukan atau sedang nonaktif.`);
+        }
+        const reservedAgg = await tx.loanRequestItem.aggregate({
+          where: {
+            itemType: 'INVENTORY',
+            inventoryId: iid,
+            loanRequest: { status: 'SIAP_DIAMBIL' },
+          },
+          _sum: { requestedQty: true },
+        });
+        const reservedQty = reservedAgg._sum.requestedQty || 0;
+        const effectiveAvail = Math.max(0, inv.availableStock - reservedQty);
+        if (effectiveAvail < qty) {
+          throw new Error(
+            `Stok "${inv.name}" tidak mencukupi (tersedia ${inv.availableStock}${
+              reservedQty > 0 ? `, ${reservedQty} sedang disiapkan di antrean` : ''
+            }, diminta ${qty}).`
+          );
+        }
+      }
+
+      const requestNumber = await nextSequentialDocNumberTx(tx, 'REQ');
+
       const req = await tx.loanRequest.create({
         data: {
           requestNumber,
@@ -202,12 +261,7 @@ export async function POST(request: Request) {
           expectedReturnDate: expDate,
           status: 'MENUNGGU_ADMIN',
           items: {
-            create: items.map((item: { itemType: string; toolId?: string; inventoryId?: string; requestedQty?: number; quantity?: number }) => ({
-              itemType: item.itemType,
-              toolId: item.itemType === 'TOOL' ? item.toolId : null,
-              inventoryId: item.itemType === 'INVENTORY' ? item.inventoryId : null,
-              requestedQty: parseInt(String(item.requestedQty || item.quantity || 1), 10),
-            })),
+            create: normalizedItems,
           },
         },
         include: { items: true },
@@ -216,7 +270,7 @@ export async function POST(request: Request) {
       await tx.notification.create({
         data: {
           title: `Request Pinjam Baru: ${requestNumber}`,
-          message: `${employee.name} (${employee.nik}) mengajukan ${items.length} jenis barang. Segera siapkan dan scan barcode unit.`,
+          message: `${employee.name} (${employee.nik}) mengajukan ${normalizedItems.length} jenis barang. Segera siapkan dan scan barcode unit.`,
           type: 'INFO',
           targetRole: 'ADMIN',
           link: '/requests',
@@ -228,7 +282,7 @@ export async function POST(request: Request) {
           action: 'REQUEST_PINJAM',
           adminId: session.id,
           adminName: employee.name,
-          details: `Operator ${employee.name} (${employee.nik}) mengajukan request peminjaman ${requestNumber} (${items.length} item).`,
+          details: `Operator ${employee.name} (${employee.nik}) mengajukan request peminjaman ${requestNumber} (${normalizedItems.length} item).`,
         },
       });
 
@@ -238,19 +292,24 @@ export async function POST(request: Request) {
     await dispatchPushToUsers({
       targetRoles: ['ADMIN', 'SUPER_ADMIN'],
       payload: {
-        title: `Request Pinjam Baru (${requestNumber})`,
-        body: `${employee.name} mengajukan ${items.length} jenis barang. Siapkan & scan unit barcode di antrean request.`,
+        title: `Request Pinjam Baru (${created.requestNumber})`,
+        body: `${employee.name} mengajukan ${normalizedItems.length} jenis barang. Siapkan & scan unit barcode di antrean request.`,
         url: '/requests',
-        tag: `loan-req-${requestNumber}`,
+        tag: `loan-req-${created.requestNumber}`,
         urgent: true,
       },
     });
 
     return NextResponse.json({ success: true, data: created });
   } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    const isValidation =
+      message.includes('tidak mencukupi') ||
+      message.includes('tidak ditemukan') ||
+      message.includes('nonaktif');
     return NextResponse.json(
-      { error: 'Gagal mengirim request peminjaman: ' + String(err) },
-      { status: 500 }
+      { error: isValidation ? message : 'Gagal mengirim request peminjaman: ' + message },
+      { status: isValidation ? 400 : 500 }
     );
   }
 }

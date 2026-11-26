@@ -34,7 +34,7 @@ export function ActionItemsSection({ items }: ActionItemsSectionProps) {
 
       <div className="divide-y divide-slate-100 flex-1">
         {items.length === 0 ? (
-          <div className="py-8 text-center text-xs text-slate-400">
+          <div className="py-8 text-center text-xs text-slate-600">
             Seluruh transaksi dan pengembalian dalam kondisi tertib. Tidak ada aksi tertunda.
           </div>
         ) : (

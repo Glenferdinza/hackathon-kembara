@@ -1,12 +1,18 @@
 const TEXT_ENCODER = new TextEncoder();
 const TEXT_DECODER = new TextDecoder();
+const DEFAULT_SESSION_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 hari
+const DEV_FALLBACK_SECRET = 'ypti-erp-session-hmac-secret-v1';
 
-function getSessionSecret(): string {
-  return (
-    process.env.SESSION_SECRET ||
-    process.env.NEXTAUTH_SECRET ||
-    'ypti-erp-session-hmac-secret-v1'
-  );
+function getSessionSecret(): string | null {
+  const envSecret =
+    process.env.SESSION_SECRET?.trim() ||
+    process.env.NEXTAUTH_SECRET?.trim() ||
+    '';
+  if (envSecret) return envSecret;
+  if (process.env.NODE_ENV === 'production') {
+    return null;
+  }
+  return DEV_FALLBACK_SECRET;
 }
 
 function bytesToBase64Url(bytes: Uint8Array): string {
@@ -33,20 +39,43 @@ function base64UrlToBytes(base64Url: string): Uint8Array | null {
   }
 }
 
-async function getHmacKey(usage: 'sign' | 'verify'): Promise<CryptoKey> {
+async function getHmacKey(usage: 'sign' | 'verify'): Promise<CryptoKey | null> {
+  const secret = getSessionSecret();
+  if (!secret) return null;
   return globalThis.crypto.subtle.importKey(
     'raw',
-    TEXT_ENCODER.encode(getSessionSecret()),
+    TEXT_ENCODER.encode(secret),
     { name: 'HMAC', hash: 'SHA-256' },
     false,
     [usage]
   );
 }
 
-export async function signSessionToken<T extends object>(payload: T): Promise<string> {
-  const payloadBytes = TEXT_ENCODER.encode(JSON.stringify(payload));
-  const payloadB64 = bytesToBase64Url(payloadBytes);
+export async function signSessionToken<T extends object>(
+  payload: T,
+  ttlSeconds: number = DEFAULT_SESSION_TTL_SECONDS
+): Promise<string> {
   const key = await getHmacKey('sign');
+  if (!key) {
+    throw new Error(
+      'Konfigurasi SESSION_SECRET atau NEXTAUTH_SECRET wajib disetel pada mode production.'
+    );
+  }
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  const existingIat = (payload as { iat?: unknown }).iat;
+  const existingExp = (payload as { exp?: unknown }).exp;
+  const enrichedPayload = {
+    ...payload,
+    iat: typeof existingIat === 'number' && Number.isFinite(existingIat) ? existingIat : nowSec,
+    exp:
+      typeof existingExp === 'number' && Number.isFinite(existingExp)
+        ? existingExp
+        : nowSec + ttlSeconds,
+  };
+
+  const payloadBytes = TEXT_ENCODER.encode(JSON.stringify(enrichedPayload));
+  const payloadB64 = bytesToBase64Url(payloadBytes);
   const sigBuffer = await globalThis.crypto.subtle.sign(
     'HMAC',
     key,
@@ -71,6 +100,8 @@ export async function verifySessionToken<T>(token: string): Promise<T | null> {
 
   try {
     const key = await getHmacKey('verify');
+    if (!key) return null;
+
     const sigCopy = new Uint8Array(sigBytes.length);
     sigCopy.set(sigBytes);
     const valid = await globalThis.crypto.subtle.verify(
@@ -82,7 +113,15 @@ export async function verifySessionToken<T>(token: string): Promise<T | null> {
     if (!valid) return null;
 
     const jsonStr = TEXT_DECODER.decode(payloadBytes);
-    return JSON.parse(jsonStr) as T;
+    const parsed = JSON.parse(jsonStr) as T & { exp?: unknown };
+    if (!parsed || typeof parsed !== 'object') return null;
+    if (typeof parsed.exp !== 'number' || !Number.isFinite(parsed.exp)) {
+      return null;
+    }
+    if (Math.floor(Date.now() / 1000) >= parsed.exp) {
+      return null;
+    }
+    return parsed as T;
   } catch {
     return null;
   }

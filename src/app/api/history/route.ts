@@ -24,12 +24,14 @@ export async function GET(request: Request) {
 
     // 1. RIWAYAT TRANSAKSI (HAL. 8 - TAB 1)
     if (tab === 'transactions') {
+      const now = new Date();
       const where: Record<string, unknown> = {};
       if (search) {
         where.OR = [
           { transactionNumber: { contains: search, mode: 'insensitive' } },
           { employee: { name: { contains: search, mode: 'insensitive' } } },
           { employee: { nik: { contains: search, mode: 'insensitive' } } },
+          { employee: { employeeCode: { contains: search, mode: 'insensitive' } } },
           { purpose: { contains: search, mode: 'insensitive' } },
         ];
       }
@@ -55,8 +57,27 @@ export async function GET(request: Request) {
         prisma.loanTransaction.count({ where }),
       ]);
 
+      const enrichedTransactions = transactions.map((tx) => {
+        let computedStatus = tx.status;
+        if (computedStatus !== 'SELESAI') {
+          const expTime = new Date(tx.expectedReturnDate).getTime();
+          const diffMs = expTime - now.getTime();
+          if (diffMs < 0) {
+            computedStatus = 'TERLAMBAT';
+          } else if (diffMs <= 24 * 60 * 60 * 1000) {
+            computedStatus = 'MENDEKATI_JATUH_TEMPO';
+          } else {
+            computedStatus = 'DIPINJAM';
+          }
+        }
+        return {
+          ...tx,
+          computedStatus,
+        };
+      });
+
       return NextResponse.json({
-        data: transactions,
+        data: enrichedTransactions,
         pagination: {
           total,
           page,
@@ -163,6 +184,7 @@ export async function GET(request: Request) {
           return {
             id: emp.id,
             nik: emp.nik,
+            employeeCode: emp.employeeCode || null,
             name: emp.name,
             department: emp.department,
             shift: emp.shift || '-',
@@ -183,7 +205,8 @@ export async function GET(request: Request) {
             d.totalLateCount > 0 &&
             (!search ||
               d.name.toLowerCase().includes(search.toLowerCase()) ||
-              d.nik.toLowerCase().includes(search.toLowerCase()))
+              d.nik.toLowerCase().includes(search.toLowerCase()) ||
+              Boolean(d.employeeCode && d.employeeCode.toLowerCase().includes(search.toLowerCase())))
         )
         .sort((a, b) => b.currentOverdueCount - a.currentOverdueCount || b.totalLateCount - a.totalLateCount);
 

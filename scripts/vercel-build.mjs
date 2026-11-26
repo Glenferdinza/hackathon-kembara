@@ -1,5 +1,46 @@
 import { spawnSync } from 'node:child_process';
 import { PrismaClient } from '@prisma/client';
+import bcrypt from 'bcryptjs';
+
+const DEFAULT_CATEGORIES = [
+  { code: 'CAT-TOOL-ARB', name: 'Arbor & Toolholder Assembly', itemType: 'TOOL', description: 'BT40, BT50, HSK, ER Collet Arbors, Milling Chucks, Side Lock Arbors' },
+  { code: 'CAT-TOOL-HLD', name: 'Cutting Insert Holders & Bars', itemType: 'TOOL', description: 'Endmill holders, Ballnose insert holders, Boring bars, Turning holders' },
+  { code: 'CAT-TOOL-COL', name: 'Precision Collet System', itemType: 'TOOL', description: 'ER16, ER20, ER25, ER32, TG100 collet chucks' },
+  { code: 'CAT-TOOL-FAS', name: 'Machine Fastener Keys & Wrenches', itemType: 'TOOL', description: 'Kunci L Long Ball Tekiro per mesin CNC & workshop' },
+  { code: 'CAT-TOOL-CLP', name: 'Clamping Fixtures, Vise & Jigs', itemType: 'TOOL', description: 'Clamping kit, step blocks, toe clamps, vise presisi' },
+  { code: 'CAT-TOOL-PLS', name: 'Pull Studs & Retention Knobs', itemType: 'TOOL', description: 'Pull stud retention knobs untuk spindle mesin milling' },
+  { code: 'CAT-TOOL-TIP', name: 'Carbide Inserts & Cutting Tips', itemType: 'TOOL', description: 'Mata insert carbide, turning tips, milling tips' },
+  { code: 'CAT-INV-MEAS', name: 'Precision Measuring & QC', itemType: 'INVENTORY', description: 'Dial indicators, calipers, micrometers, height gauges' },
+  { code: 'CAT-INV-POW', name: 'Power & Pneumatic Tools', itemType: 'INVENTORY', description: 'Pneumatic grinders, industrial drills, power tools' },
+  { code: 'CAT-INV-HAND', name: 'Industrial Hand Tools', itemType: 'INVENTORY', description: 'Palu, tang, obeng, kunci pas workshop' },
+  { code: 'CAT-INV-FAC', name: 'Workshop Storage & Facilities', itemType: 'INVENTORY', description: 'Lemari perkakas, rak kabinet workshop' },
+];
+
+async function ensureDefaultAdminUsers(prisma) {
+  const salt = await bcrypt.genSalt(10);
+  const passwordHash = await bcrypt.hash('admin123', salt);
+  await prisma.user.createMany({
+    data: [
+      {
+        email: '10001',
+        name: 'Agung Setiawan',
+        passwordHash,
+        role: 'SUPER_ADMIN',
+        department: 'Pimpinan & Tool Room Head',
+        status: 'AKTIF',
+      },
+      {
+        email: '10002',
+        name: 'Rizky Pratama',
+        passwordHash,
+        role: 'ADMIN',
+        department: 'Admin Tool Room & Gudang',
+        status: 'AKTIF',
+      },
+    ],
+    skipDuplicates: true,
+  });
+}
 
 function runCommand(command, args, env) {
   const isWin = process.platform === 'win32';
@@ -68,28 +109,58 @@ async function main() {
       datasources: { db: { url: runtimeUrl || pushUrl } },
     });
     let userCount = 0;
+    let categoryCount = 0;
     let toolCount = 0;
+    let employeeCount = 0;
+    let toolUnitCount = 0;
     try {
       await prisma.$connect();
-      userCount = await prisma.user.count();
-      toolCount = await prisma.tool.count();
+      [userCount, categoryCount, toolCount, employeeCount, toolUnitCount] = await Promise.all([
+        prisma.user.count(),
+        prisma.category.count(),
+        prisma.tool.count(),
+        prisma.employee.count(),
+        prisma.toolUnit.count(),
+      ]);
+
+      const isCompletelyEmpty =
+        userCount === 0 && categoryCount === 0 && toolCount === 0 && employeeCount === 0;
+
+      if (isCompletelyEmpty) {
+        console.log('[VERCEL BUILD 2B] Database masih kosong total. Menjalankan seed awal + backfill v2...');
+        const seedEnv = {
+          ...childEnv,
+          DATABASE_URL: pushUrl,
+          DIRECT_URL: pushUrl,
+        };
+        runCommand('npx', ['tsx', 'prisma/seed.ts'], seedEnv);
+        runCommand('npx', ['tsx', 'prisma/backfill-v2.ts'], seedEnv);
+      } else {
+        console.log(
+          `[VERCEL BUILD 2B] Status tabel (user=${userCount}, category=${categoryCount}, tool=${toolCount}, employee=${employeeCount}, toolUnit=${toolUnitCount}).`
+        );
+        if (userCount === 0) {
+          console.log('[VERCEL BUILD 2B] Tabel User kosong — memastikan akun Admin bawaan (10001/10002) tersedia tanpa menghapus data lain...');
+          await ensureDefaultAdminUsers(prisma);
+        }
+        if (categoryCount === 0) {
+          console.log('[VERCEL BUILD 2B] Tabel Category kosong — mengisi kategori standar PT YPTI secara non-destruktif...');
+          await prisma.category.createMany({
+            data: DEFAULT_CATEGORIES,
+            skipDuplicates: true,
+          });
+        }
+        if (toolCount > 0 && toolUnitCount === 0) {
+          console.log('[VERCEL BUILD 2B] ToolUnit masih kosong — menjalankan backfill v2 non-destruktif...');
+          runCommand('npx', ['tsx', 'prisma/backfill-v2.ts'], {
+            ...childEnv,
+            DATABASE_URL: pushUrl,
+            DIRECT_URL: pushUrl,
+          });
+        }
+      }
     } finally {
       await prisma.$disconnect();
-    }
-
-    if (userCount === 0 && toolCount === 0) {
-      console.log('[VERCEL BUILD 2B] Database masih kosong. Menjalankan seed awal + backfill v2...');
-      const seedEnv = {
-        ...childEnv,
-        DATABASE_URL: pushUrl,
-        DIRECT_URL: pushUrl,
-      };
-      runCommand('npx', ['tsx', 'prisma/seed.ts'], seedEnv);
-      runCommand('npx', ['tsx', 'prisma/backfill-v2.ts'], seedEnv);
-    } else {
-      console.log(
-        `[VERCEL BUILD 2B] Database sudah terisi (${userCount} user, ${toolCount} tool). Melewati seed.`
-      );
     }
   } else {
     console.warn(

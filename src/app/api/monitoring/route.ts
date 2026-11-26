@@ -127,12 +127,20 @@ export async function GET(request: Request) {
     }
 
     if (search) {
+      const q = search.toLowerCase();
       filtered = filtered.filter(
         (l) =>
-          l.transactionNumber.toLowerCase().includes(search.toLowerCase()) ||
-          l.employee.name.toLowerCase().includes(search.toLowerCase()) ||
-          l.employee.nik.toLowerCase().includes(search.toLowerCase()) ||
-          l.employee.department.toLowerCase().includes(search.toLowerCase())
+          l.transactionNumber.toLowerCase().includes(q) ||
+          l.employee.name.toLowerCase().includes(q) ||
+          l.employee.nik.toLowerCase().includes(q) ||
+          Boolean(l.employee.employeeCode && l.employee.employeeCode.toLowerCase().includes(q)) ||
+          l.employee.department.toLowerCase().includes(q) ||
+          l.currentHolder.name.toLowerCase().includes(q) ||
+          l.currentHolder.nik.toLowerCase().includes(q) ||
+          Boolean(
+            l.currentHolder.employeeCode &&
+              l.currentHolder.employeeCode.toLowerCase().includes(q)
+          )
       );
     }
 

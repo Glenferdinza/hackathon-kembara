@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
 import { resolveUsageWindowInput } from '@/lib/usage-time';
 import { dispatchPushToUsers } from '@/lib/web-push';
+import { nextSequentialDocNumberTx } from '@/lib/doc-number';
 
 export async function GET(request: Request) {
   try {
@@ -28,6 +29,7 @@ export async function GET(request: Request) {
         { loanTransaction: { transactionNumber: { contains: search, mode: 'insensitive' } } },
         { loanTransaction: { employee: { name: { contains: search, mode: 'insensitive' } } } },
         { loanTransaction: { employee: { nik: { contains: search, mode: 'insensitive' } } } },
+        { loanTransaction: { employee: { employeeCode: { contains: search, mode: 'insensitive' } } } },
       ];
     }
 
@@ -37,7 +39,7 @@ export async function GET(request: Request) {
         admin: { select: { id: true, name: true, email: true } },
         loanTransaction: {
           include: {
-            employee: { select: { id: true, nik: true, name: true, department: true } },
+            employee: { select: { id: true, nik: true, employeeCode: true, name: true, department: true } },
             items: {
               include: {
                 tool: { select: { id: true, code: true, name: true } },
@@ -50,7 +52,7 @@ export async function GET(request: Request) {
         usageLogs: {
           include: {
             toolUnit: { select: { id: true, unitCode: true, maxLifeMinutes: true, remainingLifeMinutes: true } },
-            employee: { select: { id: true, nik: true, name: true } },
+            employee: { select: { id: true, nik: true, employeeCode: true, name: true } },
           },
         },
       },
@@ -120,18 +122,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Akun petugas tidak aktif atau tidak ditemukan.' }, { status: 403 });
     }
 
-    const datePrefix = new Date().toISOString().slice(0, 7).replace('-', '');
-    const latestRet = await prisma.returnTransaction.findFirst({
-      where: { returnNumber: { startsWith: `RET-${datePrefix}-` } },
-      orderBy: { returnNumber: 'desc' },
-      select: { returnNumber: true },
-    });
-    const lastSeq = latestRet
-      ? parseInt(latestRet.returnNumber.split('-').pop() || '0', 10) || 0
-      : 0;
-    const returnNumber = `RET-${datePrefix}-${String(lastSeq + 1).padStart(4, '0')}`;
-
     const result = await prisma.$transaction(async (tx) => {
+      const returnNumber = await nextSequentialDocNumberTx(tx, 'RET');
       const loan = await tx.loanTransaction.findUnique({
         where: { id: loanTransactionId },
         include: {
@@ -433,6 +425,8 @@ export async function POST(request: Request) {
                 ? 'SELESAI'
                 : itemCondition === 'PERLU_ASAH' || itemCondition === 'AUS'
                 ? 'PERLU_ASAH'
+                : itemCondition === 'HILANG'
+                ? 'HILANG'
                 : 'RUSAK'
               : 'DIPINJAM',
           },

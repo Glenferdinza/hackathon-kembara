@@ -47,9 +47,23 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'File Excel kosong atau tidak memiliki baris data.' }, { status: 400 });
     }
 
-    const categories = await prisma.category.findMany();
-    const catMap = Object.fromEntries(categories.map((c) => [c.code.toUpperCase(), c.id]));
-    const defaultCatId = categories[0]?.id;
+    const categories = await prisma.category.findMany({ orderBy: { code: 'asc' } });
+    if (categories.length === 0) {
+      return NextResponse.json(
+        {
+          error:
+            'Data kategori di database masih kosong. Jalankan seed awal atau tambahkan kategori terlebih dahulu sebelum mengimpor Excel.',
+        },
+        { status: 400 }
+      );
+    }
+
+    const expectedItemType = type === 'tool' ? 'TOOL' : 'INVENTORY';
+    const typedCategories = categories.filter((c) => c.itemType === expectedItemType);
+    const activeCategories = typedCategories.length > 0 ? typedCategories : categories;
+    const catMap = Object.fromEntries(activeCategories.map((c) => [c.code.toUpperCase(), c.id]));
+    const allCatMap = Object.fromEntries(categories.map((c) => [c.code.toUpperCase(), c.id]));
+    const defaultCat = activeCategories[0];
 
     if (type === 'tool') {
       const existingTools = await prisma.tool.findMany({ select: { code: true } });
@@ -73,15 +87,21 @@ export async function POST(request: Request) {
         if (code && seenInFile.has(code)) errors.push(`Kode ${code} duplikat di dalam file Excel`);
         if (code) seenInFile.add(code);
 
-        const categoryId = catMap[catCode] || defaultCatId;
+        const resolvedCatId = catCode ? catMap[catCode] || allCatMap[catCode] : defaultCat?.id;
+        if (catCode && !resolvedCatId) {
+          errors.push(`Kode kategori "${catCode}" tidak ditemukan di database`);
+        } else if (!resolvedCatId) {
+          errors.push('Kategori default belum tersedia di database');
+        }
+
         const totalStock = isNaN(parseInt(stockStr, 10)) ? 1 : Math.max(1, parseInt(stockStr, 10));
 
         return {
           rowNumber: index + 2,
           code,
           name,
-          categoryId,
-          categoryName: catCode || 'CUT',
+          categoryId: resolvedCatId || '',
+          categoryName: catCode || defaultCat?.code || '-',
           specifications: specs || null,
           unit,
           totalStock,
@@ -103,7 +123,7 @@ export async function POST(request: Request) {
       }
 
       // COMMIT MODE (atomik dalam $transaction + generate unit barcode QR)
-      const validRows = parsedRows.filter((r) => r.isValid);
+      const validRows = parsedRows.filter((r) => r.isValid && Boolean(r.categoryId));
       const importedCount = await prisma.$transaction(async (tx) => {
         let count = 0;
         for (const row of validRows) {
@@ -182,15 +202,21 @@ export async function POST(request: Request) {
         if (code && seenInFile.has(code)) errors.push(`Kode ${code} duplikat di dalam file Excel`);
         if (code) seenInFile.add(code);
 
-        const categoryId = catMap[catCode] || defaultCatId;
+        const resolvedCatId = catCode ? catMap[catCode] || allCatMap[catCode] : defaultCat?.id;
+        if (catCode && !resolvedCatId) {
+          errors.push(`Kode kategori "${catCode}" tidak ditemukan di database`);
+        } else if (!resolvedCatId) {
+          errors.push('Kategori default belum tersedia di database');
+        }
+
         const totalStock = trackingType === 'INDIVIDUAL' ? 1 : isNaN(parseInt(stockStr, 10)) ? 1 : Math.max(1, parseInt(stockStr, 10));
 
         return {
           rowNumber: index + 2,
           code,
           name,
-          categoryId,
-          categoryName: catCode || 'IT',
+          categoryId: resolvedCatId || '',
+          categoryName: catCode || defaultCat?.code || '-',
           brand: brand || null,
           model: model || null,
           serialNumber: serialNumber || null,
@@ -215,7 +241,7 @@ export async function POST(request: Request) {
       }
 
       // COMMIT MODE (atomik dalam $transaction)
-      const validRows = parsedRows.filter((r) => r.isValid);
+      const validRows = parsedRows.filter((r) => r.isValid && Boolean(r.categoryId));
       const importedCount = await prisma.$transaction(async (tx) => {
         let count = 0;
         for (const row of validRows) {

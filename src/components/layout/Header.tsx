@@ -8,6 +8,7 @@ import { fetchHeaderSummary } from '@/lib/dashboard-client';
 import { useToast } from '@/components/ui/Toast';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { PushNotificationControl } from '@/components/pwa/PushNotificationControl';
+import { unsubscribeCurrentPushDevice } from '@/lib/push-client';
 
 const READ_NOTIFS_STORAGE_KEY = 'ypti_read_notif_ids';
 const DISMISSED_NOTIFS_STORAGE_KEY = 'ypti_dismissed_notif_keys';
@@ -266,12 +267,20 @@ const MENU_SUGGESTIONS = [
     roles: ['SUPER_ADMIN', 'ADMIN', 'OPERATOR'],
   },
   {
-    id: 'menu-download',
-    title: 'Unduh Aplikasi Desktop & Mobile',
-    subtitle: 'Installer Windows .exe dan pemasangan cepat PWA di browser atau tablet',
-    keywords: 'download unduh exe desktop installer windows pwa aplikasi android',
+    id: 'menu-download-admin',
+    title: 'Unduh Aplikasi Admin (.exe & PWA)',
+    subtitle: 'Installer Windows .exe untuk PC loket dan Web App Admin untuk HP/tablet',
+    keywords: 'download unduh exe desktop installer windows pwa aplikasi admin',
+    href: '/download/admin',
+    roles: ['SUPER_ADMIN', 'ADMIN'],
+  },
+  {
+    id: 'menu-download-operator',
+    title: 'Pasang Web App Portal Operator (PWA)',
+    subtitle: 'Instalasi cepat aplikasi mobile Portal Operator ke layar utama HP/tablet',
+    keywords: 'download unduh pwa aplikasi mobile operator android ios',
     href: '/download',
-    roles: ['SUPER_ADMIN', 'ADMIN', 'OPERATOR'],
+    roles: ['OPERATOR'],
   },
 ];
 
@@ -455,14 +464,17 @@ export function Header({
       type: 'danger',
     });
     if (!ok) return;
+    const logoutDest =
+      effectiveRole === 'OPERATOR' ? '/login?mode=operator' : '/login?mode=admin';
     try {
+      await unsubscribeCurrentPushDevice();
       if (typeof window !== 'undefined') {
         sessionStorage.removeItem('ypti_erp_active_user');
       }
       await fetch('/api/auth', { method: 'DELETE' });
-      router.push(effectiveRole === 'OPERATOR' ? '/operator/login' : '/login');
+      router.push(logoutDest);
     } catch {
-      router.push(effectiveRole === 'OPERATOR' ? '/operator/login' : '/login');
+      router.push(logoutDest);
     }
   };
 
@@ -837,8 +849,14 @@ export function Header({
         return { parent: 'PT YPTI', current: 'Beranda' };
       case '/operator':
         return { parent: 'Portal Operator', current: 'Dasbor Operator' };
+      case '/operator/login':
+        return { parent: 'Portal Operator', current: 'Masuk Operator' };
+      case '/operator/change-password':
+        return { parent: 'Portal Operator', current: 'Buat Kata Sandi Baru' };
       case '/operator/request':
         return { parent: 'Portal Operator', current: 'Request Pinjam Tool' };
+      case '/operator/return':
+        return { parent: 'Portal Operator', current: 'Pengembalian Alat' };
       case '/operator/handover':
         return { parent: 'Portal Operator', current: 'Pengalihan Shift' };
       case '/requests':
@@ -865,6 +883,8 @@ export function Header({
         return { parent: 'Panduan', current: 'Panduan Sistem' };
       case '/download':
         return { parent: 'Aplikasi', current: 'Unduh Desktop & PWA' };
+      case '/download/admin':
+        return { parent: 'Aplikasi', current: 'Distribusi Aplikasi Admin' };
       default:
         return { parent: 'PT YPTI', current: 'Beranda' };
     }
@@ -977,7 +997,7 @@ export function Header({
                   ? `Hasil pencarian "${globalSearch.trim()}"`
                   : 'Akses Cepat & Rekomendasi'}
               </span>
-              <span className="text-[11px] text-slate-400 tabular-nums">
+              <span className="text-[11px] text-slate-600 tabular-nums">
                 {isSearchingApi ? 'Memuat...' : `${flatSuggestions.length} saran`}
               </span>
             </div>
@@ -996,7 +1016,7 @@ export function Header({
                   return (
                     <React.Fragment key={item.id}>
                       {showCategoryHeader && (
-                        <div className="px-3.5 pt-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400 bg-white">
+                        <div className="px-3.5 pt-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-600 bg-white">
                           {getCategoryHeading(item.category)}
                         </div>
                       )}
@@ -1151,7 +1171,7 @@ export function Header({
                           </div>
                         </div>
                         <svg
-                          className="w-4 h-4 text-slate-400 group-hover:text-[#1E40AF] group-hover:translate-x-0.5 transition-all shrink-0"
+                          className="w-4 h-4 text-slate-500 group-hover:text-[#1E40AF] group-hover:translate-x-0.5 transition-all shrink-0"
                           fill="none"
                           stroke="currentColor"
                           viewBox="0 0 24 24"
@@ -1170,7 +1190,7 @@ export function Header({
                           onClick={() => dismissNotif(n.dismissKey, n.id)}
                           aria-label={`Tutup notifikasi ${n.title}`}
                           title="Tutup notifikasi"
-                          className="px-2.5 flex items-center justify-center text-slate-400 hover:text-slate-800 hover:bg-slate-100 border-l border-slate-100 cursor-pointer shrink-0"
+                          className="px-2.5 flex items-center justify-center text-slate-500 hover:text-slate-800 hover:bg-slate-100 border-l border-slate-100 cursor-pointer shrink-0"
                         >
                           <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path

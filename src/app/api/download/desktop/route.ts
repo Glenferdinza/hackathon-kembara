@@ -11,8 +11,63 @@ export const dynamic = 'force-dynamic';
 
 const TOKEN_TTL_MS = 5 * 60 * 1000;
 const GATE_TOKEN_TTL_MS = 10 * 60 * 1000;
+const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
+const RATE_LIMIT_MAX_ATTEMPTS = 5;
 const DEFAULT_GITHUB_LATEST_API =
   'https://api.github.com/repos/Glenferdinza/hackathon-kembara/releases/latest';
+const DEV_FALLBACK_DOWNLOAD_SECRET = 'ypti-erp-desktop-download-fallback-secret';
+
+const failedAttemptStore = new Map<string, { count: number; resetAt: number }>();
+
+function extractClientIp(request: Request): string {
+  const fwd = request.headers.get('x-forwarded-for');
+  if (fwd) {
+    const first = fwd.split(',')[0]?.trim();
+    if (first) return first;
+  }
+  const realIp = request.headers.get('x-real-ip')?.trim();
+  return realIp || 'unknown';
+}
+
+function buildRateLimitKey(request: Request, email: string): string {
+  return `${extractClientIp(request)}::${email.trim().toLowerCase() || 'anonymous'}`;
+}
+
+function checkRateLimit(key: string): { blocked: boolean; retryAfterSec: number } {
+  const now = Date.now();
+  const entry = failedAttemptStore.get(key);
+  if (!entry) return { blocked: false, retryAfterSec: 0 };
+  if (now >= entry.resetAt) {
+    failedAttemptStore.delete(key);
+    return { blocked: false, retryAfterSec: 0 };
+  }
+  if (entry.count >= RATE_LIMIT_MAX_ATTEMPTS) {
+    return {
+      blocked: true,
+      retryAfterSec: Math.max(1, Math.ceil((entry.resetAt - now) / 1000)),
+    };
+  }
+  return { blocked: false, retryAfterSec: 0 };
+}
+
+function recordFailedAttempt(key: string): void {
+  const now = Date.now();
+  if (failedAttemptStore.size > 1000) {
+    for (const [k, v] of failedAttemptStore.entries()) {
+      if (now >= v.resetAt) failedAttemptStore.delete(k);
+    }
+  }
+  const existing = failedAttemptStore.get(key);
+  if (!existing || now >= existing.resetAt) {
+    failedAttemptStore.set(key, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
+  } else {
+    existing.count += 1;
+  }
+}
+
+function clearFailedAttempts(key: string): void {
+  failedAttemptStore.delete(key);
+}
 
 interface DownloadTokenPayload {
   uid: string;
@@ -28,24 +83,37 @@ interface AdminGateTokenPayload {
   exp: number;
 }
 
-function getSigningSecret(): string {
-  return (
-    process.env.NEXTAUTH_SECRET ||
-    process.env.SESSION_SECRET ||
-    'ypti-erp-desktop-download-fallback-secret'
-  );
+function getSigningSecret(): string | null {
+  const envSecret =
+    process.env.SESSION_SECRET?.trim() ||
+    process.env.NEXTAUTH_SECRET?.trim() ||
+    '';
+  if (envSecret) return envSecret;
+  if (process.env.NODE_ENV === 'production') {
+    return null;
+  }
+  return DEV_FALLBACK_DOWNLOAD_SECRET;
 }
 
 function signToken<T extends object>(payload: T): string {
+  const secret = getSigningSecret();
+  if (!secret) {
+    throw new Error(
+      'Konfigurasi SESSION_SECRET atau NEXTAUTH_SECRET wajib disetel pada mode production.'
+    );
+  }
   const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
   const signature = crypto
-    .createHmac('sha256', getSigningSecret())
+    .createHmac('sha256', secret)
     .update(encoded)
     .digest('base64url');
   return `${encoded}.${signature}`;
 }
 
 function verifySignedToken<T extends { exp?: number }>(token: string): T | null {
+  const secret = getSigningSecret();
+  if (!secret) return null;
+
   const parts = token.split('.');
   if (parts.length !== 2) return null;
 
@@ -53,7 +121,7 @@ function verifySignedToken<T extends { exp?: number }>(token: string): T | null 
   if (!encoded || !providedSig) return null;
 
   const expectedSig = crypto
-    .createHmac('sha256', getSigningSecret())
+    .createHmac('sha256', secret)
     .update(encoded)
     .digest('base64url');
 
@@ -138,7 +206,11 @@ function findLocalInstaller(): { filePath: string; fileName: string; sizeBytes: 
   return null;
 }
 
-async function resolveRemoteInstallerUrl(): Promise<{ url: string; fileName: string } | null> {
+async function resolveRemoteInstallerUrl(): Promise<{
+  url: string;
+  apiAssetUrl?: string;
+  fileName: string;
+} | null> {
   const directEnvUrl = process.env.DESKTOP_EXE_DIRECT_URL?.trim();
   if (directEnvUrl) {
     const cleanName = directEnvUrl.split('/').pop()?.split('?')[0] || 'PT-YPTI-ToolRoom-Setup.exe';
@@ -147,18 +219,24 @@ async function resolveRemoteInstallerUrl(): Promise<{ url: string; fileName: str
 
   try {
     const apiUrl = process.env.GITHUB_RELEASE_API_URL?.trim() || DEFAULT_GITHUB_LATEST_API;
+    const githubToken = process.env.GITHUB_RELEASE_TOKEN?.trim();
+    const requestHeaders: Record<string, string> = {
+      Accept: 'application/vnd.github+json',
+      'User-Agent': 'pt-ypti-erp-desktop-gate',
+    };
+    if (githubToken) {
+      requestHeaders.Authorization = `Bearer ${githubToken}`;
+    }
+
     const res = await fetch(apiUrl, {
-      headers: {
-        Accept: 'application/vnd.github+json',
-        'User-Agent': 'pt-ypti-erp-desktop-gate',
-      },
+      headers: requestHeaders,
       signal: AbortSignal.timeout(5000),
       cache: 'no-store',
     });
 
     if (!res.ok) return null;
     const release = (await res.json()) as {
-      assets?: Array<{ name?: string; browser_download_url?: string }>;
+      assets?: Array<{ name?: string; url?: string; browser_download_url?: string }>;
     };
 
     const exeAsset = release.assets?.find(
@@ -169,7 +247,11 @@ async function resolveRemoteInstallerUrl(): Promise<{ url: string; fileName: str
     );
 
     if (exeAsset?.browser_download_url && exeAsset.name) {
-      return { url: exeAsset.browser_download_url, fileName: exeAsset.name };
+      return {
+        url: exeAsset.browser_download_url,
+        apiAssetUrl: typeof exeAsset.url === 'string' ? exeAsset.url : undefined,
+        fileName: exeAsset.name,
+      };
     }
   } catch {
     // Abaikan timeout atau jaringan offline
@@ -197,11 +279,25 @@ export async function POST(request: Request) {
         );
       }
 
+      const rateKey = buildRateLimitKey(request, email);
+      const limitCheck = checkRateLimit(rateKey);
+      if (limitCheck.blocked) {
+        return NextResponse.json(
+          {
+            error: `Terlalu banyak percobaan gagal. Coba lagi dalam ${Math.ceil(
+              limitCheck.retryAfterSec / 60
+            )} menit.`,
+          },
+          { status: 429 }
+        );
+      }
+
       const candidate = await prisma.user.findFirst({
         where: { email: { equals: email, mode: 'insensitive' } },
       });
 
       if (!candidate || candidate.status === 'NONAKTIF') {
+        recordFailedAttempt(rateKey);
         return NextResponse.json(
           { error: 'Akun Admin tidak ditemukan atau berstatus nonaktif.' },
           { status: 401 }
@@ -209,6 +305,7 @@ export async function POST(request: Request) {
       }
 
       if (candidate.role !== 'SUPER_ADMIN' && candidate.role !== 'ADMIN') {
+        recordFailedAttempt(rateKey);
         return NextResponse.json(
           { error: 'Halaman distribusi internal ini hanya dapat dibuka oleh Admin atau Super Admin.' },
           { status: 403 }
@@ -217,12 +314,14 @@ export async function POST(request: Request) {
 
       const valid = await bcrypt.compare(password, candidate.passwordHash);
       if (!valid) {
+        recordFailedAttempt(rateKey);
         return NextResponse.json(
           { error: 'Kata sandi Admin tidak sesuai.' },
           { status: 401 }
         );
       }
 
+      clearFailedAttempts(rateKey);
       const gateExp = Date.now() + GATE_TOKEN_TTL_MS;
       const issuedGateToken = createAdminGateToken({
         uid: candidate.id,
@@ -278,6 +377,19 @@ export async function POST(request: Request) {
         );
       }
 
+      const rateKey = buildRateLimitKey(request, email);
+      const limitCheck = checkRateLimit(rateKey);
+      if (limitCheck.blocked) {
+        return NextResponse.json(
+          {
+            error: `Terlalu banyak percobaan gagal. Coba lagi dalam ${Math.ceil(
+              limitCheck.retryAfterSec / 60
+            )} menit.`,
+          },
+          { status: 429 }
+        );
+      }
+
       const candidate = await prisma.user.findFirst({
         where: {
           email: {
@@ -288,6 +400,7 @@ export async function POST(request: Request) {
       });
 
       if (!candidate || candidate.status === 'NONAKTIF') {
+        recordFailedAttempt(rateKey);
         return NextResponse.json(
           { error: 'Akun Admin tidak ditemukan atau berstatus nonaktif.' },
           { status: 401 }
@@ -295,6 +408,7 @@ export async function POST(request: Request) {
       }
 
       if (candidate.role !== 'SUPER_ADMIN' && candidate.role !== 'ADMIN') {
+        recordFailedAttempt(rateKey);
         return NextResponse.json(
           {
             error:
@@ -306,12 +420,14 @@ export async function POST(request: Request) {
 
       const isValidPassword = await bcrypt.compare(password, candidate.passwordHash);
       if (!isValidPassword) {
+        recordFailedAttempt(rateKey);
         return NextResponse.json(
           { error: 'Kata sandi verifikasi tidak sesuai.' },
           { status: 401 }
         );
       }
 
+      clearFailedAttempts(rateKey);
       authorizedUser = candidate;
     }
 
@@ -394,6 +510,37 @@ export async function GET(request: Request) {
 
   const remoteInstaller = await resolveRemoteInstallerUrl();
   if (remoteInstaller) {
+    const githubToken = process.env.GITHUB_RELEASE_TOKEN?.trim();
+    if (githubToken && remoteInstaller.apiAssetUrl) {
+      try {
+        const assetRes = await fetch(remoteInstaller.apiAssetUrl, {
+          headers: {
+            Accept: 'application/octet-stream',
+            Authorization: `Bearer ${githubToken}`,
+            'User-Agent': 'pt-ypti-erp-desktop-gate',
+          },
+          redirect: 'manual',
+          signal: AbortSignal.timeout(10000),
+          cache: 'no-store',
+        });
+        const signedLocation = assetRes.headers.get('location');
+        if (signedLocation && assetRes.status >= 300 && assetRes.status < 400) {
+          return NextResponse.redirect(signedLocation, { status: 302 });
+        }
+        if (assetRes.ok && assetRes.body) {
+          return new NextResponse(assetRes.body, {
+            status: 200,
+            headers: {
+              'Content-Type': 'application/vnd.microsoft.portable-executable',
+              'Content-Disposition': `attachment; filename="${remoteInstaller.fileName}"`,
+              'Cache-Control': 'no-store',
+            },
+          });
+        }
+      } catch {
+        // Fallback ke browser_download_url
+      }
+    }
     return NextResponse.redirect(remoteInstaller.url, { status: 302 });
   }
 

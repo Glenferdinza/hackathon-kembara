@@ -5,6 +5,7 @@ import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { KeyRound } from 'lucide-react';
 import { useToast } from '@/components/ui/Toast';
+import { unsubscribeCurrentPushDevice } from '@/lib/push-client';
 
 interface SessionUser {
   id: string;
@@ -34,13 +35,13 @@ export default function OperatorChangePasswordPage() {
         const res = await fetch('/api/auth');
         if (!active) return;
         if (!res.ok) {
-          router.replace('/operator/login');
+          router.replace('/login?mode=operator');
           return;
         }
         const json = await res.json();
         const u = json.user as SessionUser | null;
         if (!u) {
-          router.replace('/operator/login');
+          router.replace('/login?mode=operator');
           return;
         }
         if (!u.mustChangePassword) {
@@ -49,7 +50,7 @@ export default function OperatorChangePasswordPage() {
         }
         setUser(u);
       } catch {
-        if (active) router.replace('/operator/login');
+        if (active) router.replace('/login?mode=operator');
       } finally {
         if (active) setChecking(false);
       }
@@ -115,12 +116,13 @@ export default function OperatorChangePasswordPage() {
 
   const handleLogout = async () => {
     try {
+      await unsubscribeCurrentPushDevice();
       if (typeof window !== 'undefined') {
         sessionStorage.removeItem('ypti_erp_active_user');
       }
       await fetch('/api/auth', { method: 'DELETE' });
     } finally {
-      router.replace('/operator/login');
+      router.replace('/login?mode=operator');
     }
   };
 

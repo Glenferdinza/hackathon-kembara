@@ -56,7 +56,7 @@ export function UpcomingDueTable({ loans }: UpcomingDueTableProps) {
           <tbody className="divide-y divide-slate-100">
             {loans.length === 0 ? (
               <tr>
-                <td colSpan={6} className="py-6 text-center text-slate-400">
+                <td colSpan={6} className="py-6 text-center text-slate-600">
                   Tidak ada transaksi peminjaman aktif saat ini.
                 </td>
               </tr>

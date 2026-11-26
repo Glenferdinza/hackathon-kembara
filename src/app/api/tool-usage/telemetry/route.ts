@@ -24,7 +24,7 @@ export async function GET(request: Request) {
     where: { trackingSource: 'DASHCAM' },
     include: {
       toolUnit: { select: { unitCode: true, maxLifeMinutes: true, remainingLifeMinutes: true } },
-      employee: { select: { nik: true, name: true } },
+      employee: { select: { nik: true, employeeCode: true, name: true } },
     },
     orderBy: { createdAt: 'desc' },
     take: 50,
@@ -39,7 +39,7 @@ export async function GET(request: Request) {
       usageStartAt: 'ISO-8601 DateTime',
       usageEndAt: 'ISO-8601 DateTime',
       externalEventId: 'Unique Event ID dari Dashcam',
-      employeeNik: 'Opsional (EMP-XXXX)',
+      employeeNik: 'Opsional (16 digit NIK atau EMP-XXXX)',
       notes: 'Opsional',
     },
     data: recentTelemetry,
@@ -133,8 +133,14 @@ export async function POST(request: Request) {
 
     let resolvedEmployeeId: string | null = null;
     if (employeeNik) {
-      const emp = await prisma.employee.findUnique({
-        where: { nik: String(employeeNik).trim().toUpperCase() },
+      const cleanEmpLookup = String(employeeNik).trim();
+      const emp = await prisma.employee.findFirst({
+        where: {
+          OR: [
+            { nik: cleanEmpLookup },
+            { employeeCode: cleanEmpLookup.toUpperCase() },
+          ],
+        },
       });
       if (emp) resolvedEmployeeId = emp.id;
     }

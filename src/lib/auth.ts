@@ -156,7 +156,7 @@ export async function getSession(): Promise<AdminSession | null> {
       dbUser = await Promise.race([dbPromise, timeoutPromise]);
     } catch {
       // Jika database timeout atau cold start serverless, gunakan data cookie valid agar user tidak mental
-      if (parsed.status !== 'NONAKTIF') {
+      if (parsed.status !== 'NONAKTIF' && parsed.role) {
         return parsed;
       }
       return null;
@@ -246,7 +246,7 @@ export async function loginAdmin(
   if (loginScope === 'ADMIN' && user.role === 'OPERATOR') {
     return {
       success: false,
-      error: 'Akun Operator Produksi masuk melalui Portal Operator (/operator/login).',
+      error: 'Akun Operator Produksi masuk melalui Portal Operator (/login?mode=operator).',
     };
   }
 

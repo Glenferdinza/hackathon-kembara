@@ -78,7 +78,6 @@ export async function GET(request: Request) {
       });
     }
 
-    const targetEmployeeIds = new Set<string>();
     const holderNotifications: Array<{
       txNumber: string;
       employeeId: string;
@@ -86,30 +85,42 @@ export async function GET(request: Request) {
     }> = [];
 
     for (const loan of freshOverdueLoans) {
-      const holderId =
-        loan.items.find((i) => i.currentHolderId)?.currentHolderId || loan.employeeId;
-      targetEmployeeIds.add(holderId);
+      const itemsByHolder = new Map<string, string[]>();
+      for (const item of loan.items) {
+        const itemHolderId = item.currentHolderId || loan.employeeId;
+        const label =
+          item.toolUnit?.unitCode ||
+          item.tool?.name ||
+          item.inventory?.name ||
+          'Perkakas Tool Room';
+        const list = itemsByHolder.get(itemHolderId) || [];
+        list.push(label);
+        itemsByHolder.set(itemHolderId, list);
+      }
 
-      const firstItem = loan.items[0];
-      const itemSummary =
-        firstItem?.toolUnit?.unitCode ||
-        firstItem?.tool?.name ||
-        firstItem?.inventory?.name ||
-        'Perkakas Tool Room';
+      if (itemsByHolder.size === 0) {
+        itemsByHolder.set(loan.employeeId, ['Perkakas Tool Room']);
+      }
 
-      holderNotifications.push({
-        txNumber: loan.transactionNumber,
-        employeeId: holderId,
-        summary: itemSummary,
-      });
+      const uniqueHolders = Array.from(itemsByHolder.keys());
+      const allItemLabels = Array.from(itemsByHolder.values()).flat();
+      const adminSummary = allItemLabels.slice(0, 3).join(', ') || 'Perkakas Tool Room';
+
+      for (const [holderId, labels] of itemsByHolder.entries()) {
+        holderNotifications.push({
+          txNumber: loan.transactionNumber,
+          employeeId: holderId,
+          summary: labels.slice(0, 3).join(', ') || 'Perkakas Tool Room',
+        });
+      }
 
       await prisma.notification.create({
         data: {
           title: `Transaksi Terlambat (${loan.transactionNumber})`,
-          message: `Peminjaman atas nama ${loan.employee.name} (${itemSummary}) telah melewati tenggat pengembalian.`,
+          message: `Peminjaman atas nama ${loan.employee.name} (${adminSummary}) telah melewati tenggat pengembalian.`,
           type: 'OVERDUE',
           targetRole: 'ADMIN',
-          employeeId: holderId,
+          employeeId: uniqueHolders[0] || loan.employeeId,
           link: '/monitoring',
         },
       });

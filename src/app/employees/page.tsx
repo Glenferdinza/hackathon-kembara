@@ -58,14 +58,14 @@ export default function EmployeesPage() {
   const [role, setRole] = useState('Operator CNC');
   const [department, setDepartment] = useState('Machining CNC');
   const [shift, setShift] = useState('Shift 1 (Pagi)');
-  const [phone, setPhone] = useState('628');
+  const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [status, setStatus] = useState('AKTIF');
 
   const handleDeptChange = (newDept: string) => {
     setDepartment(newDept);
     if (!isMachineDept(newDept)) {
-      setShift('Non-Shift (Reguler)');
+      setShift('Non-Shift (Jam Kantor)');
     } else if (shift.includes('Non-Shift')) {
       setShift('Shift 1 (Pagi)');
     }
@@ -132,7 +132,7 @@ export default function EmployeesPage() {
     setRole('Operator CNC');
     setDepartment('Machining CNC');
     setShift('Shift 1 (Pagi)');
-    setPhone('628');
+    setPhone('');
     setEmail('');
     setIsAddOpen(true);
   };
@@ -143,7 +143,11 @@ export default function EmployeesPage() {
     setName(emp.name);
     setRole(emp.role || 'Operator CNC');
     setDepartment(emp.department);
-    setShift(emp.shift || 'Shift 1 (Pagi)');
+    const rawShift = emp.shift || '';
+    const normalizedShift = rawShift.toLowerCase().includes('non-shift')
+      ? 'Non-Shift (Jam Kantor)'
+      : rawShift || (isMachineDept(emp.department) ? 'Shift 1 (Pagi)' : 'Non-Shift (Jam Kantor)');
+    setShift(normalizedShift);
     setPhone(emp.phone || '');
     setEmail(emp.email || '');
     setStatus(emp.status);
@@ -343,8 +347,8 @@ export default function EmployeesPage() {
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari NIK, nama, atau departemen..."
-              className="w-full bg-white border border-slate-300 rounded px-3 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#1E40AF]"
+              placeholder="Cari NIK, kode karyawan, nama, atau departemen..."
+              className="w-full bg-white border border-slate-300 rounded px-3 py-1.5 text-xs text-slate-800 placeholder-slate-500 focus:outline-none focus:border-[#1E40AF]"
             />
           </div>
 
@@ -402,7 +406,7 @@ export default function EmployeesPage() {
                         {emp.role || 'Operator CNC'} | {emp.department}
                       </div>
                       <div className="text-xs text-slate-600 mt-0.5 tabular-nums">
-                        {isMachineDept(emp.department) ? (emp.shift || 'Shift 1 (Pagi)') : 'Non-Shift (Reguler)'} | WA {emp.phone || '-'}
+                        {isMachineDept(emp.department) ? (emp.shift || 'Shift 1 (Pagi)') : 'Non-Shift (Jam Kantor)'} | WA {emp.phone || '-'}
                       </div>
                     </div>
                     <div className="text-right shrink-0">
@@ -486,7 +490,7 @@ export default function EmployeesPage() {
                         {isMachineDept(emp.department) ? (
                           <span className="text-slate-800 font-medium">{emp.shift || 'Shift 1 (Pagi)'}</span>
                         ) : (
-                          <span className="text-slate-600 font-normal">Non-Shift (Reguler)</span>
+                          <span className="text-slate-600 font-normal">Non-Shift (Jam Kantor)</span>
                         )}
                       </td>
                       <td className="py-2.5 px-3 text-slate-600 whitespace-nowrap tabular-nums">

@@ -112,58 +112,64 @@ export async function PATCH(
       }
 
       const updated = await prisma.$transaction(async (tx) => {
-        const diffUsed = parsedUsage.usedMinutes - handover.usedMinutes;
         const isActiveHandover = handover.status === 'PENDING' || handover.status === 'ACCEPTED';
 
-        if (isActiveHandover && handover.toolUnitId && handover.toolUnit) {
-          const nextUnitUsed = Math.max(0, handover.toolUnit.usedLifeMinutes + diffUsed);
-          const nextUnitRem = Math.max(
-            0,
-            Math.min(handover.toolUnit.maxLifeMinutes, handover.toolUnit.remainingLifeMinutes - diffUsed)
-          );
-
-          await tx.toolUnit.update({
-            where: { id: handover.toolUnitId },
-            data: {
-              usedLifeMinutes: nextUnitUsed,
-              remainingLifeMinutes: nextUnitRem,
-            },
-          });
-
+        if (isActiveHandover && handover.toolUnitId) {
+          const freshUnit = await tx.toolUnit.findUnique({ where: { id: handover.toolUnitId } });
           const existingLog = await tx.toolUsageLog.findFirst({
             where: { handoverId: handover.id },
           });
 
-          if (existingLog) {
-            await tx.toolUsageLog.update({
-              where: { id: existingLog.id },
+          if (freshUnit) {
+            const prevDeducted = existingLog ? existingLog.usedMinutes : handover.usedMinutes;
+            const prevRemainingBeforeHandover = Math.min(
+              freshUnit.maxLifeMinutes,
+              freshUnit.remainingLifeMinutes + prevDeducted
+            );
+            const nextUnitRem = Math.max(0, prevRemainingBeforeHandover - parsedUsage.usedMinutes);
+            const nextActualDeducted = Math.max(0, prevRemainingBeforeHandover - nextUnitRem);
+            const diffDeducted = nextActualDeducted - prevDeducted;
+            const nextUnitUsed = Math.max(0, freshUnit.usedLifeMinutes + diffDeducted);
+
+            await tx.toolUnit.update({
+              where: { id: freshUnit.id },
               data: {
-                usedMinutes: parsedUsage.usedMinutes,
-                remainingAfter: nextUnitRem,
-                usageStartAt: parsedUsage.usageStartAt,
-                usageEndAt: parsedUsage.usageEndAt,
-                isUnused: parsedUsage.isUnused,
-                notes: `Koreksi Admin: ${cleanReason}`,
+                usedLifeMinutes: nextUnitUsed,
+                remainingLifeMinutes: nextUnitRem,
               },
             });
-          } else {
-            await tx.toolUsageLog.create({
-              data: {
-                toolUnitId: handover.toolUnitId,
-                employeeId: handover.fromEmployeeId,
-                loanTransactionId: handover.loanTransactionId,
-                loanItemId: handover.loanItemId,
-                handoverId: handover.id,
-                usedMinutes: parsedUsage.usedMinutes,
-                remainingAfter: nextUnitRem,
-                usageStartAt: parsedUsage.usageStartAt,
-                usageEndAt: parsedUsage.usageEndAt,
-                isUnused: parsedUsage.isUnused,
-                trackingSource: 'MANUAL',
-                actionType: 'HANDOVER',
-                notes: `Koreksi Admin: ${cleanReason}`,
-              },
-            });
+
+            if (existingLog) {
+              await tx.toolUsageLog.update({
+                where: { id: existingLog.id },
+                data: {
+                  usedMinutes: nextActualDeducted,
+                  remainingAfter: nextUnitRem,
+                  usageStartAt: parsedUsage.usageStartAt,
+                  usageEndAt: parsedUsage.usageEndAt,
+                  isUnused: parsedUsage.isUnused,
+                  notes: `Koreksi Admin: ${cleanReason}`,
+                },
+              });
+            } else {
+              await tx.toolUsageLog.create({
+                data: {
+                  toolUnitId: freshUnit.id,
+                  employeeId: handover.fromEmployeeId,
+                  loanTransactionId: handover.loanTransactionId,
+                  loanItemId: handover.loanItemId,
+                  handoverId: handover.id,
+                  usedMinutes: nextActualDeducted,
+                  remainingAfter: nextUnitRem,
+                  usageStartAt: parsedUsage.usageStartAt,
+                  usageEndAt: parsedUsage.usageEndAt,
+                  isUnused: parsedUsage.isUnused,
+                  trackingSource: 'MANUAL',
+                  actionType: 'HANDOVER',
+                  notes: `Koreksi Admin: ${cleanReason}`,
+                },
+              });
+            }
           }
         }
 
@@ -240,20 +246,43 @@ export async function PATCH(
       }
 
       const updated = await prisma.$transaction(async (tx) => {
-        if (handover.toolUnitId && handover.toolUnit) {
-          const restoredRem = Math.min(
-            handover.toolUnit.maxLifeMinutes,
-            handover.toolUnit.remainingLifeMinutes + handover.usedMinutes
-          );
-          const restoredUsed = Math.max(0, handover.toolUnit.usedLifeMinutes - handover.usedMinutes);
+        const claimed = await tx.shiftHandover.updateMany({
+          where: { id, status: { in: ['PENDING', 'ACCEPTED'] } },
+          data: {
+            status: 'CANCELLED',
+            respondedAt: new Date(),
+            editedByAdminId: session.id,
+            editedAt: new Date(),
+            editReason: cleanReason,
+          },
+        });
+        if (claimed.count !== 1) {
+          throw new Error('Handover sudah dibatalkan atau ditolak sebelumnya.');
+        }
 
-          await tx.toolUnit.update({
-            where: { id: handover.toolUnitId },
-            data: {
-              remainingLifeMinutes: restoredRem,
-              usedLifeMinutes: restoredUsed,
-            },
+        let actualRestored = handover.usedMinutes;
+        if (handover.toolUnitId) {
+          const freshUnit = await tx.toolUnit.findUnique({ where: { id: handover.toolUnitId } });
+          const existingLog = await tx.toolUsageLog.findFirst({
+            where: { handoverId: handover.id },
           });
+          actualRestored = existingLog ? existingLog.usedMinutes : handover.usedMinutes;
+
+          if (freshUnit && actualRestored > 0) {
+            const restoredRem = Math.min(
+              freshUnit.maxLifeMinutes,
+              freshUnit.remainingLifeMinutes + actualRestored
+            );
+            const restoredUsed = Math.max(0, freshUnit.usedLifeMinutes - actualRestored);
+
+            await tx.toolUnit.update({
+              where: { id: freshUnit.id },
+              data: {
+                remainingLifeMinutes: restoredRem,
+                usedLifeMinutes: restoredUsed,
+              },
+            });
+          }
 
           const byHandover = await tx.toolUsageLog.deleteMany({
             where: { handoverId: handover.id },
@@ -286,23 +315,14 @@ export async function PATCH(
           });
         }
 
-        const res = await tx.shiftHandover.update({
-          where: { id },
-          data: {
-            status: 'CANCELLED',
-            respondedAt: new Date(),
-            editedByAdminId: session.id,
-            editedAt: new Date(),
-            editReason: cleanReason,
-          },
-        });
+        const res = await tx.shiftHandover.findUnique({ where: { id } });
 
         await tx.auditLog.create({
           data: {
             action: 'REVERT_HANDOVER_ADMIN',
             adminId: session.id,
             adminName: session.name,
-            details: `Admin ${session.name} membatalkan pengalihan ${handover.handoverNumber} (status sebelumnya: ${handover.status}) dan memulihkan ${handover.usedMinutes} mnt umur pakai. Alasan: ${cleanReason}`,
+            details: `Admin ${session.name} membatalkan pengalihan ${handover.handoverNumber} (status sebelumnya: ${handover.status}) dan memulihkan ${actualRestored} mnt umur pakai. Alasan: ${cleanReason}`,
           },
         });
 
@@ -328,13 +348,8 @@ export async function PATCH(
       }
 
       const updated = await prisma.$transaction(async (tx) => {
-        await tx.loanItem.update({
-          where: { id: handover.loanItemId },
-          data: { currentHolderId: handover.toEmployeeId },
-        });
-
-        const res = await tx.shiftHandover.update({
-          where: { id },
+        const claimed = await tx.shiftHandover.updateMany({
+          where: { id, status: 'PENDING' },
           data: {
             status: 'ACCEPTED',
             respondedAt: new Date(),
@@ -343,6 +358,16 @@ export async function PATCH(
               : handover.conditionNotes,
           },
         });
+        if (claimed.count !== 1) {
+          throw new Error('Pengalihan shift sudah diproses oleh permintaan lain.');
+        }
+
+        await tx.loanItem.update({
+          where: { id: handover.loanItemId },
+          data: { currentHolderId: handover.toEmployeeId },
+        });
+
+        const res = await tx.shiftHandover.findUnique({ where: { id } });
 
         await tx.auditLog.create({
           data: {
@@ -368,16 +393,36 @@ export async function PATCH(
 
       const nextStatus = action === 'CANCEL' ? 'CANCELLED' : 'REJECTED';
       const updated = await prisma.$transaction(async (tx) => {
-        if (handover.toolUnitId && handover.toolUnit) {
-          if (handover.usedMinutes > 0) {
+        const claimed = await tx.shiftHandover.updateMany({
+          where: { id, status: 'PENDING' },
+          data: {
+            status: nextStatus,
+            respondedAt: new Date(),
+            conditionNotes: notes?.trim()
+              ? `${handover.conditionNotes ? handover.conditionNotes + ' | ' : ''}${nextStatus}: ${notes.trim()}`
+              : handover.conditionNotes,
+          },
+        });
+        if (claimed.count !== 1) {
+          throw new Error('Pengalihan shift sudah diproses oleh permintaan lain.');
+        }
+
+        if (handover.toolUnitId) {
+          const freshUnit = await tx.toolUnit.findUnique({ where: { id: handover.toolUnitId } });
+          const existingLog = await tx.toolUsageLog.findFirst({
+            where: { handoverId: handover.id },
+          });
+          const restoreMinutes = existingLog ? existingLog.usedMinutes : handover.usedMinutes;
+
+          if (freshUnit && restoreMinutes > 0) {
             const restoredRemaining = Math.min(
-              handover.toolUnit.maxLifeMinutes,
-              handover.toolUnit.remainingLifeMinutes + handover.usedMinutes
+              freshUnit.maxLifeMinutes,
+              freshUnit.remainingLifeMinutes + restoreMinutes
             );
-            const restoredUsed = Math.max(0, handover.toolUnit.usedLifeMinutes - handover.usedMinutes);
+            const restoredUsed = Math.max(0, freshUnit.usedLifeMinutes - restoreMinutes);
 
             await tx.toolUnit.update({
-              where: { id: handover.toolUnitId },
+              where: { id: freshUnit.id },
               data: {
                 remainingLifeMinutes: restoredRemaining,
                 usedLifeMinutes: restoredUsed,
@@ -405,16 +450,7 @@ export async function PATCH(
           }
         }
 
-        const res = await tx.shiftHandover.update({
-          where: { id },
-          data: {
-            status: nextStatus,
-            respondedAt: new Date(),
-            conditionNotes: notes?.trim()
-              ? `${handover.conditionNotes ? handover.conditionNotes + ' | ' : ''}${nextStatus}: ${notes.trim()}`
-              : handover.conditionNotes,
-          },
-        });
+        const res = await tx.shiftHandover.findUnique({ where: { id } });
 
         if (nextStatus === 'REJECTED') {
           await tx.notification.create({
@@ -459,9 +495,14 @@ export async function PATCH(
 
     return NextResponse.json({ error: 'Aksi tidak dikenali.' }, { status: 400 });
   } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    const isConflict =
+      message.includes('sudah diproses') ||
+      message.includes('sudah dibatalkan') ||
+      message.includes('tidak aktif');
     return NextResponse.json(
-      { error: 'Gagal memproses persetujuan pengalihan shift: ' + String(err) },
-      { status: 500 }
+      { error: isConflict ? message : 'Gagal memproses persetujuan pengalihan shift: ' + message },
+      { status: isConflict ? 400 : 500 }
     );
   }
 }

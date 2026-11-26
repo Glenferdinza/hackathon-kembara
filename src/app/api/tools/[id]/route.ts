@@ -5,6 +5,12 @@ import { generateToolUnitsTx } from '@/lib/tool-units';
 
 export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
   try {
+    const session = await getSession();
+    if (!session || !session.id) {
+      return NextResponse.json({ error: 'Akses ditolak. Sesi autentikasi tidak valid.' }, { status: 401 });
+    }
+    const isOperator = session.role === 'OPERATOR';
+
     const { id } = await context.params;
     const tool = await prisma.tool.findUnique({
       where: { id },
@@ -13,15 +19,30 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
         units: {
           orderBy: { unitCode: 'asc' },
         },
-        loanItems: {
-          include: {
-            loanTransaction: {
-              include: { employee: true },
-            },
-          },
-          orderBy: { createdAt: 'desc' },
-          take: 10,
-        },
+        ...(isOperator
+          ? {}
+          : {
+              loanItems: {
+                include: {
+                  loanTransaction: {
+                    include: {
+                      employee: {
+                        select: {
+                          id: true,
+                          nik: true,
+                          employeeCode: true,
+                          name: true,
+                          department: true,
+                          shift: true,
+                        },
+                      },
+                    },
+                  },
+                },
+                orderBy: { createdAt: 'desc' },
+                take: 10,
+              },
+            }),
       },
     });
 
@@ -66,49 +87,68 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
       lifeAlertPercent,
     } = body;
 
-    let total = existing.totalStock;
-    let available = existing.availableStock;
-    let addedQty = 0;
-
     if (totalStock !== undefined) {
-      const newTotal = parseInt(totalStock, 10);
-      const lockedStock = existing.borrowedStock + existing.repairStock + existing.scrapStock;
-      if (isNaN(newTotal) || newTotal < lockedStock) {
+      const parsedTotalCheck = parseInt(totalStock, 10);
+      if (isNaN(parsedTotalCheck) || parsedTotalCheck < 0) {
         return NextResponse.json(
-          { error: `Total stok tidak boleh kurang dari unit sedang dipinjam/servis/afkir (${lockedStock} unit).` },
+          { error: 'Total stok harus berupa angka bulat non-negatif.' },
           { status: 400 }
         );
       }
-      const diff = newTotal - existing.totalStock;
-      total = newTotal;
-      available = Math.max(0, newTotal - lockedStock);
-      if (diff > 0) addedQty = diff;
     }
 
-    const updatedMaxLife =
-      maxLifeMinutes !== undefined
-        ? Math.max(10, parseInt(maxLifeMinutes, 10) || existing.maxLifeMinutes)
-        : existing.maxLifeMinutes;
-
     const updated = await prisma.$transaction(async (tx) => {
+      const txExisting = await tx.tool.findUnique({ where: { id } });
+      if (!txExisting) {
+        throw new Error('NOT_FOUND:Tool tidak ditemukan.');
+      }
+
+      const txPreparedCount = await tx.toolUnit.count({
+        where: { toolId: id, status: 'DISIAPKAN' },
+      });
+
+      let total = txExisting.totalStock;
+      let available = txExisting.availableStock;
+      let addedQty = 0;
+
+      if (totalStock !== undefined) {
+        const newTotal = parseInt(totalStock, 10);
+        const txLocked = txExisting.borrowedStock + txExisting.repairStock + txPreparedCount;
+        if (isNaN(newTotal) || newTotal < txLocked) {
+          throw new Error(
+            `VALIDATION:Total stok tidak boleh kurang dari unit sedang dipinjam/disiapkan/servis (${txLocked} unit).`
+          );
+        }
+        const diff = newTotal - txExisting.totalStock;
+        total = newTotal;
+        available = Math.max(0, newTotal - txExisting.borrowedStock - txExisting.repairStock);
+        if (diff > 0) addedQty = diff;
+      }
+
+      const updatedMaxLife =
+        maxLifeMinutes !== undefined
+          ? Math.max(10, parseInt(maxLifeMinutes, 10) || txExisting.maxLifeMinutes)
+          : txExisting.maxLifeMinutes;
+
       const u = await tx.tool.update({
         where: { id },
         data: {
-          name: name !== undefined ? name.trim() : existing.name,
-          categoryId: categoryId || existing.categoryId,
-          specifications: specifications !== undefined ? specifications?.trim() || null : existing.specifications,
-          unit: unit ? unit.toUpperCase() : existing.unit,
-          location: location !== undefined ? location.trim() : existing.location,
-          condition: condition || existing.condition,
-          status: status || existing.status,
+          name: name !== undefined ? name.trim() : txExisting.name,
+          categoryId: categoryId || txExisting.categoryId,
+          specifications:
+            specifications !== undefined ? specifications?.trim() || null : txExisting.specifications,
+          unit: unit ? unit.toUpperCase() : txExisting.unit,
+          location: location !== undefined ? location.trim() : txExisting.location,
+          condition: condition || txExisting.condition,
+          status: status || txExisting.status,
           totalStock: total,
           availableStock: available,
-          price: price !== undefined ? Math.max(0, parseInt(price, 10) || 0) : existing.price,
+          price: price !== undefined ? Math.max(0, parseInt(price, 10) || 0) : txExisting.price,
           maxLifeMinutes: updatedMaxLife,
           lifeAlertPercent:
             lifeAlertPercent !== undefined
-              ? Math.min(50, Math.max(5, parseInt(lifeAlertPercent, 10) || existing.lifeAlertPercent))
-              : existing.lifeAlertPercent,
+              ? Math.min(50, Math.max(5, parseInt(lifeAlertPercent, 10) || txExisting.lifeAlertPercent))
+              : txExisting.lifeAlertPercent,
         },
       });
 
@@ -120,6 +160,68 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
           count: addedQty,
           status: 'TERSEDIA',
         });
+      } else if (totalStock !== undefined) {
+        const targetTersediaCount = Math.max(0, available - txPreparedCount);
+        const currentTersediaUnits = await tx.toolUnit.findMany({
+          where: { toolId: id, status: 'TERSEDIA' },
+          include: {
+            _count: {
+              select: {
+                loanItems: true,
+                usageLogs: true,
+                handovers: true,
+                returnRequests: true,
+              },
+            },
+          },
+          orderBy: { unitCode: 'desc' },
+        });
+
+        const excessCount = currentTersediaUnits.length - targetTersediaCount;
+        if (excessCount > 0) {
+          const prioritized = [...currentTersediaUnits].sort((a, b) => {
+            const aHistory =
+              a._count.loanItems + a._count.usageLogs + a._count.handovers + a._count.returnRequests;
+            const bHistory =
+              b._count.loanItems + b._count.usageLogs + b._count.handovers + b._count.returnRequests;
+            if ((aHistory === 0) !== (bHistory === 0)) {
+              return aHistory === 0 ? -1 : 1;
+            }
+            return b.unitCode.localeCompare(a.unitCode);
+          });
+
+          const toRemove = prioritized.slice(0, excessCount);
+          const deleteIds: string[] = [];
+          const deactivateIds: string[] = [];
+          for (const unitRow of toRemove) {
+            const hasHistory =
+              unitRow._count.loanItems +
+                unitRow._count.usageLogs +
+                unitRow._count.handovers +
+                unitRow._count.returnRequests >
+              0;
+            if (hasHistory) {
+              deactivateIds.push(unitRow.id);
+            } else {
+              deleteIds.push(unitRow.id);
+            }
+          }
+
+          if (deleteIds.length > 0) {
+            await tx.toolUnit.deleteMany({
+              where: { id: { in: deleteIds }, status: 'TERSEDIA' },
+            });
+          }
+          if (deactivateIds.length > 0) {
+            await tx.toolUnit.updateMany({
+              where: { id: { in: deactivateIds }, status: 'TERSEDIA' },
+              data: {
+                status: 'NONAKTIF',
+                notes: 'Dinonaktifkan otomatis saat penyesuaian turun total stok master tool.',
+              },
+            });
+          }
+        }
       }
 
       return u;
@@ -136,7 +238,14 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
 
     return NextResponse.json({ success: true, data: updated });
   } catch (err) {
-    return NextResponse.json({ error: 'Gagal memperbarui tool: ' + String(err) }, { status: 500 });
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    if (rawMsg.startsWith('NOT_FOUND:')) {
+      return NextResponse.json({ error: rawMsg.slice('NOT_FOUND:'.length) }, { status: 404 });
+    }
+    if (rawMsg.startsWith('VALIDATION:')) {
+      return NextResponse.json({ error: rawMsg.slice('VALIDATION:'.length) }, { status: 400 });
+    }
+    return NextResponse.json({ error: 'Gagal memperbarui tool: ' + rawMsg }, { status: 500 });
   }
 }
 

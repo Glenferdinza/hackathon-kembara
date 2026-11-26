@@ -12,6 +12,7 @@ import { invalidateDashboardSummaryCache } from '@/lib/dashboard-client';
 interface Employee {
   id: string;
   nik: string;
+  employeeCode?: string | null;
   name: string;
   role?: string;
   department: string;
@@ -87,6 +88,7 @@ export default function LoansPage() {
   // Modal Tambah Karyawan Baru Inline
   const [isQuickAddEmpOpen, setIsQuickAddEmpOpen] = useState(false);
   const [newEmpNik, setNewEmpNik] = useState('');
+  const [newEmpCode, setNewEmpCode] = useState('');
   const [newEmpName, setNewEmpName] = useState('');
   const [newEmpDept, setNewEmpDept] = useState('Machining CNC');
   const [newEmpShift, setNewEmpShift] = useState('Shift 1 (Pagi)');
@@ -135,7 +137,10 @@ export default function LoansPage() {
           if (urlEmp) {
             const cleanQ = urlEmp.trim().toUpperCase();
             const matched = json.data.find(
-              (e: Employee) => e.nik.toUpperCase() === cleanQ || e.name.toUpperCase().includes(cleanQ)
+              (e: Employee) =>
+                e.nik.toUpperCase() === cleanQ ||
+                e.employeeCode?.toUpperCase() === cleanQ ||
+                e.name.toUpperCase().includes(cleanQ)
             );
             if (matched) {
               setEmployee(matched);
@@ -267,7 +272,12 @@ export default function LoansPage() {
     if (emp.status === 'NONAKTIF') return false;
     if (!empSearchQuery) return true;
     const q = empSearchQuery.toLowerCase();
-    return emp.nik.toLowerCase().includes(q) || emp.name.toLowerCase().includes(q) || emp.department.toLowerCase().includes(q);
+    return (
+      emp.nik.toLowerCase().includes(q) ||
+      emp.employeeCode?.toLowerCase().includes(q) ||
+      emp.name.toLowerCase().includes(q) ||
+      emp.department.toLowerCase().includes(q)
+    );
   });
 
   const handleRfidScan = async (codeToVerify?: string) => {
@@ -280,7 +290,10 @@ export default function LoansPage() {
 
     // 1. Cek di daftar karyawan lokal terlebih dahulu
     const found = employeesList.find(
-      (e) => e.nik.toUpperCase() === code || e.name.toUpperCase().includes(code)
+      (e) =>
+        e.nik.toUpperCase() === code ||
+        e.employeeCode?.toUpperCase() === code ||
+        e.name.toUpperCase().includes(code)
     );
 
     if (found) {
@@ -337,8 +350,13 @@ export default function LoansPage() {
 
   const handleQuickCreateEmployee = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newEmpNik || !newEmpName) {
-      showToast('NIK dan Nama Lengkap wajib diisi.', 'error');
+    const digitsOnlyNik = newEmpNik.replace(/\D/g, '').trim();
+    if (!digitsOnlyNik || !newEmpName.trim()) {
+      showToast('NIK KTP (16 digit) dan Nama Lengkap wajib diisi.', 'error');
+      return;
+    }
+    if (!/^\d{16}$/.test(digitsOnlyNik)) {
+      showToast('NIK wajib berupa tepat 16 digit angka sesuai KTP.', 'error');
       return;
     }
     setIsSubmittingNewEmp(true);
@@ -347,11 +365,12 @@ export default function LoansPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          nik: newEmpNik.trim(),
+          nik: digitsOnlyNik,
+          employeeCode: newEmpCode.trim() || undefined,
           name: newEmpName.trim(),
           department: newEmpDept,
-          shift: newEmpShift,
-          phone: newEmpPhone.trim(),
+          shift: isMachineDept(newEmpDept) ? newEmpShift : 'Non-Shift (Jam Kantor)',
+          phone: newEmpPhone.trim() || undefined,
           role: 'Operator Produksi',
         }),
       });
@@ -365,7 +384,9 @@ export default function LoansPage() {
         setEmployee(createdEmp);
         setIsQuickAddEmpOpen(false);
         setNewEmpNik('');
+        setNewEmpCode('');
         setNewEmpName('');
+        setNewEmpPhone('');
       }
     } catch {
       showToast('Terjadi kesalahan saat menambahkan karyawan.', 'error');
@@ -575,7 +596,7 @@ export default function LoansPage() {
                   <div key={`${item.itemType}-${item.id}`} className="px-3 py-2 flex items-center justify-between">
                     <div>
                       <span className="font-bold text-slate-900 tabular-nums">{item.code}</span>
-                      <span className="text-slate-400 mx-1.5">|</span>
+                      <span className="text-slate-600 mx-1.5">|</span>
                       <span className="font-medium text-slate-800">{item.name}</span>
                     </div>
                     <span className="font-bold text-slate-900 tabular-nums">
@@ -613,11 +634,11 @@ export default function LoansPage() {
                     <h2 className="text-xs font-bold font-heading text-slate-900 uppercase tracking-wider">
                       Penanggung Jawab Peminjaman
                     </h2>
-                    <p className="text-[11px] text-slate-500 mt-0.5">
+                    <p className="text-xs text-slate-600 mt-0.5">
                       Pilih 1 karyawan yang bertanggung jawab atas pengambilan perkakas ini
                     </p>
                   </div>
-                  <span className="text-[11px] font-semibold text-slate-500">
+                  <span className="text-xs font-semibold text-slate-600">
                     1 Penanggung Jawab
                   </span>
                 </div>
@@ -627,7 +648,7 @@ export default function LoansPage() {
                     <label className="block text-xs font-semibold text-slate-700">
                       Nama Karyawan / Penanggung Jawab *
                     </label>
-                    <span className="text-[11px] text-slate-500">
+                    <span className="text-xs text-slate-600">
                       Pindai RFID, ketik pencarian, atau pilih dari dropdown
                     </span>
                   </div>
@@ -647,8 +668,8 @@ export default function LoansPage() {
                             }
                           }
                         }}
-                        placeholder="Ketik NIK / nama untuk cari atau tap..."
-                        className="w-full bg-white border border-slate-300 rounded px-3 py-2 text-xs font-medium text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#1E40AF]"
+                        placeholder="Ketik NIK / kode / nama untuk cari..."
+                        className="w-full bg-white border border-slate-300 rounded px-3 py-2 text-xs font-medium text-slate-800 placeholder-slate-500 focus:outline-none focus:border-[#1E40AF]"
                       />
                     </div>
 
@@ -718,7 +739,7 @@ export default function LoansPage() {
                         ) : isMachineDept(employee.department) ? (
                           <> | <span className="font-semibold text-slate-800">Shift 1 (Mesin 24 Jam)</span></>
                         ) : (
-                          <> | <span className="text-slate-500 font-normal">Non-Shift (Reguler)</span></>
+                          <> | <span className="text-slate-600 font-normal">Non-Shift (Jam Kantor)</span></>
                         )}
                       </div>
                     </div>
@@ -736,7 +757,7 @@ export default function LoansPage() {
                     </div>
                   </div>
                 ) : (
-                  <div className="p-4 bg-slate-50 border border-dashed border-slate-200 rounded text-center text-xs text-slate-500">
+                  <div className="py-5 border-t border-slate-100 text-center text-xs text-slate-600">
                     Silakan pilih 1 karyawan penanggung jawab pada dropdown di atas, atau klik &quot;+ Tambah Karyawan Baru&quot; jika nama belum terdaftar.
                   </div>
                 )}
@@ -763,7 +784,7 @@ export default function LoansPage() {
                     <span className="text-slate-500 mr-1.5">Penanggung Jawab</span>
                     <span className="font-bold text-slate-900">{employee?.name}</span>
                     <span className="text-slate-600 font-mono text-[11px] ml-1">({employee?.nik})</span>
-                    <span className="text-slate-400 mx-1.5">|</span>
+                    <span className="text-slate-600 mx-1.5">|</span>
                     <span className="text-slate-600">{employee?.department}</span>
                   </div>
                   <button
@@ -1036,7 +1057,7 @@ export default function LoansPage() {
                         <div key={`${item.itemType}-${item.id}`} className="py-1.5 flex items-center justify-between gap-2">
                           <div className="truncate">
                             <span className="font-bold text-slate-900 tabular-nums">{item.code}</span>
-                            <span className="text-slate-400 mx-1.5">|</span>
+                            <span className="text-slate-600 mx-1.5">|</span>
                             <span className="text-slate-800 font-medium">{item.name}</span>
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0">
@@ -1128,7 +1149,7 @@ export default function LoansPage() {
                     <div>
                       <span className="text-slate-500 mr-1.5">Penanggung Jawab</span>
                       <span className="font-bold text-slate-900">{employee?.name} ({employee?.nik})</span>
-                      <span className="text-slate-400 mx-1.5">|</span>
+                      <span className="text-slate-600 mx-1.5">|</span>
                       <span className="text-slate-600">{employee?.department}</span>
                     </div>
                     <button
@@ -1348,27 +1369,46 @@ export default function LoansPage() {
             <form onSubmit={handleQuickCreateEmployee} className="p-4 space-y-3 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">NIK *</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="font-semibold text-slate-700">NIK KTP (16 Digit) *</label>
+                    <span className="text-[11px] font-mono tabular-nums text-slate-600">
+                      {newEmpNik.length}/16
+                    </span>
+                  </div>
                   <input
                     type="text"
+                    inputMode="numeric"
+                    maxLength={16}
                     required
                     value={newEmpNik}
-                    onChange={(e) => setNewEmpNik(e.target.value.toUpperCase())}
-                    placeholder="Contoh: EMP-0105"
-                    className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 uppercase focus:outline-none focus:border-[#1E40AF]"
+                    onChange={(e) => setNewEmpNik(e.target.value.replace(/\D/g, '').slice(0, 16))}
+                    placeholder="16 digit NIK sesuai KTP"
+                    className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 font-mono tabular-nums focus:outline-none focus:border-[#1E40AF]"
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Nama Lengkap *</label>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Kode Karyawan (Opsional)
+                  </label>
                   <input
                     type="text"
-                    required
-                    value={newEmpName}
-                    onChange={(e) => setNewEmpName(e.target.value)}
-                    placeholder="Nama Operator..."
-                    className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 focus:outline-none focus:border-[#1E40AF]"
+                    value={newEmpCode}
+                    onChange={(e) => setNewEmpCode(e.target.value.toUpperCase())}
+                    placeholder="Contoh: EMP-0106"
+                    className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 uppercase font-mono tabular-nums focus:outline-none focus:border-[#1E40AF]"
                   />
                 </div>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Nama Lengkap *</label>
+                <input
+                  type="text"
+                  required
+                  value={newEmpName}
+                  onChange={(e) => setNewEmpName(e.target.value)}
+                  placeholder="Nama Operator..."
+                  className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 focus:outline-none focus:border-[#1E40AF]"
+                />
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
@@ -1379,7 +1419,7 @@ export default function LoansPage() {
                       const d = e.target.value;
                       setNewEmpDept(d);
                       if (!isMachineDept(d)) {
-                        setNewEmpShift('Non-Shift (Staff)');
+                        setNewEmpShift('Non-Shift (Jam Kantor)');
                       } else if (newEmpShift.includes('Non-Shift')) {
                         setNewEmpShift('Shift 1 (Pagi)');
                       }

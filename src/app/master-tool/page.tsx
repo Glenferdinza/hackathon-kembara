@@ -147,13 +147,13 @@ export default function MasterToolPage() {
       .then((data) => {
         if (data.data) {
           setCategories(data.data);
-          if (data.data.length > 0 && !formCategory) {
-            setFormCategory(data.data[0].id);
+          if (data.data.length > 0) {
+            setFormCategory((prev) => prev || data.data[0].id);
           }
         }
       })
       .catch(() => {});
-  }, [formCategory]);
+  }, []);
 
   const fetchTools = useCallback(async () => {
     setIsFetching(true);
@@ -466,7 +466,7 @@ export default function MasterToolPage() {
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               placeholder="Cari kode, nama perkakas, spesifikasi..."
-              className="w-full bg-slate-50 border border-slate-200 rounded px-3 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#1E40AF] focus:bg-white transition-colors"
+              className="w-full bg-slate-50 border border-slate-200 rounded px-3 py-1.5 text-xs text-slate-800 placeholder-slate-500 focus:outline-none focus:border-[#1E40AF] focus:bg-white transition-colors"
             />
             {isFetching && (
               <span className="absolute right-2.5 top-2 text-[11px] text-slate-600 font-semibold">
@@ -1005,7 +1005,7 @@ export default function MasterToolPage() {
                         ))
                       ) : (
                         <tr>
-                          <td colSpan={5} className="py-4 text-center text-slate-400">
+                          <td colSpan={5} className="py-4 text-center text-slate-600">
                             Belum ada histori peminjaman untuk tool ini.
                           </td>
                         </tr>

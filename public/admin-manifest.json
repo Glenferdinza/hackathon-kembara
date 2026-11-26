@@ -3,7 +3,7 @@
   "name": "PT YPTI Admin Tool Room ERP",
   "short_name": "YPTI Admin",
   "description": "Aplikasi Kontrol Tool Room & Inventaris Khusus Admin dan Super Admin PT YPTI",
-  "start_url": "/",
+  "start_url": "/?mode=admin",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",

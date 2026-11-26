@@ -245,7 +245,7 @@ export default function UsersAccessPage() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Cari nama pengguna, ID Login angka, atau departemen..."
-              className="flex-1 bg-white border border-slate-300 rounded px-3 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#1E40AF]"
+              className="flex-1 bg-white border border-slate-300 rounded px-3 py-1.5 text-xs text-slate-800 placeholder-slate-500 focus:outline-none focus:border-[#1E40AF]"
             />
 
             <div className="grid grid-cols-1 sm:flex sm:items-center gap-2">

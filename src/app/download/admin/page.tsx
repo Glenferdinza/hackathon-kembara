@@ -235,7 +235,7 @@ function AdminDistributionContent({
 
         {!isAuthenticated && (
           <Link
-            href="/login"
+            href="/login?mode=admin"
             className="shrink-0 min-h-[44px] sm:min-h-0 inline-flex items-center justify-center px-4 py-2 text-xs font-semibold text-[#1E40AF] bg-white border border-slate-300 hover:bg-slate-50 rounded transition-colors"
           >
             Kembali ke Login Admin
@@ -373,14 +373,25 @@ function AdminDistributionContent({
                   )}
 
                   {secondsLeft > 0 ? (
-                    <a
-                      href={unlockedExe.downloadUrl}
-                      download={unlockedExe.fileName}
-                      className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded transition-colors"
-                    >
-                      <Download className="w-4 h-4 shrink-0" />
-                      <span>Unduh {unlockedExe.fileName}</span>
-                    </a>
+                    unlockedExe.installerReady ? (
+                      <a
+                        href={unlockedExe.downloadUrl}
+                        download={unlockedExe.fileName}
+                        className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded transition-colors"
+                      >
+                        <Download className="w-4 h-4 shrink-0" />
+                        <span>Unduh {unlockedExe.fileName}</span>
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled
+                        className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-slate-600 bg-slate-200 rounded cursor-not-allowed"
+                      >
+                        <Download className="w-4 h-4 shrink-0" />
+                        <span>Installer .exe Belum Tersedia</span>
+                      </button>
+                    )
                   ) : (
                     <button
                       type="button"
@@ -610,7 +621,7 @@ export default function AdminDownloadPage() {
         </div>
 
         <Link
-          href="/login"
+          href="/login?mode=admin"
           className="px-3.5 py-2 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded transition-colors"
         >
           Login Admin

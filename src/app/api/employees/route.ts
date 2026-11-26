@@ -5,28 +5,52 @@ import bcrypt from 'bcryptjs';
 
 export async function GET(request: Request) {
   try {
+    const session = await getSession();
+    if (!session || !session.id) {
+      return NextResponse.json(
+        { error: 'Sesi login tidak sah atau telah berakhir.' },
+        { status: 401 }
+      );
+    }
+    const isOperator = session.role === 'OPERATOR';
+
     const { searchParams } = new URL(request.url);
     const nik = searchParams.get('nik');
     const search = searchParams.get('search');
 
     if (nik) {
       const cleanLookup = nik.trim();
-      const employee = await prisma.employee.findFirst({
-        where: {
-          OR: [{ nik: cleanLookup }, { employeeCode: cleanLookup.toUpperCase() }],
-        },
-        include: {
-          user: { select: { id: true, email: true, role: true, status: true } },
-          loans: {
-            where: { status: { not: 'SELESAI' } },
+      const employee = isOperator
+        ? await prisma.employee.findFirst({
+            where: {
+              OR: [{ employeeCode: cleanLookup.toUpperCase() }],
+            },
+            select: {
+              id: true,
+              employeeCode: true,
+              name: true,
+              role: true,
+              department: true,
+              shift: true,
+              status: true,
+            },
+          })
+        : await prisma.employee.findFirst({
+            where: {
+              OR: [{ nik: cleanLookup }, { employeeCode: cleanLookup.toUpperCase() }],
+            },
             include: {
-              items: {
-                include: { tool: true, inventory: true, toolUnit: true },
+              user: { select: { id: true, email: true, role: true, status: true } },
+              loans: {
+                where: { status: { not: 'SELESAI' } },
+                include: {
+                  items: {
+                    include: { tool: true, inventory: true, toolUnit: true },
+                  },
+                },
               },
             },
-          },
-        },
-      });
+          });
 
       if (!employee) {
         return NextResponse.json(
@@ -40,21 +64,41 @@ export async function GET(request: Request) {
 
     const where: Record<string, unknown> = {};
     if (search) {
-      where.OR = [
-        { nik: { contains: search, mode: 'insensitive' } },
-        { employeeCode: { contains: search, mode: 'insensitive' } },
-        { name: { contains: search, mode: 'insensitive' } },
-        { department: { contains: search, mode: 'insensitive' } },
-      ];
+      where.OR = isOperator
+        ? [
+            { employeeCode: { contains: search, mode: 'insensitive' } },
+            { name: { contains: search, mode: 'insensitive' } },
+            { department: { contains: search, mode: 'insensitive' } },
+          ]
+        : [
+            { nik: { contains: search, mode: 'insensitive' } },
+            { employeeCode: { contains: search, mode: 'insensitive' } },
+            { name: { contains: search, mode: 'insensitive' } },
+            { department: { contains: search, mode: 'insensitive' } },
+          ];
     }
 
-    const employees = await prisma.employee.findMany({
-      where,
-      include: {
-        user: { select: { id: true, email: true, role: true, status: true } },
-      },
-      orderBy: { nik: 'asc' },
-    });
+    const employees = isOperator
+      ? await prisma.employee.findMany({
+          where,
+          select: {
+            id: true,
+            employeeCode: true,
+            name: true,
+            role: true,
+            department: true,
+            shift: true,
+            status: true,
+          },
+          orderBy: { name: 'asc' },
+        })
+      : await prisma.employee.findMany({
+          where,
+          include: {
+            user: { select: { id: true, email: true, role: true, status: true } },
+          },
+          orderBy: { nik: 'asc' },
+        });
 
     return NextResponse.json({ data: employees });
   } catch (err) {
@@ -114,9 +158,22 @@ export async function POST(request: Request) {
       const passwordHash = await bcrypt.hash(rawPassword, salt);
 
       if (emp.user) {
+        const collision = await prisma.user.findFirst({
+          where: {
+            email: emp.nik,
+            id: { not: emp.user.id },
+          },
+        });
+        if (collision) {
+          return NextResponse.json(
+            { error: `ID Login "${emp.nik}" sudah dipakai oleh akun lain.` },
+            { status: 409 }
+          );
+        }
         await prisma.user.update({
           where: { id: emp.user.id },
           data: {
+            email: emp.nik,
             passwordHash,
             status: emp.status === 'NONAKTIF' ? 'NONAKTIF' : 'AKTIF',
             mustChangePassword: true,
@@ -228,6 +285,14 @@ export async function POST(request: Request) {
       }
     }
 
+    const userCollision = await prisma.user.findUnique({ where: { email: cleanNik } });
+    if (userCollision) {
+      return NextResponse.json(
+        { error: `NIK "${cleanNik}" sudah digunakan oleh akun login pengguna lain.` },
+        { status: 409 }
+      );
+    }
+
     const rawPassword =
       typeof operatorPassword === 'string' && operatorPassword.trim().length >= 6
         ? operatorPassword.trim()
@@ -251,21 +316,18 @@ export async function POST(request: Request) {
         },
       });
 
-      const userExists = await tx.user.findUnique({ where: { email: cleanNik } });
-      if (!userExists) {
-        await tx.user.create({
-          data: {
-            email: cleanNik,
-            name: emp.name,
-            passwordHash,
-            role: 'OPERATOR',
-            department: emp.department,
-            status: 'AKTIF',
-            mustChangePassword: true,
-            employeeId: emp.id,
-          },
-        });
-      }
+      await tx.user.create({
+        data: {
+          email: cleanNik,
+          name: emp.name,
+          passwordHash,
+          role: 'OPERATOR',
+          department: emp.department,
+          status: 'AKTIF',
+          mustChangePassword: true,
+          employeeId: emp.id,
+        },
+      });
 
       return emp;
     });
@@ -339,6 +401,21 @@ export async function PUT(request: Request) {
           ? employeeCode.trim().toUpperCase()
           : null
         : undefined;
+
+    if (nextEmployeeCode) {
+      const codeCollision = await prisma.employee.findFirst({
+        where: {
+          employeeCode: nextEmployeeCode,
+          id: { not: id },
+        },
+      });
+      if (codeCollision) {
+        return NextResponse.json(
+          { error: `Kode Karyawan "${nextEmployeeCode}" sudah digunakan oleh karyawan lain.` },
+          { status: 409 }
+        );
+      }
+    }
 
     const updated = await prisma.employee.update({
       where: { id },

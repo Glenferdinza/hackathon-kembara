@@ -98,7 +98,11 @@ export async function proxy(request: NextRequest) {
         { status: 401 }
       );
     }
-    const loginDest = pathname.startsWith('/operator') ? '/operator/login' : '/login';
+    const loginDest = pathname.startsWith('/operator')
+      ? '/operator/login'
+      : pathname === '/' && request.nextUrl.searchParams.get('mode') === 'admin'
+      ? '/login?mode=admin'
+      : '/login';
     return NextResponse.redirect(new URL(loginDest, request.url));
   }
 

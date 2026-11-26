@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
 import { resolveUsageWindowInput } from '@/lib/usage-time';
 import { dispatchPushToUsers } from '@/lib/web-push';
+import { nextSequentialDocNumberTx } from '@/lib/doc-number';
 
 export async function GET(request: Request) {
   try {
@@ -205,17 +206,13 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: parsedUsage.error }, { status: 400 });
     }
 
-    const now = new Date();
-    const ym = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}`;
-    const rand = Math.floor(1000 + Math.random() * 9000);
-    const requestNumber = `RETQ-${ym}-${rand}`;
-
     const holder = await prisma.employee.findUnique({ where: { id: activeHolderId } });
     if (!holder) {
       return NextResponse.json({ error: 'Data pemegang barang tidak ditemukan.' }, { status: 404 });
     }
 
     const created = await prisma.$transaction(async (tx) => {
+      const requestNumber = await nextSequentialDocNumberTx(tx, 'RETQ');
       const req = await tx.returnRequest.create({
         data: {
           requestNumber,
@@ -266,10 +263,10 @@ export async function POST(request: Request) {
     await dispatchPushToUsers({
       targetRoles: ['ADMIN', 'SUPER_ADMIN'],
       payload: {
-        title: `Pengembalian Operator Masuk (${requestNumber})`,
+        title: `Pengembalian Operator Masuk (${created.req.requestNumber})`,
         body: `${holder.name} mengajukan pengembalian ${created.itemLabel} (${reqQty} unit, kondisi ${cleanCondition}).`,
         url: '/returns',
-        tag: `retq-${requestNumber}`,
+        tag: `retq-${created.req.requestNumber}`,
         urgent: cleanCondition !== 'BAIK',
       },
     });

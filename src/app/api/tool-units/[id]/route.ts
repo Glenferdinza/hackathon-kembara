@@ -74,15 +74,29 @@ export async function PATCH(
           },
         });
 
-        if (unit.status === 'PERLU_ASAH' || unit.status === 'RUSAK') {
-          await tx.tool.update({
-            where: { id: unit.toolId },
-            data: {
-              repairStock: unit.tool.repairStock > 0 ? { decrement: 1 } : undefined,
-              availableStock: { increment: 1 },
-            },
-          });
-        }
+        const remainingProblemUnits = await tx.toolUnit.count({
+          where: {
+            toolId: unit.toolId,
+            status: { in: ['PERLU_ASAH', 'RUSAK'] },
+          },
+        });
+        const wasRepairUnit = unit.status === 'PERLU_ASAH' || unit.status === 'RUSAK';
+        const nextRepairStock = wasRepairUnit
+          ? Math.max(0, unit.tool.repairStock - 1)
+          : unit.tool.repairStock;
+
+        await tx.tool.update({
+          where: { id: unit.toolId },
+          data: {
+            ...(wasRepairUnit
+              ? {
+                  repairStock: nextRepairStock,
+                  availableStock: { increment: 1 },
+                }
+              : {}),
+            condition: remainingProblemUnits === 0 && nextRepairStock === 0 ? 'BAIK' : 'PERAWATAN',
+          },
+        });
 
         await tx.auditLog.create({
           data: {

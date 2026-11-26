@@ -25,6 +25,7 @@ type ReturnsTab = 'verify' | 'edit_returns' | 'edit_loans' | 'edit_handovers';
 interface ReturnEmployeeRef {
   id: string;
   nik: string;
+  employeeCode?: string | null;
   name: string;
   department?: string;
   shift?: string | null;
@@ -257,7 +258,7 @@ function ReturnsContent() {
 
   const loadAllData = useCallback(async () => {
     const [loansRes, queueRes, retRes, hovRes, empRes] = await Promise.all([
-      fetch('/api/loans?limit=100'),
+      fetch('/api/loans?activeOnly=true&limit=500'),
       fetch('/api/return-requests?status=MENUNGGU_VERIFIKASI_ADMIN'),
       fetch('/api/returns?limit=50'),
       fetch('/api/handovers'),
@@ -306,7 +307,11 @@ function ReturnsContent() {
       } else if (empParam) {
         hasAppliedUrlParamRef.current = true;
         setSearch(empParam);
-        const matchedEmp = active.find((l) => l.employee?.nik?.toUpperCase() === empParam.toUpperCase());
+        const matchedEmp = active.find(
+          (l) =>
+            l.employee?.nik?.toUpperCase() === empParam.toUpperCase() ||
+            l.employee?.employeeCode?.toUpperCase() === empParam.toUpperCase()
+        );
         if (matchedEmp) handleOpenReturnModal(matchedEmp);
       }
     }
@@ -371,10 +376,12 @@ function ReturnsContent() {
     const matchedEmp = activeLoans.find(
       (l) =>
         l.employee?.nik?.toUpperCase() === code ||
+        l.employee?.employeeCode?.toUpperCase() === code ||
         (l.items || []).some(
           (it) =>
             it.quantity - it.returnedQuantity > 0 &&
-            it.currentHolder?.nik?.toUpperCase() === code
+            (it.currentHolder?.nik?.toUpperCase() === code ||
+              it.currentHolder?.employeeCode?.toUpperCase() === code)
         )
     );
     if (matchedEmp) {
@@ -513,21 +520,30 @@ function ReturnsContent() {
       showToast('Alasan koreksi wajib diisi.', 'error');
       return;
     }
+    const isMultiUnitReturn = editingReturn.usageLogs.length > 1;
     const mins = editRetIsUnused
       ? 0
       : computeMinutesFromTimePair(editRetStartTime, editRetEndTime);
     const keepLegacyMinutes =
-      !editRetIsUnused &&
-      !editRetStartTime &&
-      !editRetEndTime &&
-      editingReturn.usedMinutes > 0 &&
-      (!editingReturn.usageStartAt || editingReturn.usageLogs.length > 1);
+      isMultiUnitReturn ||
+      (!editRetIsUnused &&
+        !editRetStartTime &&
+        !editRetEndTime &&
+        editingReturn.usedMinutes > 0 &&
+        !editingReturn.usageStartAt);
     if (!editRetIsUnused && mins === null && !keepLegacyMinutes) {
       showToast('Isi Jam Mulai dan Jam Selesai pemakaian, atau centang Belum sempat dipakai.', 'error');
       return;
     }
 
-    const usagePayload = keepLegacyMinutes
+    const usagePayload = isMultiUnitReturn
+      ? {
+          usedMinutes: editingReturn.usedMinutes,
+          usageStartAt: editingReturn.usageStartAt ?? null,
+          usageEndAt: editingReturn.usageEndAt ?? null,
+          isUnused: Boolean(editingReturn.isUnused),
+        }
+      : keepLegacyMinutes
       ? { usedMinutes: editingReturn.usedMinutes, isUnused: false }
       : buildUsageWindowClientPayload(
           editRetStartTime,
@@ -774,12 +790,14 @@ function ReturnsContent() {
       l.transactionNumber.toLowerCase().includes(q) ||
       l.employee?.name.toLowerCase().includes(q) ||
       l.employee?.nik.toLowerCase().includes(q) ||
+      l.employee?.employeeCode?.toLowerCase().includes(q) ||
       (l.items || []).some(
         (it) =>
           it.toolUnit?.unitCode?.toLowerCase().includes(q) ||
           it.toolUnit?.supplierCode?.toLowerCase().includes(q) ||
           it.currentHolder?.name?.toLowerCase().includes(q) ||
-          it.currentHolder?.nik?.toLowerCase().includes(q)
+          it.currentHolder?.nik?.toLowerCase().includes(q) ||
+          it.currentHolder?.employeeCode?.toLowerCase().includes(q)
       )
     );
   });
@@ -1100,7 +1118,7 @@ function ReturnsContent() {
                           </td>
                           <td className="py-2.5 px-3 whitespace-nowrap">
                             <div className="font-semibold text-slate-900">{loan.employee?.name}</div>
-                            <div className="text-[11px] text-slate-600 tabular-nums">
+                            <div className="text-xs text-slate-600 tabular-nums">
                               {loan.employee?.nik} | {loan.employee?.department}
                             </div>
                           </td>
@@ -1276,13 +1294,13 @@ function ReturnsContent() {
                       <tr key={ret.id} className="hover:bg-slate-50">
                         <td className="py-2.5 px-3 whitespace-nowrap">
                           <div className="font-mono font-bold text-slate-900">{ret.returnNumber}</div>
-                          <div className="font-mono text-[11px] text-slate-600">
+                          <div className="font-mono text-xs text-slate-600">
                             {ret.loanTransaction.transactionNumber}
                           </div>
                         </td>
                         <td className="py-2.5 px-3">
                           <div className="font-semibold text-slate-900">{ret.loanTransaction.employee.name}</div>
-                          <div className="text-[11px] text-slate-600">{ret.loanTransaction.employee.nik}</div>
+                          <div className="text-xs text-slate-600">{ret.loanTransaction.employee.nik}</div>
                         </td>
                         <td className="py-2.5 px-3 whitespace-nowrap">
                           <span
@@ -1409,7 +1427,7 @@ function ReturnsContent() {
                           </td>
                           <td className="py-2.5 px-3">
                             <div className="font-semibold text-slate-900">{loan.employee?.name}</div>
-                            <div className="text-[11px] text-slate-600">{loan.employee?.nik}</div>
+                            <div className="text-xs text-slate-600">{loan.employee?.nik}</div>
                           </td>
                           <td className="py-2.5 px-3 space-y-0.5">
                             {loan.items.map((it) => (
@@ -1785,22 +1803,37 @@ function ReturnsContent() {
                   <input
                     type="number"
                     min={1}
+                    disabled={
+                      editingReturn.usageLogs.length > 1 ||
+                      (editingReturn.usageLogs.length === 1 && editingReturn.quantity > 1)
+                    }
                     value={editRetQty}
                     onChange={(e) => setEditRetQty(Math.max(1, parseInt(e.target.value, 10) || 1))}
-                    className="w-full bg-white border border-slate-300 rounded px-2.5 py-2 font-mono font-bold tabular-nums"
+                    className={`w-full border border-slate-300 rounded px-2.5 py-2 font-mono font-bold tabular-nums ${
+                      editingReturn.usageLogs.length > 1 ||
+                      (editingReturn.usageLogs.length === 1 && editingReturn.quantity > 1)
+                        ? 'bg-slate-100 text-slate-600 cursor-not-allowed'
+                        : 'bg-white'
+                    }`}
                   />
                 </div>
               </div>
 
               <div className="pt-2 border-t border-slate-200">
-                <UsageTimeWindowInput
-                  startTime={editRetStartTime}
-                  endTime={editRetEndTime}
-                  isUnused={editRetIsUnused}
-                  onStartTimeChange={setEditRetStartTime}
-                  onEndTimeChange={setEditRetEndTime}
-                  onIsUnusedChange={setEditRetIsUnused}
-                />
+                {editingReturn.usageLogs.length > 1 ? (
+                  <div className="p-2.5 bg-slate-50 border border-slate-200 rounded text-xs text-slate-600">
+                    Pengembalian gabungan beberapa unit ({editingReturn.usageLogs.length} unit): jam pakai per unit dikunci agar umur masing-masing unit tidak tercampur. Anda tetap dapat mengoreksi kondisi dan catatan.
+                  </div>
+                ) : (
+                  <UsageTimeWindowInput
+                    startTime={editRetStartTime}
+                    endTime={editRetEndTime}
+                    isUnused={editRetIsUnused}
+                    onStartTimeChange={setEditRetStartTime}
+                    onEndTimeChange={setEditRetEndTime}
+                    onIsUnusedChange={setEditRetIsUnused}
+                  />
+                )}
               </div>
 
               <div>

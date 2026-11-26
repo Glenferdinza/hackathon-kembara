@@ -1,11 +1,9 @@
-const CACHE_NAME = 'ypti-erp-shell-v2';
+const CACHE_NAME = 'ypti-erp-shell-v3';
 const SHELL_ASSETS = [
   '/icon-192.png',
   '/icon-512.png',
   '/logo.png',
   '/ypti-logo.png',
-  '/manifest.json',
-  '/admin-manifest.json',
 ];
 
 self.addEventListener('install', (event) => {

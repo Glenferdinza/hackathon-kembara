@@ -25,7 +25,8 @@ interface HistoryTransaction {
   expectedReturnDate: string;
   actualReturnDate?: string | null;
   status: string;
-  employee?: { nik?: string; name?: string; department?: string } | null;
+  computedStatus?: string;
+  employee?: { nik?: string; employeeCode?: string | null; name?: string; department?: string } | null;
   admin?: { name?: string } | null;
   items?: HistoryTxItem[];
 }
@@ -389,7 +390,9 @@ export default function HistoryPage() {
               <>
                 {/* Mobile Card View (< 768px) */}
                 <div className="md:hidden divide-y divide-slate-200 border-t border-slate-200 mt-2 bg-white">
-                  {transactions.map((tx) => (
+                  {transactions.map((tx) => {
+                    const effectiveStatus = tx.computedStatus || tx.status;
+                    return (
                     <div key={tx.id} className="p-3.5 space-y-2 text-xs">
                       <div className="flex items-start justify-between gap-2">
                         <div>
@@ -401,14 +404,16 @@ export default function HistoryPage() {
                         </div>
                         <span
                           className={`shrink-0 text-xs font-semibold ${
-                            tx.status === 'SELESAI'
+                            effectiveStatus === 'SELESAI'
                               ? 'text-slate-600'
-                              : tx.status === 'TERLAMBAT'
+                              : effectiveStatus === 'TERLAMBAT'
                               ? 'text-[#991B1B] font-bold'
+                              : effectiveStatus === 'MENDEKATI_JATUH_TEMPO'
+                              ? 'text-[#92400E] font-semibold'
                               : 'text-[#1E40AF]'
                           }`}
                         >
-                          {tx.status}
+                          {effectiveStatus === 'MENDEKATI_JATUH_TEMPO' ? 'JATUH TEMPO' : effectiveStatus}
                         </span>
                       </div>
                       <div className="text-xs text-slate-800 space-y-0.5">
@@ -422,7 +427,8 @@ export default function HistoryPage() {
                         Pinjam {new Date(tx.loanDate).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })} | Tenggat {new Date(tx.expectedReturnDate).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })}
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
 
                 {/* Desktop Table (>= 768px) */}
@@ -441,7 +447,9 @@ export default function HistoryPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {transactions.map((tx) => (
+                      {transactions.map((tx) => {
+                        const effectiveStatus = tx.computedStatus || tx.status;
+                        return (
                         <tr key={tx.id} className="hover:bg-slate-50/80 transition-colors">
                           <td className="py-2.5 px-3 font-bold text-slate-900 whitespace-nowrap tabular-nums">
                             {tx.transactionNumber}
@@ -473,21 +481,24 @@ export default function HistoryPage() {
                           <td className="py-2.5 px-3 text-center whitespace-nowrap">
                             <span
                               className={`text-xs font-semibold ${
-                                tx.status === 'SELESAI'
+                                effectiveStatus === 'SELESAI'
                                   ? 'text-slate-600'
-                                  : tx.status === 'TERLAMBAT'
+                                  : effectiveStatus === 'TERLAMBAT'
                                   ? 'text-[#991B1B] font-bold'
+                                  : effectiveStatus === 'MENDEKATI_JATUH_TEMPO'
+                                  ? 'text-[#92400E] font-semibold'
                                   : 'text-[#1E40AF]'
                               }`}
                             >
-                              {tx.status}
+                              {effectiveStatus === 'MENDEKATI_JATUH_TEMPO' ? 'JATUH TEMPO' : effectiveStatus}
                             </span>
                           </td>
                           <td className="py-2.5 px-3 text-slate-600 text-xs whitespace-nowrap">
                             {tx.admin?.name || 'Admin YPTI'}
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>

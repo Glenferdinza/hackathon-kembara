@@ -255,14 +255,21 @@ export async function DELETE(
         },
       });
       for (const hov of activeHandovers) {
-        if (hov.toolUnitId && hov.usedMinutes > 0) {
+        if (hov.toolUnitId) {
+          const existingLog = await tx.toolUsageLog.findFirst({
+            where: { handoverId: hov.id },
+          });
+          const restoreMinutes = existingLog ? existingLog.usedMinutes : hov.usedMinutes;
           const unit = await tx.toolUnit.findUnique({ where: { id: hov.toolUnitId } });
-          if (unit) {
+          if (unit && restoreMinutes > 0) {
             await tx.toolUnit.update({
               where: { id: unit.id },
               data: {
-                remainingLifeMinutes: Math.min(unit.maxLifeMinutes, unit.remainingLifeMinutes + hov.usedMinutes),
-                usedLifeMinutes: Math.max(0, unit.usedLifeMinutes - hov.usedMinutes),
+                remainingLifeMinutes: Math.min(
+                  unit.maxLifeMinutes,
+                  unit.remainingLifeMinutes + restoreMinutes
+                ),
+                usedLifeMinutes: Math.max(0, unit.usedLifeMinutes - restoreMinutes),
               },
             });
           }

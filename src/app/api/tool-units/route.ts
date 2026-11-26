@@ -5,6 +5,12 @@ import { backfillToolUnitsIfEmptyTx, generateToolUnitsTx } from '@/lib/tool-unit
 
 export async function GET(request: Request) {
   try {
+    const session = await getSession();
+    if (!session || !session.id) {
+      return NextResponse.json({ error: 'Sesi autentikasi tidak sah.' }, { status: 401 });
+    }
+    const isOperator = session.role === 'OPERATOR';
+
     const { searchParams } = new URL(request.url);
     const toolId = searchParams.get('toolId');
     const code = searchParams.get('code');
@@ -18,19 +24,59 @@ export async function GET(request: Request) {
         },
         include: {
           tool: { include: { category: true } },
-          usageLogs: {
-            include: { employee: { select: { id: true, nik: true, name: true, shift: true, department: true } } },
-            orderBy: { createdAt: 'desc' },
-            take: 15,
-          },
-          loanItems: {
-            where: { status: 'DIPINJAM' },
-            include: {
-              currentHolder: true,
-              loanTransaction: { include: { employee: true } },
-            },
-            take: 1,
-          },
+          ...(isOperator
+            ? {}
+            : {
+                usageLogs: {
+                  include: {
+                    employee: {
+                      select: {
+                        id: true,
+                        nik: true,
+                        employeeCode: true,
+                        name: true,
+                        shift: true,
+                        department: true,
+                      },
+                    },
+                  },
+                  orderBy: { createdAt: 'desc' },
+                  take: 15,
+                },
+                loanItems: {
+                  where: { status: 'DIPINJAM' },
+                  include: {
+                    currentHolder: {
+                      select: {
+                        id: true,
+                        nik: true,
+                        employeeCode: true,
+                        name: true,
+                        shift: true,
+                        department: true,
+                      },
+                    },
+                    loanTransaction: {
+                      select: {
+                        id: true,
+                        transactionNumber: true,
+                        expectedReturnDate: true,
+                        employee: {
+                          select: {
+                            id: true,
+                            nik: true,
+                            employeeCode: true,
+                            name: true,
+                            department: true,
+                            shift: true,
+                          },
+                        },
+                      },
+                    },
+                  },
+                  take: 1,
+                },
+              }),
         },
       });
 
@@ -50,28 +96,32 @@ export async function GET(request: Request) {
         return NextResponse.json({ error: 'Master Tool tidak ditemukan.' }, { status: 404 });
       }
 
-      const unitCount = await prisma.toolUnit.count({ where: { toolId } });
-      if (unitCount === 0 && tool.totalStock > 0) {
-        await prisma.$transaction(async (tx) => {
-          await backfillToolUnitsIfEmptyTx(tx, tool);
-        });
-      }
-
       const units = await prisma.toolUnit.findMany({
         where: {
           toolId,
           ...(status ? { status } : {}),
         },
-        include: {
-          loanItems: {
-            where: { status: 'DIPINJAM' },
-            include: {
-              currentHolder: { select: { id: true, nik: true, name: true, shift: true } },
-              loanTransaction: { select: { transactionNumber: true, employee: { select: { nik: true, name: true } } } },
-            },
-            take: 1,
-          },
-        },
+        ...(isOperator
+          ? {}
+          : {
+              include: {
+                loanItems: {
+                  where: { status: 'DIPINJAM' },
+                  include: {
+                    currentHolder: {
+                      select: { id: true, nik: true, employeeCode: true, name: true, shift: true },
+                    },
+                    loanTransaction: {
+                      select: {
+                        transactionNumber: true,
+                        employee: { select: { nik: true, employeeCode: true, name: true } },
+                      },
+                    },
+                  },
+                  take: 1,
+                },
+              },
+            }),
         orderBy: { unitCode: 'asc' },
       });
 

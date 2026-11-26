@@ -7,6 +7,7 @@ import { useToast } from '@/components/ui/Toast';
 interface ScannedEmployeeData {
   name: string;
   nik: string;
+  employeeCode?: string | null;
   department: string;
   shift?: string | null;
   loans?: Array<unknown>;
@@ -157,7 +158,7 @@ export function QuickBarcodeBar() {
                 handleScan();
               }
             }}
-            placeholder="Ketik NIK karyawan (contoh EMP-0101), barcode unit (TOL-001-U01), atau kode barang..."
+            placeholder="Ketik 16 digit NIK / kode karyawan (EMP-0101), barcode unit (TOL-001-U01), atau kode barang..."
             className="w-full bg-slate-50 border border-slate-200 rounded px-3 py-2 sm:py-1.5 text-xs text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#1E40AF] focus:bg-white transition-colors tabular-nums font-medium"
           />
         </div>
@@ -256,7 +257,8 @@ export function QuickBarcodeBar() {
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                     <span className="font-heading font-bold text-slate-900">{result.data.name}</span>
                     <span className="text-[11px] font-bold text-slate-700 tabular-nums">
-                      ({result.data.nik})
+                      ({result.data.nik}
+                      {result.data.employeeCode ? ` · ${result.data.employeeCode}` : ''})
                     </span>
                     <span className="text-[10px] font-medium text-slate-600">
                       {result.data.department} | {result.data.shift || 'Shift 1'}

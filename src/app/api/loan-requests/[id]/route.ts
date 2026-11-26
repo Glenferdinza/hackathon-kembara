@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
 import { dispatchPushToUsers } from '@/lib/web-push';
+import { nextSequentialDocNumberTx } from '@/lib/doc-number';
 
 export async function PATCH(
   request: Request,
@@ -86,6 +87,17 @@ export async function PATCH(
       }
 
       const updated = await prisma.$transaction(async (tx) => {
+        const claimed = await tx.loanRequest.updateMany({
+          where: { id, status: 'MENUNGGU_ADMIN' },
+          data: {
+            status: 'SIAP_DIAMBIL',
+            adminId: session.id,
+          },
+        });
+        if (claimed.count !== 1) {
+          throw new Error('Request ini sudah diproses atau dibatalkan.');
+        }
+
         // Verifikasi & kunci seluruh ToolUnit yang discan Admin
         for (const item of existingReq.items) {
           if (item.itemType === 'TOOL') {
@@ -106,25 +118,47 @@ export async function PATCH(
               }
             }
 
-            await tx.toolUnit.updateMany({
-              where: { id: { in: unitIds } },
+            const lockedUnits = await tx.toolUnit.updateMany({
+              where: { id: { in: unitIds }, status: 'TERSEDIA' },
               data: { status: 'DISIAPKAN' },
             });
+            if (lockedUnits.count !== unitIds.length) {
+              throw new Error('Sebagian unit barcode baru saja diproses oleh transaksi lain.');
+            }
 
             await tx.loanRequestItem.update({
               where: { id: item.id },
               data: { assignedUnitIds: JSON.stringify(unitIds) },
             });
+          } else if (item.itemType === 'INVENTORY' && item.inventoryId) {
+            const inv = await tx.inventory.findUnique({ where: { id: item.inventoryId } });
+            if (!inv || inv.status !== 'AKTIF') {
+              throw new Error(`Inventaris "${item.inventory?.name || '-'}" tidak aktif atau tidak ditemukan.`);
+            }
+            const reservedAgg = await tx.loanRequestItem.aggregate({
+              where: {
+                itemType: 'INVENTORY',
+                inventoryId: item.inventoryId,
+                loanRequest: {
+                  status: 'SIAP_DIAMBIL',
+                  id: { not: existingReq.id },
+                },
+              },
+              _sum: { requestedQty: true },
+            });
+            const reservedQty = reservedAgg._sum.requestedQty || 0;
+            const effectiveAvail = Math.max(0, inv.availableStock - reservedQty);
+            if (effectiveAvail < item.requestedQty) {
+              throw new Error(
+                `Stok "${inv.name}" tidak mencukupi untuk disiapkan (tersedia ${inv.availableStock}${
+                  reservedQty > 0 ? `, ${reservedQty} unit dikunci antrean lain` : ''
+                }, diminta ${item.requestedQty}).`
+              );
+            }
           }
         }
 
-        const reqUpdated = await tx.loanRequest.update({
-          where: { id },
-          data: {
-            status: 'SIAP_DIAMBIL',
-            adminId: session.id,
-          },
-        });
+        const reqUpdated = await tx.loanRequest.findUnique({ where: { id } });
 
         await tx.notification.create({
           data: {
@@ -173,14 +207,18 @@ export async function PATCH(
       }
 
       const updated = await prisma.$transaction(async (tx) => {
-        const res = await tx.loanRequest.update({
-          where: { id },
+        const claimed = await tx.loanRequest.updateMany({
+          where: { id, status: 'MENUNGGU_ADMIN' },
           data: {
             status: 'DITOLAK',
             adminId: session.id,
             rejectionReason: rejectionReason?.trim() || 'Ditolak oleh Admin Tool Room',
           },
         });
+        if (claimed.count !== 1) {
+          throw new Error('Status request sudah berubah dan tidak dapat ditolak.');
+        }
+        const res = await tx.loanRequest.findUnique({ where: { id } });
 
         await tx.notification.create({
           data: {
@@ -222,12 +260,16 @@ export async function PATCH(
         );
       }
 
-      const now = new Date();
-      const ym = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}`;
-      const rand = Math.floor(1000 + Math.random() * 9000);
-      const transactionNumber = `LOAN-${ym}-${rand}`;
-
       const result = await prisma.$transaction(async (tx) => {
+        const claimed = await tx.loanRequest.updateMany({
+          where: { id, status: 'SIAP_DIAMBIL' },
+          data: { status: 'DITERIMA' },
+        });
+        if (claimed.count !== 1) {
+          throw new Error('Request ini sudah diterima, ditolak, atau dibatalkan sebelumnya.');
+        }
+
+        const transactionNumber = await nextSequentialDocNumberTx(tx, 'LOAN');
         const loanItemsToCreate: Array<{
           itemType: string;
           toolId?: string | null;
@@ -263,10 +305,13 @@ export async function PATCH(
               },
             });
 
-            await tx.toolUnit.updateMany({
-              where: { id: { in: unitIds } },
+            const unitUpdated = await tx.toolUnit.updateMany({
+              where: { id: { in: unitIds }, status: 'DISIAPKAN' },
               data: { status: 'DIPINJAM' },
             });
+            if (unitUpdated.count !== unitIds.length) {
+              throw new Error('Sebagian unit barcode tidak lagi berstatus DISIAPKAN.');
+            }
 
             for (const uid of unitIds) {
               loanItemsToCreate.push({
@@ -352,6 +397,22 @@ export async function PATCH(
       }
 
       const updated = await prisma.$transaction(async (tx) => {
+        const nextStatus = action === 'CANCEL' ? 'DIBATALKAN' : 'DITOLAK';
+        const claimed = await tx.loanRequest.updateMany({
+          where: { id, status: { in: ['MENUNGGU_ADMIN', 'SIAP_DIAMBIL'] } },
+          data: {
+            status: nextStatus,
+            rejectionReason:
+              rejectionReason?.trim() ||
+              (action === 'CANCEL'
+                ? 'Dibatalkan oleh Operator'
+                : 'Ditolak oleh Operator saat pengecekan fisik'),
+          },
+        });
+        if (claimed.count !== 1) {
+          throw new Error('Request ini sudah selesai diproses.');
+        }
+
         for (const reqItem of existingReq.items) {
           if (reqItem.assignedUnitIds) {
             try {
@@ -368,18 +429,7 @@ export async function PATCH(
           }
         }
 
-        const nextStatus = action === 'CANCEL' ? 'DIBATALKAN' : 'DITOLAK';
-        const res = await tx.loanRequest.update({
-          where: { id },
-          data: {
-            status: nextStatus,
-            rejectionReason:
-              rejectionReason?.trim() ||
-              (action === 'CANCEL'
-                ? 'Dibatalkan oleh Operator'
-                : 'Ditolak oleh Operator saat pengecekan fisik'),
-          },
-        });
+        const res = await tx.loanRequest.findUnique({ where: { id } });
 
         await tx.notification.create({
           data: {

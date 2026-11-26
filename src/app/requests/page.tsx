@@ -286,27 +286,27 @@ export default function AdminRequestsQueuePage() {
       return;
     }
 
-    // Jika berada di daftar antrean, cocokkan No. Request atau lookup ToolUnit -> buka modal request terkait (lintas filter tab)
-    let waitingRequests = requests.filter((r) => r.status === 'MENUNGGU_ADMIN');
-    if (statusFilter !== 'MENUNGGU_ADMIN') {
-      try {
-        const wRes = await fetch('/api/loan-requests?status=MENUNGGU_ADMIN');
-        if (wRes.ok) {
-          const wJson = await wRes.json();
-          waitingRequests = wJson.data || [];
-        }
-      } catch {
-        // fallback ke list lokal
-      }
-    }
-    const matchedReqByNo = waitingRequests.find((r) => r.requestNumber.toUpperCase() === code);
-    if (matchedReqByNo) {
-      await handleOpenPrepareModal(matchedReqByNo);
-      return;
-    }
-
     queueLookupBusyRef.current = true;
     try {
+      // Jika berada di daftar antrean, cocokkan No. Request atau lookup ToolUnit -> buka modal request terkait (lintas filter tab)
+      let waitingRequests = requests.filter((r) => r.status === 'MENUNGGU_ADMIN');
+      if (statusFilter !== 'MENUNGGU_ADMIN') {
+        try {
+          const wRes = await fetch('/api/loan-requests?status=MENUNGGU_ADMIN');
+          if (wRes.ok) {
+            const wJson = await wRes.json();
+            waitingRequests = wJson.data || [];
+          }
+        } catch {
+          // fallback ke list lokal
+        }
+      }
+      const matchedReqByNo = waitingRequests.find((r) => r.requestNumber.toUpperCase() === code);
+      if (matchedReqByNo) {
+        await handleOpenPrepareModal(matchedReqByNo);
+        return;
+      }
+
       const res = await fetch(`/api/tool-units?code=${encodeURIComponent(code)}`);
       if (!res.ok) {
         pendingScansRef.current = [];

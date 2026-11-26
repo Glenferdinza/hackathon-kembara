@@ -304,7 +304,7 @@ export function BarChartSection({ data }: BarChartSectionProps) {
             <tbody className="divide-y divide-slate-100">
               {formattedData.map((row, idx) => (
                 <tr key={row.name} className="hover:bg-slate-50/80 transition-colors">
-                  <td className="py-2 px-3 text-center text-slate-400 font-mono text-[11px]">
+                  <td className="py-2 px-3 text-center text-slate-600 font-mono text-[11px]">
                     {idx + 1}
                   </td>
                   <td className="py-2 px-3 font-medium text-slate-900">

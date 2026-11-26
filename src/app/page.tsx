@@ -451,7 +451,7 @@ export default function DashboardPage() {
                       setStockPage(1);
                     }}
                     placeholder="Cari kode, nama barang, kategori..."
-                    className="w-full bg-white border border-slate-300 rounded px-3 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#1E40AF]"
+                    className="w-full bg-white border border-slate-300 rounded px-3 py-1.5 text-xs text-slate-800 placeholder-slate-500 focus:outline-none focus:border-[#1E40AF]"
                   />
                 </div>
 

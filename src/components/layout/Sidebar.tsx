@@ -216,7 +216,7 @@ export function Sidebar({
         <div className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
           {visibleGroups.map((grp) => (
             <div key={grp.group} className="space-y-1">
-              <div className="px-3 text-[10px] font-heading font-bold tracking-wider text-slate-500 uppercase">
+              <div className="px-3 text-xs font-heading font-bold tracking-wider text-slate-500 uppercase">
                 {grp.group}
               </div>
               <div className="space-y-0.5">
@@ -235,7 +235,7 @@ export function Sidebar({
                     >
                       <span className="truncate">{item.label}</span>
                       {item.badge !== undefined && (
-                        <span className="text-[11px] font-bold text-slate-700 tabular-nums">
+                        <span className="text-xs font-bold text-slate-700 tabular-nums">
                           ({item.badge})
                         </span>
                       )}
@@ -292,7 +292,7 @@ export function Sidebar({
               </Link>
             </div>
 
-            <span className="hidden lg:inline text-[11px] font-medium text-slate-500 whitespace-nowrap">
+            <span className="hidden lg:inline text-xs font-medium text-slate-500 whitespace-nowrap">
               PT YPTI ERP
             </span>
           </div>

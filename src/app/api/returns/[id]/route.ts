@@ -22,6 +22,12 @@ function unitStatusFromCondition(cond: string): string {
   return 'HILANG';
 }
 
+function extractConditionFromLogNotes(notes?: string | null): string | null {
+  if (!notes) return null;
+  const match = notes.match(/\((BAIK|PERLU_ASAH|AUS|RUSAK|PERBAIKAN|HILANG)\)/i);
+  return match ? match[1].toUpperCase() : null;
+}
+
 export async function PATCH(
   request: Request,
   context: { params: Promise<{ id: string }> }
@@ -77,6 +83,13 @@ export async function PATCH(
               items: {
                 include: { tool: true, inventory: true, toolUnit: true },
               },
+              returns: {
+                select: { id: true },
+              },
+              returnRequests: {
+                where: { returnTransactionId: id },
+                select: { id: true, loanItemId: true, quantity: true, condition: true },
+              },
             },
           },
           usageLogs: {
@@ -115,12 +128,22 @@ export async function PATCH(
       const qtyDelta = nextQty - ret.quantity;
 
       // Cari item yang terpengaruh
-      const linkedItemIds = Array.from(
-        new Set(ret.usageLogs.map((l) => l.loanItemId).filter((v): v is string => Boolean(v)))
-      );
+      const linkedLogItemIds = ret.usageLogs
+        .map((l) => l.loanItemId)
+        .filter((v): v is string => Boolean(v));
+      const linkedReqItemIds = ret.loanTransaction.returnRequests
+        .map((r) => r.loanItemId)
+        .filter((v): v is string => Boolean(v));
+      const explicitItemIdSet = new Set([...linkedLogItemIds, ...linkedReqItemIds]);
+      const isOnlyReturnOnLoan = ret.loanTransaction.returns.length === 1;
+
       const affectedItems =
-        linkedItemIds.length > 0
-          ? ret.loanTransaction.items.filter((i) => linkedItemIds.includes(i.id))
+        isOnlyReturnOnLoan
+          ? ret.loanTransaction.items.filter(
+              (i) => i.returnedQuantity > 0 || explicitItemIdSet.has(i.id)
+            )
+          : explicitItemIdSet.size > 0
+          ? ret.loanTransaction.items.filter((i) => explicitItemIdSet.has(i.id))
           : ret.loanTransaction.items.length === 1
           ? ret.loanTransaction.items
           : [];
@@ -148,6 +171,16 @@ export async function PATCH(
         }
 
         if (targetItem.itemType === 'TOOL' && targetItem.toolId) {
+          if (
+            ret.condition.toUpperCase() !== nextCondition &&
+            targetItem.toolUnit &&
+            targetItem.returnedQuantity >= targetItem.quantity &&
+            (targetItem.toolUnit.status === 'DIPINJAM' || targetItem.toolUnit.status === 'DISIAPKAN')
+          ) {
+            throw new Error(
+              `Unit ${targetItem.toolUnit.unitCode} saat ini berstatus ${targetItem.toolUnit.status} pada transaksi lain sehingga kondisinya tidak dapat diubah.`
+            );
+          }
           const tool = await tx.tool.findUnique({ where: { id: targetItem.toolId } });
           if (!tool) throw new Error('Master Tool tidak ditemukan.');
 
@@ -257,87 +290,177 @@ export async function PATCH(
                 ? 'SELESAI'
                 : nextCondition === 'PERLU_ASAH'
                 ? 'PERLU_ASAH'
+                : nextCondition === 'HILANG'
+                ? 'HILANG'
                 : 'RUSAK'
               : 'DIPINJAM',
           },
         });
-      } else if (affectedItems.length > 1 && oldBucket !== newBucket) {
-        // Multi-unit return with identical bucket change (both TOOL and INVENTORY)
+      } else if (affectedItems.length > 1) {
+        // Koreksi multi-item (TOOL maupun INVENTORY): lacak bucket asal & kuantitas riil per item
+        const reqByLoanItemId = new Map(
+          ret.loanTransaction.returnRequests.map((r) => [r.loanItemId, r])
+        );
+        const logByLoanItemId = new Map(
+          ret.usageLogs
+            .filter((l): l is typeof l & { loanItemId: string } => Boolean(l.loanItemId))
+            .map((l) => [l.loanItemId, l])
+        );
+
+        const hasExplicitHilangElsewhere =
+          affectedItems.some((other) => {
+            const oLog = logByLoanItemId.get(other.id);
+            const oReq = reqByLoanItemId.get(other.id);
+            return (
+              extractConditionFromLogNotes(oLog?.notes) === 'HILANG' ||
+              other.toolUnit?.status === 'HILANG' ||
+              oReq?.condition === 'HILANG' ||
+              other.status === 'HILANG'
+            );
+          });
+
         for (const item of affectedItems) {
-          if (item.itemType === 'TOOL' && item.toolId) {
-            const tool = await tx.tool.findUnique({ where: { id: item.toolId } });
-            if (!tool) continue;
-            let avail = tool.availableStock;
-            let repair = tool.repairStock;
-            let scrap = tool.scrapStock;
-            let total = tool.totalStock;
-            if (oldBucket === 'AVAILABLE') {
-              if (avail < 1) throw new Error(`Stok tersedia ${tool.code} tidak mencukupi untuk koreksi.`);
-              avail -= 1;
-            } else if (oldBucket === 'REPAIR') {
-              if (repair < 1) {
-                throw new Error(`Unit ${tool.code} sudah selesai diasah/diperbaiki sehingga tidak dapat diubah dari ${ret.condition}.`);
-              }
-              repair -= 1;
-            } else {
-              if (scrap < 1) throw new Error(`Stok afkir ${tool.code} tidak mencukupi untuk koreksi.`);
-              scrap -= 1;
-              total += 1;
+          const itemLog = logByLoanItemId.get(item.id);
+          const itemReq = reqByLoanItemId.get(item.id);
+
+          const condFromNotes = extractConditionFromLogNotes(itemLog?.notes);
+          const condFromUnit =
+            item.toolUnit && item.toolUnit.status !== 'DIPINJAM'
+              ? item.toolUnit.status === 'TERSEDIA'
+                ? 'BAIK'
+                : item.toolUnit.status
+              : null;
+          const condFromItemStatus =
+            item.status === 'SELESAI'
+              ? 'BAIK'
+              : item.status === 'PERLU_ASAH'
+              ? 'PERLU_ASAH'
+              : item.status === 'HILANG'
+              ? 'HILANG'
+              : item.status === 'RUSAK'
+              ? ret.condition === 'HILANG' && !hasExplicitHilangElsewhere
+                ? 'HILANG'
+                : 'RUSAK'
+              : null;
+
+          const itemOldCond =
+            condFromNotes || itemReq?.condition || condFromUnit || condFromItemStatus || ret.condition;
+          const itemOldBucket = classifyBucket(itemOldCond);
+
+          const itemQty =
+            item.itemType === 'TOOL' && item.toolUnitId
+              ? 1
+              : itemReq?.quantity && itemReq.quantity > 0
+              ? itemReq.quantity
+              : isOnlyReturnOnLoan && item.returnedQuantity > 0
+              ? item.returnedQuantity
+              : Math.max(1, Math.min(item.returnedQuantity || item.quantity, ret.quantity));
+
+          if (item.itemType === 'TOOL' && item.toolUnit && itemOldCond !== nextCondition) {
+            if (
+              item.returnedQuantity >= item.quantity &&
+              (item.toolUnit.status === 'DIPINJAM' || item.toolUnit.status === 'DISIAPKAN')
+            ) {
+              throw new Error(
+                `Unit ${item.toolUnit.unitCode} saat ini berstatus ${item.toolUnit.status} pada transaksi lain sehingga kondisinya tidak dapat diubah.`
+              );
             }
-            if (newBucket === 'AVAILABLE') avail += 1;
-            else if (newBucket === 'REPAIR') repair += 1;
-            else {
-              scrap += 1;
-              total = Math.max(0, total - 1);
-            }
-            await tx.tool.update({
-              where: { id: tool.id },
-              data: {
-                availableStock: avail,
-                repairStock: repair,
-                scrapStock: scrap,
-                totalStock: total,
-                condition: repair > 0 ? 'PERAWATAN' : 'BAIK',
-              },
-            });
-          } else if (item.itemType === 'INVENTORY' && item.inventoryId) {
-            const inv = await tx.inventory.findUnique({ where: { id: item.inventoryId } });
-            if (!inv) continue;
-            const itemQty = item.returnedQuantity > 0 ? item.returnedQuantity : 1;
-            let avail = inv.availableStock;
-            let repair = inv.repairStock;
-            let scrap = inv.scrapStock;
-            let total = inv.totalStock;
-            if (oldBucket === 'AVAILABLE') {
-              if (avail < itemQty) throw new Error(`Stok tersedia ${inv.code} tidak mencukupi untuk koreksi.`);
-              avail -= itemQty;
-            } else if (oldBucket === 'REPAIR') {
-              if (repair < itemQty) {
-                throw new Error(`Inventaris ${inv.code} sudah selesai diperbaiki sehingga tidak dapat diubah dari ${ret.condition}.`);
-              }
-              repair -= itemQty;
-            } else {
-              if (scrap < itemQty) throw new Error(`Stok afkir ${inv.code} tidak mencukupi untuk koreksi.`);
-              scrap -= itemQty;
-              total += itemQty;
-            }
-            if (newBucket === 'AVAILABLE') avail += itemQty;
-            else if (newBucket === 'REPAIR') repair += itemQty;
-            else {
-              scrap += itemQty;
-              total = Math.max(0, total - itemQty);
-            }
-            await tx.inventory.update({
-              where: { id: inv.id },
-              data: {
-                availableStock: avail,
-                repairStock: repair,
-                scrapStock: scrap,
-                totalStock: total,
-                condition: repair > 0 ? 'PERAWATAN' : 'BAIK',
-              },
-            });
           }
+
+          if (itemOldBucket !== newBucket) {
+            if (item.itemType === 'TOOL' && item.toolId) {
+              const tool = await tx.tool.findUnique({ where: { id: item.toolId } });
+              if (!tool) continue;
+              let avail = tool.availableStock;
+              let repair = tool.repairStock;
+              let scrap = tool.scrapStock;
+              let total = tool.totalStock;
+
+              if (itemOldBucket === 'AVAILABLE') {
+                if (avail < itemQty) {
+                  throw new Error(`Stok tersedia ${tool.code} tidak mencukupi untuk koreksi.`);
+                }
+                avail -= itemQty;
+              } else if (itemOldBucket === 'REPAIR') {
+                if (repair < itemQty) {
+                  throw new Error(
+                    `Unit ${tool.code} sudah selesai diasah/diperbaiki sehingga tidak dapat diubah dari ${itemOldCond}.`
+                  );
+                }
+                repair -= itemQty;
+              } else {
+                if (scrap < itemQty) {
+                  throw new Error(`Stok afkir ${tool.code} tidak mencukupi untuk koreksi.`);
+                }
+                scrap -= itemQty;
+                total += itemQty;
+              }
+
+              if (newBucket === 'AVAILABLE') avail += itemQty;
+              else if (newBucket === 'REPAIR') repair += itemQty;
+              else {
+                scrap += itemQty;
+                total = Math.max(0, total - itemQty);
+              }
+
+              await tx.tool.update({
+                where: { id: tool.id },
+                data: {
+                  availableStock: avail,
+                  repairStock: repair,
+                  scrapStock: scrap,
+                  totalStock: total,
+                  condition: repair > 0 ? 'PERAWATAN' : 'BAIK',
+                },
+              });
+            } else if (item.itemType === 'INVENTORY' && item.inventoryId) {
+              const inv = await tx.inventory.findUnique({ where: { id: item.inventoryId } });
+              if (!inv) continue;
+              let avail = inv.availableStock;
+              let repair = inv.repairStock;
+              let scrap = inv.scrapStock;
+              let total = inv.totalStock;
+
+              if (itemOldBucket === 'AVAILABLE') {
+                if (avail < itemQty) {
+                  throw new Error(`Stok tersedia ${inv.code} tidak mencukupi untuk koreksi.`);
+                }
+                avail -= itemQty;
+              } else if (itemOldBucket === 'REPAIR') {
+                if (repair < itemQty) {
+                  throw new Error(
+                    `Inventaris ${inv.code} sudah selesai diperbaiki sehingga tidak dapat diubah dari ${itemOldCond}.`
+                  );
+                }
+                repair -= itemQty;
+              } else {
+                if (scrap < itemQty) {
+                  throw new Error(`Stok afkir ${inv.code} tidak mencukupi untuk koreksi.`);
+                }
+                scrap -= itemQty;
+                total += itemQty;
+              }
+
+              if (newBucket === 'AVAILABLE') avail += itemQty;
+              else if (newBucket === 'REPAIR') repair += itemQty;
+              else {
+                scrap += itemQty;
+                total = Math.max(0, total - itemQty);
+              }
+
+              await tx.inventory.update({
+                where: { id: inv.id },
+                data: {
+                  availableStock: avail,
+                  repairStock: repair,
+                  scrapStock: scrap,
+                  totalStock: total,
+                  condition: repair > 0 ? 'PERAWATAN' : 'BAIK',
+                },
+              });
+            }
+          }
+
           const isComplete = item.returnedQuantity >= item.quantity;
           await tx.loanItem.update({
             where: { id: item.id },
@@ -347,6 +470,8 @@ export async function PATCH(
                   ? 'SELESAI'
                   : nextCondition === 'PERLU_ASAH'
                   ? 'PERLU_ASAH'
+                  : nextCondition === 'HILANG'
+                  ? 'HILANG'
                   : 'RUSAK'
                 : 'DIPINJAM',
             },
@@ -355,6 +480,7 @@ export async function PATCH(
       }
 
       // 2. Rekalkulasi umur unit & update ToolUsageLog
+      const updatedUnitIds = new Set<string>();
       if (ret.usageLogs.length > 1) {
         if (parsedUsage.usedMinutes !== ret.usedMinutes) {
           throw new Error(
@@ -366,6 +492,7 @@ export async function PATCH(
             where: { id: log.toolUnit.id },
             data: { status: unitStatusFromCondition(nextCondition) },
           });
+          updatedUnitIds.add(log.toolUnit.id);
           await tx.toolUsageLog.update({
             where: { id: log.id },
             data: { notes: `Koreksi Admin (${nextCondition}): ${cleanReason}` },
@@ -393,6 +520,7 @@ export async function PATCH(
             status: nextUnitStatus,
           },
         });
+        updatedUnitIds.add(unit.id);
 
         await tx.toolUsageLog.update({
           where: { id: log.id },
@@ -422,6 +550,7 @@ export async function PATCH(
               status: unitStatusFromCondition(nextCondition),
             },
           });
+          updatedUnitIds.add(unit.id);
           await tx.toolUsageLog.create({
             data: {
               toolUnitId: unit.id,
@@ -439,6 +568,18 @@ export async function PATCH(
               notes: `Koreksi Admin (${nextCondition}): ${cleanReason}`,
             },
           });
+        }
+      }
+
+      if (affectedItems.length > 1) {
+        for (const item of affectedItems) {
+          if (item.itemType === 'TOOL' && item.toolUnitId && !updatedUnitIds.has(item.toolUnitId)) {
+            await tx.toolUnit.update({
+              where: { id: item.toolUnitId },
+              data: { status: unitStatusFromCondition(nextCondition) },
+            });
+            updatedUnitIds.add(item.toolUnitId);
+          }
         }
       }
 

@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
 import { resolveUsageWindowInput } from '@/lib/usage-time';
 import { dispatchPushToUsers } from '@/lib/web-push';
+import { nextSequentialDocNumberTx } from '@/lib/doc-number';
 
 export async function GET() {
   try {
@@ -191,13 +192,13 @@ export async function POST(request: Request) {
       );
     }
 
-    const now = new Date();
-    const ym = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}`;
-    const rand = Math.floor(1000 + Math.random() * 9000);
-    const handoverNumber = `HOV-${ym}-${rand}`;
-
     const created = await prisma.$transaction(async (tx) => {
-      let remainingAfter = loanItem.toolUnit?.remainingLifeMinutes ?? 0;
+      const handoverNumber = await nextSequentialDocNumberTx(tx, 'HOV');
+      const freshUnit = loanItem.toolUnitId
+        ? await tx.toolUnit.findUnique({ where: { id: loanItem.toolUnitId } })
+        : null;
+
+      let remainingAfter = freshUnit?.remainingLifeMinutes ?? 0;
       const recordedUsedMinutes = parsedUsage.usedMinutes;
       let criticalUnitAlert: { unitCode: string; remainingAfter: number; pctLeft: number } | null =
         null;
@@ -221,24 +222,27 @@ export async function POST(request: Request) {
         },
       });
 
-      if (loanItem.toolUnitId && loanItem.toolUnit) {
-        remainingAfter = Math.max(0, loanItem.toolUnit.remainingLifeMinutes - recordedUsedMinutes);
+      if (loanItem.toolUnitId && freshUnit) {
+        const prevRemaining = freshUnit.remainingLifeMinutes;
+        remainingAfter = Math.max(0, prevRemaining - recordedUsedMinutes);
+        const actualDeducted = Math.max(0, prevRemaining - remainingAfter);
+
         await tx.toolUnit.update({
-          where: { id: loanItem.toolUnitId },
+          where: { id: freshUnit.id },
           data: {
-            usedLifeMinutes: { increment: recordedUsedMinutes },
+            usedLifeMinutes: { increment: actualDeducted },
             remainingLifeMinutes: remainingAfter,
           },
         });
 
         await tx.toolUsageLog.create({
           data: {
-            toolUnitId: loanItem.toolUnitId,
+            toolUnitId: freshUnit.id,
             employeeId: activeHolderId,
             loanTransactionId: loanItem.loanTransactionId,
             loanItemId: loanItem.id,
             handoverId: hov.id,
-            usedMinutes: recordedUsedMinutes,
+            usedMinutes: actualDeducted,
             remainingAfter,
             usageStartAt: parsedUsage.usageStartAt,
             usageEndAt: parsedUsage.usageEndAt,
@@ -255,19 +259,19 @@ export async function POST(request: Request) {
 
         const alertPct = loanItem.tool?.lifeAlertPercent || 15;
         const pctLeft =
-          loanItem.toolUnit.maxLifeMinutes > 0
-            ? (remainingAfter / loanItem.toolUnit.maxLifeMinutes) * 100
+          freshUnit.maxLifeMinutes > 0
+            ? (remainingAfter / freshUnit.maxLifeMinutes) * 100
             : 100;
 
         if (pctLeft <= alertPct) {
           criticalUnitAlert = {
-            unitCode: loanItem.toolUnit.unitCode,
+            unitCode: freshUnit.unitCode,
             remainingAfter,
             pctLeft,
           };
           await tx.notification.create({
             data: {
-              title: `Peringatan Umur Pakai Kritis: ${loanItem.toolUnit.unitCode}`,
+              title: `Peringatan Umur Pakai Kritis: ${freshUnit.unitCode}`,
               message: `Sisa umur pakai tinggal ${remainingAfter} menit (${pctLeft.toFixed(0)}%). Segera kembalikan ke Tool Room setelah shift selesai.`,
               type: 'DANGER',
               targetRole: 'ALL',
@@ -313,10 +317,10 @@ export async function POST(request: Request) {
     await dispatchPushToUsers({
       employeeIds: [targetEmp.id],
       payload: {
-        title: `Oper Shift Masuk (${handoverNumber})`,
+        title: `Oper Shift Masuk (${created.hov.handoverNumber})`,
         body: `${created.fromName} mengalihkan ${itemLabel} ke Anda. Cek fisik & konfirmasi di Portal Operator.`,
         url: '/operator',
-        tag: `handover-${handoverNumber}`,
+        tag: `handover-${created.hov.handoverNumber}`,
         urgent: true,
       },
     });
@@ -324,12 +328,22 @@ export async function POST(request: Request) {
     if (created.criticalUnitAlert) {
       await dispatchPushToUsers({
         targetRoles: ['ADMIN', 'SUPER_ADMIN'],
-        employeeIds: [targetEmp.id],
         payload: {
           title: `Umur Tool Kritis (${created.criticalUnitAlert.unitCode})`,
           body: `Sisa umur pakai tinggal ${created.criticalUnitAlert.remainingAfter} menit (${created.criticalUnitAlert.pctLeft.toFixed(0)}%). Segera jadwalkan pengasahan.`,
           url: '/scan-tool',
-          tag: `crit-life-${created.criticalUnitAlert.unitCode}`,
+          tag: `crit-life-admin-${created.criticalUnitAlert.unitCode}`,
+          urgent: true,
+        },
+      });
+
+      await dispatchPushToUsers({
+        employeeIds: [targetEmp.id],
+        payload: {
+          title: `Umur Tool Kritis (${created.criticalUnitAlert.unitCode})`,
+          body: `Sisa umur pakai tinggal ${created.criticalUnitAlert.remainingAfter} menit (${created.criticalUnitAlert.pctLeft.toFixed(0)}%). Segera kembalikan ke Tool Room setelah shift selesai.`,
+          url: '/operator',
+          tag: `crit-life-op-${created.criticalUnitAlert.unitCode}`,
           urgent: true,
         },
       });
