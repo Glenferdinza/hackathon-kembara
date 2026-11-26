@@ -29,6 +29,7 @@ model User {
   auditLogs              AuditLog[]
   processedRequests      LoanRequest[]       @relation("AdminRequests")
   verifiedReturnRequests ReturnRequest[]     @relation("AdminVerifyReturns")
+  pushSubscriptions      PushSubscription[]
 }
 
 // -------------------------------------------------------------
@@ -56,6 +57,7 @@ model Employee {
   handoversReceived ShiftHandover[]   @relation("HandoverTo")
   usageLogs         ToolUsageLog[]
   returnRequests    ReturnRequest[]
+  pushSubscriptions PushSubscription[]
 }
 
 // -------------------------------------------------------------
@@ -407,4 +409,27 @@ model AuditLog {
   adminName String
   details   String
   createdAt DateTime @default(now())
+}
+
+// -------------------------------------------------------------
+// 11. WEB PUSH SUBSCRIPTIONS (NOTIFIKASI LATAR BELAKANG PWA)
+// -------------------------------------------------------------
+model PushSubscription {
+  id           String    @id @default(uuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  employeeId   String?
+  employee     Employee? @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  role         String    // SUPER_ADMIN, ADMIN, OPERATOR
+  endpoint     String    @unique
+  p256dh       String
+  auth         String
+  userAgent    String?
+  lastActiveAt DateTime  @default(now())
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([userId])
+  @@index([employeeId])
+  @@index([role])
 }

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
 import { resolveUsageWindowInput } from '@/lib/usage-time';
+import { dispatchPushToUsers } from '@/lib/web-push';
 
 export async function GET() {
   try {
@@ -198,6 +199,8 @@ export async function POST(request: Request) {
     const created = await prisma.$transaction(async (tx) => {
       let remainingAfter = loanItem.toolUnit?.remainingLifeMinutes ?? 0;
       const recordedUsedMinutes = parsedUsage.usedMinutes;
+      let criticalUnitAlert: { unitCode: string; remainingAfter: number; pctLeft: number } | null =
+        null;
 
       const hov = await tx.shiftHandover.create({
         data: {
@@ -257,6 +260,11 @@ export async function POST(request: Request) {
             : 100;
 
         if (pctLeft <= alertPct) {
+          criticalUnitAlert = {
+            unitCode: loanItem.toolUnit.unitCode,
+            remainingAfter,
+            pctLeft,
+          };
           await tx.notification.create({
             data: {
               title: `Peringatan Umur Pakai Kritis: ${loanItem.toolUnit.unitCode}`,
@@ -292,10 +300,42 @@ export async function POST(request: Request) {
         },
       });
 
-      return hov;
+      return {
+        hov,
+        fromName: fromHolder?.name || 'Operator',
+        criticalUnitAlert,
+      };
     });
 
-    return NextResponse.json({ success: true, data: created });
+    const itemLabel =
+      loanItem.toolUnit?.unitCode || loanItem.tool?.name || loanItem.inventory?.name || 'Perkakas';
+
+    await dispatchPushToUsers({
+      employeeIds: [targetEmp.id],
+      payload: {
+        title: `Oper Shift Masuk (${handoverNumber})`,
+        body: `${created.fromName} mengalihkan ${itemLabel} ke Anda. Cek fisik & konfirmasi di Portal Operator.`,
+        url: '/operator',
+        tag: `handover-${handoverNumber}`,
+        urgent: true,
+      },
+    });
+
+    if (created.criticalUnitAlert) {
+      await dispatchPushToUsers({
+        targetRoles: ['ADMIN', 'SUPER_ADMIN'],
+        employeeIds: [targetEmp.id],
+        payload: {
+          title: `Umur Tool Kritis (${created.criticalUnitAlert.unitCode})`,
+          body: `Sisa umur pakai tinggal ${created.criticalUnitAlert.remainingAfter} menit (${created.criticalUnitAlert.pctLeft.toFixed(0)}%). Segera jadwalkan pengasahan.`,
+          url: '/scan-tool',
+          tag: `crit-life-${created.criticalUnitAlert.unitCode}`,
+          urgent: true,
+        },
+      });
+    }
+
+    return NextResponse.json({ success: true, data: created.hov });
   } catch (err) {
     return NextResponse.json(
       { error: 'Gagal membuat pengalihan hak pinjam: ' + String(err) },

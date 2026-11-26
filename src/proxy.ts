@@ -10,6 +10,7 @@ const OPERATOR_ALLOWED_API_PREFIXES = [
   '/api/loan-requests',
   '/api/return-requests',
   '/api/handovers',
+  '/api/notifications',
   '/api/tools',
   '/api/inventories',
   '/api/employees',
@@ -29,11 +30,12 @@ export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const sessionCookie = request.cookies.get(SESSION_COOKIE)?.value;
 
-  // 1. Abaikan berkas statis, favicon, logo, manifest, sw, halaman unduhan publik, healthcheck, dan API publik auth
+  // 1. Abaikan berkas statis, favicon, logo, manifest Operator, sw, halaman unduhan Operator, healthcheck, cron, dan API publik
   if (
     pathname.startsWith('/_next') ||
     pathname.startsWith('/api/auth') ||
     pathname === '/api/health' ||
+    pathname === '/api/cron/overdue-push' ||
     pathname === '/api/download/desktop' ||
     pathname === '/favicon.ico' ||
     pathname === '/manifest.json' ||
@@ -64,6 +66,15 @@ export async function proxy(request: NextRequest) {
       parsedRole = parsed.role;
       parsedMustChangePassword = Boolean(parsed.mustChangePassword);
     }
+  }
+
+  // 1B. Halaman & manifest distribusi tersembunyi Admin (/download/admin & /admin-manifest.json):
+  // Boleh diakses guest (untuk gerbang verifikasi Admin di PC baru) dan ADMIN/SUPER_ADMIN, namun tertutup total bagi OPERATOR.
+  if (pathname === '/download/admin' || pathname === '/admin-manifest.json') {
+    if (parsedRole === 'OPERATOR') {
+      return NextResponse.redirect(new URL('/operator', request.url));
+    }
+    return NextResponse.next();
   }
 
   // 2. Jika sudah login dan mencoba mengakses halaman login, alihkan sesuai peran / status sandi

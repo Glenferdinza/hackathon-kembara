@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
 import { resolveUsageWindowInput } from '@/lib/usage-time';
+import { dispatchPushToUsers } from '@/lib/web-push';
 
 export async function GET(request: Request) {
   try {
@@ -259,10 +260,21 @@ export async function POST(request: Request) {
         },
       });
 
-      return req;
+      return { req, itemLabel };
     });
 
-    return NextResponse.json({ success: true, data: created });
+    await dispatchPushToUsers({
+      targetRoles: ['ADMIN', 'SUPER_ADMIN'],
+      payload: {
+        title: `Pengembalian Operator Masuk (${requestNumber})`,
+        body: `${holder.name} mengajukan pengembalian ${created.itemLabel} (${reqQty} unit, kondisi ${cleanCondition}).`,
+        url: '/returns',
+        tag: `retq-${requestNumber}`,
+        urgent: cleanCondition !== 'BAIK',
+      },
+    });
+
+    return NextResponse.json({ success: true, data: created.req });
   } catch (err) {
     return NextResponse.json(
       { error: 'Gagal mengirim pengajuan pengembalian: ' + String(err) },

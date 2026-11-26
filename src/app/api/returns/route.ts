@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
 import { resolveUsageWindowInput } from '@/lib/usage-time';
+import { dispatchPushToUsers } from '@/lib/web-push';
 
 export async function GET(request: Request) {
   try {
@@ -257,6 +258,9 @@ export async function POST(request: Request) {
         },
       });
 
+      const criticalAlerts: Array<{ unitCode: string; remainingAfter: number; pctLeft: number }> =
+        [];
+
       for (const prep of preparedItems) {
         const { loanItem, qtyToReturn, itemCondition, usedMinutes, usageStartAt, usageEndAt, isUnused } = prep;
         const isRepairCondition =
@@ -345,6 +349,11 @@ export async function POST(request: Request) {
               const alertPct = tool.lifeAlertPercent || 15;
               const pctLeft = unit.maxLifeMinutes > 0 ? (remainingAfter / unit.maxLifeMinutes) * 100 : 100;
               if (itemCondition === 'BAIK' && pctLeft <= alertPct) {
+                criticalAlerts.push({
+                  unitCode: unit.unitCode,
+                  remainingAfter,
+                  pctLeft,
+                });
                 await tx.notification.create({
                   data: {
                     title: `Umur Pakai Mendekati Habis (${unit.unitCode})`,
@@ -455,10 +464,30 @@ export async function POST(request: Request) {
         },
       });
 
-      return { returnTx, allDone };
+      return { returnTx, allDone, criticalAlerts };
     });
 
-    return NextResponse.json({ success: true, data: result });
+    if (result.criticalAlerts.length > 0) {
+      const firstAlert = result.criticalAlerts[0];
+      await dispatchPushToUsers({
+        targetRoles: ['ADMIN', 'SUPER_ADMIN'],
+        payload: {
+          title:
+            result.criticalAlerts.length === 1
+              ? `Umur Tool Kritis (${firstAlert.unitCode})`
+              : `${result.criticalAlerts.length} Unit Tool Umur Kritis`,
+          body: `Unit ${firstAlert.unitCode} tersisa ${firstAlert.remainingAfter} menit (${firstAlert.pctLeft.toFixed(0)}%). Segera asah ulang.`,
+          url: '/scan-tool',
+          tag: `crit-ret-${firstAlert.unitCode}`,
+          urgent: true,
+        },
+      });
+    }
+
+    return NextResponse.json({
+      success: true,
+      data: { returnTx: result.returnTx, allDone: result.allDone },
+    });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
     return NextResponse.json({ error: message }, { status: 400 });

@@ -7,6 +7,7 @@ import { AlertCircle, ChevronDown, Clock, Info, KeyRound, LogOut, ShieldCheck } 
 import { fetchHeaderSummary } from '@/lib/dashboard-client';
 import { useToast } from '@/components/ui/Toast';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
+import { PushNotificationControl } from '@/components/pwa/PushNotificationControl';
 
 const READ_NOTIFS_STORAGE_KEY = 'ypti_read_notif_ids';
 const DISMISSED_NOTIFS_STORAGE_KEY = 'ypti_dismissed_notif_keys';
@@ -1185,6 +1186,7 @@ export function Header({
                   ))
                 )}
               </div>
+              <PushNotificationControl variant="compact" />
             </div>
           )}
         </div>

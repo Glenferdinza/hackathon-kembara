@@ -271,11 +271,15 @@ export function Sidebar({
               </Link>
 
               <Link
-                href="/download"
+                href={userRole === 'OPERATOR' ? '/download' : '/download/admin'}
                 onClick={closeMobileDrawer}
-                aria-label="Unduh Aplikasi Desktop & PWA"
+                aria-label={
+                  userRole === 'OPERATOR'
+                    ? 'Unduh Aplikasi Operator (PWA)'
+                    : 'Unduh Aplikasi Admin (.exe & PWA)'
+                }
                 className={`group relative flex items-center justify-center gap-1.5 min-h-[44px] lg:min-h-0 lg:w-9 lg:h-9 rounded border transition-colors ${
-                  pathname === '/download'
+                  pathname.startsWith('/download')
                     ? 'bg-blue-50 text-[#1E40AF] border-blue-200'
                     : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100 hover:text-[#1E40AF]'
                 }`}

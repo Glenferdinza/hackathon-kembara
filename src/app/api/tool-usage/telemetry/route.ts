@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
+import { dispatchPushToUsers } from '@/lib/web-push';
 
 /**
  * Endpoint Kesiapan Integrasi Dashcam (Tahap Pengembangan Lanjutan)
@@ -174,7 +175,9 @@ export async function POST(request: Request) {
 
       const alertPct = unit.tool.lifeAlertPercent || 15;
       const pctLeft = unit.maxLifeMinutes > 0 ? (remainingAfter / unit.maxLifeMinutes) * 100 : 100;
+      let isCriticalLife = false;
       if (pctLeft <= alertPct) {
+        isCriticalLife = true;
         await tx.notification.create({
           data: {
             title: `Umur Pakai Kritis (Dashcam): ${unit.unitCode}`,
@@ -186,10 +189,23 @@ export async function POST(request: Request) {
         });
       }
 
-      return log;
+      return { log, remainingAfter, pctLeft, isCriticalLife };
     });
 
-    return NextResponse.json({ success: true, data: created });
+    if (created.isCriticalLife) {
+      await dispatchPushToUsers({
+        targetRoles: ['ADMIN', 'SUPER_ADMIN'],
+        payload: {
+          title: `Umur Tool Kritis Telemetri (${unit.unitCode})`,
+          body: `Sisa umur pakai ${unit.unitCode} tinggal ${created.remainingAfter} menit (${created.pctLeft.toFixed(0)}%).`,
+          url: '/scan-tool',
+          tag: `crit-tel-${unit.unitCode}`,
+          urgent: true,
+        },
+      });
+    }
+
+    return NextResponse.json({ success: true, data: created.log });
   } catch (err) {
     return NextResponse.json(
       { error: 'Gagal memproses telemetri Dashcam: ' + String(err) },

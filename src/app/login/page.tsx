@@ -127,11 +127,11 @@ export default function AdminLoginPage() {
 
         <div className="pt-3 border-t border-slate-100 text-center">
           <Link
-            href="/download?target=desktop"
+            href="/download/admin"
             className="inline-flex items-center justify-center gap-1.5 text-xs font-medium text-slate-600 hover:text-[#1E40AF] transition-colors py-1"
           >
             <Download className="w-3.5 h-3.5 shrink-0" />
-            <span className="underline">Unduh Aplikasi Desktop (.exe)</span>
+            <span className="underline">Unduh Aplikasi Admin (.exe &amp; PWA)</span>
           </Link>
         </div>
       </div>

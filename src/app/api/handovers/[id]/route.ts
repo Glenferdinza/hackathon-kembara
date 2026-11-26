@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
 import { resolveUsageWindowInput } from '@/lib/usage-time';
+import { dispatchPushToUsers } from '@/lib/web-push';
 
 export async function PATCH(
   request: Request,
@@ -439,6 +440,19 @@ export async function PATCH(
 
         return res;
       });
+
+      if (action === 'REJECT') {
+        await dispatchPushToUsers({
+          employeeIds: [handover.fromEmployeeId],
+          payload: {
+            title: `Oper Shift Ditolak (${handover.handoverNumber})`,
+            body: `${handover.toEmployee.name} menolak serah terima ${handover.toolUnit?.unitCode || handover.loanItem.tool?.name || 'unit'}. Barang tetap menjadi tanggung jawab Anda.`,
+            url: '/operator',
+            tag: `handover-rej-${handover.handoverNumber}`,
+            urgent: true,
+          },
+        });
+      }
 
       return NextResponse.json({ success: true, data: updated });
     }

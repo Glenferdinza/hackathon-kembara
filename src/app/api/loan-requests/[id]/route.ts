@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
+import { dispatchPushToUsers } from '@/lib/web-push';
 
 export async function PATCH(
   request: Request,
@@ -148,6 +149,17 @@ export async function PATCH(
         return reqUpdated;
       });
 
+      await dispatchPushToUsers({
+        employeeIds: [existingReq.employeeId],
+        payload: {
+          title: `Barang Siap Diambil (${existingReq.requestNumber})`,
+          body: `Admin ${session.name} telah menyiapkan barang Anda. Cek fisik dan klik Terima di Portal Operator.`,
+          url: '/operator',
+          tag: `req-ready-${existingReq.requestNumber}`,
+          urgent: true,
+        },
+      });
+
       return NextResponse.json({ success: true, data: updated });
     }
 
@@ -182,6 +194,17 @@ export async function PATCH(
         });
 
         return res;
+      });
+
+      await dispatchPushToUsers({
+        employeeIds: [existingReq.employeeId],
+        payload: {
+          title: `Request Ditolak (${existingReq.requestNumber})`,
+          body: rejectionReason?.trim() || 'Permintaan pinjam Anda ditolak oleh Admin Tool Room.',
+          url: '/operator',
+          tag: `req-reject-${existingReq.requestNumber}`,
+          urgent: false,
+        },
       });
 
       return NextResponse.json({ success: true, data: updated });
@@ -369,6 +392,17 @@ export async function PATCH(
         });
 
         return res;
+      });
+
+      await dispatchPushToUsers({
+        targetRoles: ['ADMIN', 'SUPER_ADMIN'],
+        payload: {
+          title: `Request ${action === 'CANCEL' ? 'Dibatalkan' : 'Ditolak Operator'} (${existingReq.requestNumber})`,
+          body: `${existingReq.employee.name} ${action === 'CANCEL' ? 'membatalkan pengajuan' : 'menolak penerimaan fisik barang'}.`,
+          url: '/requests',
+          tag: `req-cancel-${existingReq.requestNumber}`,
+          urgent: false,
+        },
       });
 
       return NextResponse.json({ success: true, data: updated });

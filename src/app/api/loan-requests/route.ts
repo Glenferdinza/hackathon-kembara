@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
+import { dispatchPushToUsers } from '@/lib/web-push';
 
 export async function GET(request: Request) {
   try {
@@ -232,6 +233,17 @@ export async function POST(request: Request) {
       });
 
       return req;
+    });
+
+    await dispatchPushToUsers({
+      targetRoles: ['ADMIN', 'SUPER_ADMIN'],
+      payload: {
+        title: `Request Pinjam Baru (${requestNumber})`,
+        body: `${employee.name} mengajukan ${items.length} jenis barang. Siapkan & scan unit barcode di antrean request.`,
+        url: '/requests',
+        tag: `loan-req-${requestNumber}`,
+        urgent: true,
+      },
     });
 
     return NextResponse.json({ success: true, data: created });

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
+import { dispatchPushToUsers } from '@/lib/web-push';
 
 export async function PATCH(
   request: Request,
@@ -112,6 +113,17 @@ export async function PATCH(
         });
 
         return res;
+      });
+
+      await dispatchPushToUsers({
+        employeeIds: [retReq.employeeId],
+        payload: {
+          title: `Pengembalian Ditolak Loket (${retReq.requestNumber})`,
+          body: reasonText,
+          url: '/operator/return',
+          tag: `retq-rej-${retReq.requestNumber}`,
+          urgent: true,
+        },
       });
 
       return NextResponse.json({ success: true, data: updated });

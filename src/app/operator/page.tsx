@@ -10,6 +10,7 @@ import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { SkeletonTable } from '@/components/ui/SkeletonTable';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { RefreshButton } from '@/components/ui/RefreshButton';
+import { PushNotificationControl } from '@/components/pwa/PushNotificationControl';
 import { formatUsageWindowLabel } from '@/lib/usage-time';
 
 interface AssignedUnit {
@@ -273,6 +274,8 @@ export default function OperatorDashboardPage() {
           </div>
           <RefreshButton onRefresh={fetchSummary} loading={loading} />
         </div>
+
+        <PushNotificationControl variant="banner" />
 
         {/* Spanduk Aksi Mendesak (Hanya muncul bila ada barang siap diambil / oper shift masuk) */}
         {urgentActionCount > 0 && (

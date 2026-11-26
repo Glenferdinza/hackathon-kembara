@@ -22,10 +22,11 @@ const publicSans = Public_Sans({
 export const metadata: Metadata = {
   title: "PT YPTI - Sistem Manajemen Tool Room & Inventaris",
   description: "Enterprise Tool Room & Inventory Management System PT Yogya Presisi Tehnikatama Industri",
+  manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "YPTI ERP",
+    title: "YPTI Operator",
   },
   icons: {
     icon: [
@@ -54,7 +55,6 @@ export default function RootLayout({
       <head>
         <link rel="icon" href="/logo.png" type="image/png" />
         <link rel="apple-touch-icon" href="/logo.png" />
-        <link rel="manifest" href="/manifest.json" />
         <meta name="theme-color" content="#1E40AF" />
       </head>
       <body className="min-h-full bg-[#F8FAFC] text-slate-800 flex flex-col">

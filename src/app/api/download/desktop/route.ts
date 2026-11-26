@@ -5,11 +5,12 @@ import { Readable } from 'node:stream';
 import bcrypt from 'bcryptjs';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { ensureDefaultUsers } from '@/lib/auth';
+import { ensureDefaultUsers, getSession } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
 const TOKEN_TTL_MS = 5 * 60 * 1000;
+const GATE_TOKEN_TTL_MS = 10 * 60 * 1000;
 const DEFAULT_GITHUB_LATEST_API =
   'https://api.github.com/repos/Glenferdinza/hackathon-kembara/releases/latest';
 
@@ -17,6 +18,13 @@ interface DownloadTokenPayload {
   uid: string;
   email: string;
   deviceName: string;
+  exp: number;
+}
+
+interface AdminGateTokenPayload {
+  uid: string;
+  email: string;
+  role: string;
   exp: number;
 }
 
@@ -28,7 +36,7 @@ function getSigningSecret(): string {
   );
 }
 
-function createDownloadToken(payload: DownloadTokenPayload): string {
+function signToken<T extends object>(payload: T): string {
   const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
   const signature = crypto
     .createHmac('sha256', getSigningSecret())
@@ -37,7 +45,7 @@ function createDownloadToken(payload: DownloadTokenPayload): string {
   return `${encoded}.${signature}`;
 }
 
-function verifyDownloadToken(token: string): DownloadTokenPayload | null {
+function verifySignedToken<T extends { exp?: number }>(token: string): T | null {
   const parts = token.split('.');
   if (parts.length !== 2) return null;
 
@@ -55,9 +63,7 @@ function verifyDownloadToken(token: string): DownloadTokenPayload | null {
   if (!crypto.timingSafeEqual(bufProvided, bufExpected)) return null;
 
   try {
-    const parsed = JSON.parse(
-      Buffer.from(encoded, 'base64url').toString('utf8')
-    ) as DownloadTokenPayload;
+    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as T;
     if (!parsed || typeof parsed.exp !== 'number' || Date.now() > parsed.exp) {
       return null;
     }
@@ -65,6 +71,25 @@ function verifyDownloadToken(token: string): DownloadTokenPayload | null {
   } catch {
     return null;
   }
+}
+
+function createDownloadToken(payload: DownloadTokenPayload): string {
+  return signToken(payload);
+}
+
+function verifyDownloadToken(token: string): DownloadTokenPayload | null {
+  return verifySignedToken<DownloadTokenPayload>(token);
+}
+
+function createAdminGateToken(payload: AdminGateTokenPayload): string {
+  return signToken(payload);
+}
+
+function verifyAdminGateToken(token: string): AdminGateTokenPayload | null {
+  const parsed = verifySignedToken<AdminGateTokenPayload>(token);
+  if (!parsed) return null;
+  if (parsed.role !== 'ADMIN' && parsed.role !== 'SUPER_ADMIN') return null;
+  return parsed;
 }
 
 function findLocalInstaller(): { filePath: string; fileName: string; sizeBytes: number } | null {
@@ -157,16 +182,63 @@ export async function POST(request: Request) {
   try {
     await ensureDefaultUsers();
     const body = await request.json();
+    const mode = body?.mode === 'VERIFY_ADMIN' ? 'VERIFY_ADMIN' : 'DESKTOP_EXE';
     const email = String(body?.email || '').trim();
     const password = String(body?.password || '');
+    const gateToken = String(body?.gateToken || '').trim();
     const deviceName = String(body?.deviceName || '').trim();
     const notes = String(body?.notes || '').trim();
 
-    if (!email || !password) {
-      return NextResponse.json(
-        { error: 'ID Pengguna Admin dan kata sandi wajib diisi untuk verifikasi unduhan.' },
-        { status: 400 }
-      );
+    if (mode === 'VERIFY_ADMIN') {
+      if (!email || !password) {
+        return NextResponse.json(
+          { error: 'Username Admin dan kata sandi wajib diisi.' },
+          { status: 400 }
+        );
+      }
+
+      const candidate = await prisma.user.findFirst({
+        where: { email: { equals: email, mode: 'insensitive' } },
+      });
+
+      if (!candidate || candidate.status === 'NONAKTIF') {
+        return NextResponse.json(
+          { error: 'Akun Admin tidak ditemukan atau berstatus nonaktif.' },
+          { status: 401 }
+        );
+      }
+
+      if (candidate.role !== 'SUPER_ADMIN' && candidate.role !== 'ADMIN') {
+        return NextResponse.json(
+          { error: 'Halaman distribusi internal ini hanya dapat dibuka oleh Admin atau Super Admin.' },
+          { status: 403 }
+        );
+      }
+
+      const valid = await bcrypt.compare(password, candidate.passwordHash);
+      if (!valid) {
+        return NextResponse.json(
+          { error: 'Kata sandi Admin tidak sesuai.' },
+          { status: 401 }
+        );
+      }
+
+      const gateExp = Date.now() + GATE_TOKEN_TTL_MS;
+      const issuedGateToken = createAdminGateToken({
+        uid: candidate.id,
+        email: candidate.email,
+        role: candidate.role,
+        exp: gateExp,
+      });
+
+      return NextResponse.json({
+        success: true,
+        verified: true,
+        role: candidate.role,
+        verifiedBy: `${candidate.name} (${candidate.email})`,
+        gateToken: issuedGateToken,
+        expiresAt: new Date(gateExp).toISOString(),
+      });
     }
 
     if (deviceName.length < 3) {
@@ -176,39 +248,74 @@ export async function POST(request: Request) {
       );
     }
 
-    const user = await prisma.user.findFirst({
-      where: {
-        email: {
-          equals: email,
-          mode: 'insensitive',
+    let authorizedUser: { id: string; email: string; name: string; role: string; status: string } | null = null;
+
+    if (gateToken) {
+      const parsedGate = verifyAdminGateToken(gateToken);
+      if (parsedGate) {
+        const dbUser = await prisma.user.findUnique({ where: { id: parsedGate.uid } });
+        if (dbUser && dbUser.status !== 'NONAKTIF' && (dbUser.role === 'ADMIN' || dbUser.role === 'SUPER_ADMIN')) {
+          authorizedUser = dbUser;
+        }
+      }
+    }
+
+    if (!authorizedUser) {
+      const session = await getSession();
+      if (session && (session.role === 'ADMIN' || session.role === 'SUPER_ADMIN')) {
+        const dbUser = await prisma.user.findUnique({ where: { id: session.id } });
+        if (dbUser && dbUser.status !== 'NONAKTIF' && (dbUser.role === 'ADMIN' || dbUser.role === 'SUPER_ADMIN')) {
+          authorizedUser = dbUser;
+        }
+      }
+    }
+
+    if (!authorizedUser) {
+      if (!email || !password) {
+        return NextResponse.json(
+          { error: 'ID Pengguna Admin dan kata sandi wajib diisi untuk verifikasi unduhan.' },
+          { status: 400 }
+        );
+      }
+
+      const candidate = await prisma.user.findFirst({
+        where: {
+          email: {
+            equals: email,
+            mode: 'insensitive',
+          },
         },
-      },
-    });
+      });
 
-    if (!user || user.status === 'NONAKTIF') {
-      return NextResponse.json(
-        { error: 'Akun Admin tidak ditemukan atau berstatus nonaktif.' },
-        { status: 401 }
-      );
+      if (!candidate || candidate.status === 'NONAKTIF') {
+        return NextResponse.json(
+          { error: 'Akun Admin tidak ditemukan atau berstatus nonaktif.' },
+          { status: 401 }
+        );
+      }
+
+      if (candidate.role !== 'SUPER_ADMIN' && candidate.role !== 'ADMIN') {
+        return NextResponse.json(
+          {
+            error:
+              'Unduhan installer desktop (.exe) hanya diizinkan untuk Admin atau Super Admin Tool Room.',
+          },
+          { status: 403 }
+        );
+      }
+
+      const isValidPassword = await bcrypt.compare(password, candidate.passwordHash);
+      if (!isValidPassword) {
+        return NextResponse.json(
+          { error: 'Kata sandi verifikasi tidak sesuai.' },
+          { status: 401 }
+        );
+      }
+
+      authorizedUser = candidate;
     }
 
-    if (user.role !== 'SUPER_ADMIN' && user.role !== 'ADMIN') {
-      return NextResponse.json(
-        {
-          error:
-            'Unduhan installer desktop (.exe) hanya diizinkan untuk Admin atau Super Admin Tool Room. Operator produksi dapat memasang aplikasi melalui kartu PWA di halaman ini.',
-        },
-        { status: 403 }
-      );
-    }
-
-    const isValidPassword = await bcrypt.compare(password, user.passwordHash);
-    if (!isValidPassword) {
-      return NextResponse.json(
-        { error: 'Kata sandi verifikasi tidak sesuai.' },
-        { status: 401 }
-      );
-    }
+    const user = authorizedUser;
 
     await prisma.auditLog.create({
       data: {

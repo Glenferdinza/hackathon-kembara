@@ -1,8 +1,8 @@
 {
-  "id": "/",
-  "name": "PT YPTI Tool Room & Inventory ERP",
-  "short_name": "YPTI ERP",
-  "description": "Enterprise Tool Room & Inventory Management System PT Yogya Presisi Tehnikatama Industri",
+  "id": "/operator-pwa",
+  "name": "PT YPTI Portal Operator",
+  "short_name": "YPTI Operator",
+  "description": "Portal Mobile Operator Peminjaman, Pengembalian, dan Oper Shift PT YPTI",
   "start_url": "/operator",
   "scope": "/",
   "display": "standalone",

@@ -6,5 +6,11 @@
     "src/app/api/**/*.ts": {
       "maxDuration": 30
     }
-  }
+  },
+  "crons": [
+    {
+      "path": "/api/cron/overdue-push",
+      "schedule": "0 1 * * *"
+    }
+  ]
 }
