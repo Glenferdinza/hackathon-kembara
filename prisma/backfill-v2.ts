@@ -77,14 +77,26 @@ async function main() {
         });
         createdUsers += 1;
       }
-    } else if (emp.user.role === 'OPERATOR' && !emp.user.mustChangePassword) {
-      const stillDefault = await bcrypt.compare('operator123', emp.user.passwordHash);
-      if (stillDefault) {
-        await prisma.user.update({
-          where: { id: emp.user.id },
-          data: { mustChangePassword: true },
-        });
-        flaggedDefaultUsers += 1;
+    } else if (emp.user.role === 'OPERATOR') {
+      if (emp.user.email !== emp.nik) {
+        const collision = await prisma.user.findUnique({ where: { email: emp.nik } });
+        if (!collision) {
+          await prisma.user.update({
+            where: { id: emp.user.id },
+            data: { email: emp.nik },
+          });
+          emp.user.email = emp.nik;
+        }
+      }
+      if (!emp.user.mustChangePassword) {
+        const stillDefault = await bcrypt.compare('operator123', emp.user.passwordHash);
+        if (stillDefault) {
+          await prisma.user.update({
+            where: { id: emp.user.id },
+            data: { mustChangePassword: true },
+          });
+          flaggedDefaultUsers += 1;
+        }
       }
     }
   }

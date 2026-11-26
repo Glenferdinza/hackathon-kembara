@@ -221,6 +221,51 @@ export async function loginAdmin(
     });
   }
 
+  // Auto-sinkronkan jika Employee dengan NIK 16-digit ada di DB tetapi belum memiliki User Operator
+  if (!user && /^\d{16}$/.test(cleanUsername)) {
+    const matchingEmp = await prisma.employee.findUnique({
+      where: { nik: cleanUsername },
+      include: { user: true },
+    });
+    if (matchingEmp && matchingEmp.status !== 'NONAKTIF') {
+      if (!matchingEmp.user) {
+        const salt = await bcrypt.genSalt(10);
+        const defaultHash = await bcrypt.hash('operator123', salt);
+        user = await prisma.user
+          .create({
+            data: {
+              email: matchingEmp.nik,
+              name: matchingEmp.name,
+              passwordHash: defaultHash,
+              role: 'OPERATOR',
+              department: matchingEmp.department,
+              status: 'AKTIF',
+              mustChangePassword: true,
+              employeeId: matchingEmp.id,
+            },
+            include: {
+              employee: {
+                select: { id: true, nik: true, department: true },
+              },
+            },
+          })
+          .catch(() => null);
+      } else if (matchingEmp.user.role === 'OPERATOR' && matchingEmp.user.email !== matchingEmp.nik) {
+        user = await prisma.user
+          .update({
+            where: { id: matchingEmp.user.id },
+            data: { email: matchingEmp.nik },
+            include: {
+              employee: {
+                select: { id: true, nik: true, department: true },
+              },
+            },
+          })
+          .catch(() => null);
+      }
+    }
+  }
+
   if (!user) {
     return { success: false, error: 'ID Pengguna / Username tidak ditemukan dalam sistem.' };
   }

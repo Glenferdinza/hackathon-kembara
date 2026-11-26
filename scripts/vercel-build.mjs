@@ -16,6 +16,59 @@ const DEFAULT_CATEGORIES = [
   { code: 'CAT-INV-FAC', name: 'Workshop Storage & Facilities', itemType: 'INVENTORY', description: 'Lemari perkakas, rak kabinet workshop' },
 ];
 
+const DEFAULT_EMPLOYEES = [
+  {
+    nik: '3404071504950001',
+    employeeCode: 'EMP-0101',
+    name: 'Budi Santoso',
+    role: 'Operator CNC Milling',
+    department: 'Machining CNC',
+    shift: 'Shift 1 (Pagi)',
+    phone: '6281234567890',
+    email: 'budi.santoso@ypti.co.id',
+  },
+  {
+    nik: '3404071806960002',
+    employeeCode: 'EMP-0102',
+    name: 'Dian Pratama',
+    role: 'Teknisi Mould Making',
+    department: 'Mould Making',
+    shift: 'Shift 1 (Pagi)',
+    phone: '6281398765432',
+    email: 'dian.pratama@ypti.co.id',
+  },
+  {
+    nik: '3404072109940003',
+    employeeCode: 'EMP-0103',
+    name: 'Eko Wahyudi',
+    role: 'Quality Control Inspector',
+    department: 'Quality Control',
+    shift: 'Shift 2 (Siang)',
+    phone: '6281512349876',
+    email: 'eko.wahyudi@ypti.co.id',
+  },
+  {
+    nik: '3404070511970004',
+    employeeCode: 'EMP-0104',
+    name: 'Rizky Ramadhan',
+    role: 'Maintenance Engineer',
+    department: 'Maintenance & Facility',
+    shift: 'Non-Shift (Jam Kantor)',
+    phone: '6282145678901',
+    email: 'rizky.r@ypti.co.id',
+  },
+  {
+    nik: '3404072208990005',
+    employeeCode: 'EMP-0105',
+    name: 'Siti Nurhaliza',
+    role: 'CAD/CAM Programmer',
+    department: 'Tooling Design & CAD/CAM',
+    shift: 'Non-Shift (Jam Kantor)',
+    phone: '6287789012345',
+    email: 'siti.n@ypti.co.id',
+  },
+];
+
 async function ensureDefaultAdminUsers(prisma) {
   const salt = await bcrypt.genSalt(10);
   const passwordHash = await bcrypt.hash('admin123', salt);
@@ -150,8 +203,29 @@ async function main() {
             skipDuplicates: true,
           });
         }
-        if (toolCount > 0 && toolUnitCount === 0) {
-          console.log('[VERCEL BUILD 2B] ToolUnit masih kosong — menjalankan backfill v2 non-destruktif...');
+        if (employeeCount === 0) {
+          console.log('[VERCEL BUILD 2B] Tabel Employee kosong — menambahkan 5 karyawan contoh PT YPTI secara non-destruktif...');
+          await prisma.employee.createMany({
+            data: DEFAULT_EMPLOYEES,
+            skipDuplicates: true,
+          });
+        }
+
+        const existingEmployees = await prisma.employee.findMany({
+          select: {
+            nik: true,
+            user: { select: { id: true, email: true, role: true } },
+          },
+        });
+        const hasLegacyOrMissingOperator = existingEmployees.some(
+          (emp) =>
+            !/^\d{16}$/.test(emp.nik) ||
+            !emp.user ||
+            (emp.user.role === 'OPERATOR' && emp.user.email !== emp.nik)
+        );
+
+        if ((toolCount > 0 && toolUnitCount === 0) || hasLegacyOrMissingOperator) {
+          console.log('[VERCEL BUILD 2B] Menjalankan backfill v2 non-destruktif (NIK 16-digit, akun Operator, & ToolUnit)...');
           runCommand('npx', ['tsx', 'prisma/backfill-v2.ts'], {
             ...childEnv,
             DATABASE_URL: pushUrl,
