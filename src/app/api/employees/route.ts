@@ -104,8 +104,9 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ data: employees });
   } catch (err) {
+    console.error('[api/employees GET]', err);
     return NextResponse.json(
-      { error: 'Gagal memuat data karyawan: ' + String(err) },
+      { error: 'Gagal memuat data karyawan.' },
       { status: 500 }
     );
   }

@@ -6,12 +6,10 @@ import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { AppShell } from '@/components/layout/AppShell';
 import { SkeletonTable } from '@/components/ui/SkeletonTable';
+import { PasswordInput } from '@/components/ui/PasswordInput';
 import { CheckCircle2, Download, KeyRound, Monitor, RefreshCw, Smartphone } from 'lucide-react';
-
-interface BeforeInstallPromptEvent extends Event {
-  prompt: () => Promise<void>;
-  userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
-}
+import { usePwaInstall } from '@/hooks/usePwaInstall';
+import { fetchAuthSessionCached } from '@/lib/dashboard-client';
 
 interface SessionUser {
   id: string;
@@ -44,24 +42,28 @@ function formatCountdown(secondsLeft: number): string {
 }
 
 function AdminDistributionContent({
-  isAuthenticated,
   sessionUser,
 }: {
-  isAuthenticated: boolean;
   sessionUser: SessionUser | null;
 }) {
   const isAdminSession =
     sessionUser?.role === 'ADMIN' || sessionUser?.role === 'SUPER_ADMIN';
 
-  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-  const [pwaInstalled, setPwaInstalled] = useState(false);
-  const [installingPwa, setInstallingPwa] = useState(false);
-  const [installFeedback, setInstallFeedback] = useState('');
+  const {
+    deferredPrompt,
+    isStandalone: pwaInstalled,
+    installing: installingPwa,
+    feedback: installFeedback,
+    promptInstall: handleInstallAdminPwa,
+  } = usePwaInstall({
+    installedMessage: 'Aplikasi YPTI Admin ERP berhasil dipasang ke layar utama.',
+    acceptedMessage: 'Pemasangan Web App Admin diterima oleh browser.',
+    dismissedMessage: 'Pemasangan dibatalkan. Anda masih dapat memasang lewat menu browser.',
+  });
 
   // State gerbang verifikasi kredensial Admin (untuk guest yang membuka dari /login)
   const [gateEmail, setGateEmail] = useState('');
   const [gatePassword, setGatePassword] = useState('');
-  const [showGatePassword, setShowGatePassword] = useState(false);
   const [gateToken, setGateToken] = useState('');
   const [gateVerifiedBy, setGateVerifiedBy] = useState('');
   const [gateLoading, setGateLoading] = useState(false);
@@ -76,43 +78,6 @@ function AdminDistributionContent({
   const [secondsLeft, setSecondsLeft] = useState(0);
 
   const isUnlockedForAdmin = isAdminSession || Boolean(gateToken);
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-
-    const mediaQuery = window.matchMedia('(display-mode: standalone)');
-    const syncDisplayMode = () => {
-      const iosStandalone =
-        (window.navigator as Navigator & { standalone?: boolean }).standalone === true;
-      if (mediaQuery.matches || iosStandalone) {
-        setPwaInstalled(true);
-      }
-    };
-
-    const timer = window.setTimeout(syncDisplayMode, 0);
-
-    const handleBeforeInstallPrompt = (e: Event) => {
-      e.preventDefault();
-      setDeferredPrompt(e as BeforeInstallPromptEvent);
-    };
-
-    const handleAppInstalled = () => {
-      setDeferredPrompt(null);
-      setPwaInstalled(true);
-      setInstallFeedback('Aplikasi YPTI Admin ERP berhasil dipasang ke layar utama.');
-    };
-
-    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
-    window.addEventListener('appinstalled', handleAppInstalled);
-    mediaQuery.addEventListener('change', syncDisplayMode);
-
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
-      window.removeEventListener('appinstalled', handleAppInstalled);
-      mediaQuery.removeEventListener('change', syncDisplayMode);
-    };
-  }, []);
 
   useEffect(() => {
     if (!unlockedExe) return undefined;
@@ -200,29 +165,9 @@ function AdminDistributionContent({
     }
   };
 
-  const handleInstallAdminPwa = async () => {
-    if (!deferredPrompt) return;
-    setInstallingPwa(true);
-    setInstallFeedback('');
-    try {
-      await deferredPrompt.prompt();
-      const choice = await deferredPrompt.userChoice;
-      if (choice.outcome === 'accepted') {
-        setInstallFeedback('Pemasangan Web App Admin diterima oleh browser.');
-      } else {
-        setInstallFeedback('Pemasangan dibatalkan. Anda masih dapat memasang lewat menu browser.');
-      }
-      setDeferredPrompt(null);
-    } catch {
-      setInstallFeedback('Browser tidak memunculkan dialog pemasangan otomatis.');
-    } finally {
-      setInstallingPwa(false);
-    }
-  };
-
   return (
     <div className="space-y-6">
-      <div className="bg-white border border-slate-200 rounded p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="bg-white border border-slate-200 rounded p-5 sm:p-6">
         <div className="space-y-1.5">
           <div className="text-xs font-semibold uppercase tracking-wider text-[#1E40AF]">
             Distribusi Internal Admin PT YPTI
@@ -234,15 +179,6 @@ function AdminDistributionContent({
             Saluran distribusi tertutup khusus Admin dan Super Admin Tool Room. Unduh installer desktop Windows untuk PC loket barcode atau pasang Web App Admin ke HP dan tablet untuk pemantauan real-time.
           </p>
         </div>
-
-        {!isAuthenticated && (
-          <Link
-            href="/login?mode=admin"
-            className="shrink-0 min-h-[44px] sm:min-h-0 inline-flex items-center justify-center px-4 py-2 text-xs font-semibold text-[#1E40AF] bg-white border border-slate-300 hover:bg-slate-50 rounded transition-colors"
-          >
-            Kembali ke Login Admin
-          </Link>
-        )}
       </div>
 
       {!isUnlockedForAdmin ? (
@@ -281,30 +217,15 @@ function AdminDistributionContent({
               />
             </div>
 
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label htmlFor="admin-gate-password" className="font-semibold text-slate-700">
-                  Kata Sandi Admin *
-                </label>
-                <button
-                  type="button"
-                  onClick={() => setShowGatePassword((prev) => !prev)}
-                  className="text-xs font-medium text-slate-600 hover:text-slate-900 underline cursor-pointer"
-                >
-                  {showGatePassword ? 'Sembunyikan' : 'Tampilkan'}
-                </button>
-              </div>
-              <input
-                id="admin-gate-password"
-                type={showGatePassword ? 'text' : 'password'}
-                required
-                autoComplete="current-password"
-                value={gatePassword}
-                onChange={(e) => setGatePassword(e.target.value)}
-                placeholder="Masukkan kata sandi akun Admin"
-                className="w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-300 rounded px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-[#1E40AF]"
-              />
-            </div>
+            <PasswordInput
+              id="admin-gate-password"
+              label="Kata Sandi Admin *"
+              value={gatePassword}
+              onChange={setGatePassword}
+              placeholder="Masukkan kata sandi akun Admin"
+              required
+              autoComplete="current-password"
+            />
 
             <button
               type="submit"
@@ -547,16 +468,15 @@ export default function AdminDownloadPage() {
     let active = true;
     const verifySession = async () => {
       try {
-        const res = await fetch('/api/auth', { cache: 'no-store' });
+        const user = await fetchAuthSessionCached();
         if (!active) return;
-        if (res.ok) {
-          const data = (await res.json()) as { user?: SessionUser };
-          if (data?.user?.role === 'OPERATOR') {
+        if (user) {
+          if (user.role === 'OPERATOR') {
             router.replace('/operator');
             return;
           }
-          if (data?.user?.role === 'ADMIN' || data?.user?.role === 'SUPER_ADMIN') {
-            setSessionUser(data.user);
+          if (user.role === 'ADMIN' || user.role === 'SUPER_ADMIN') {
+            setSessionUser(user);
             setAuthState('admin');
             return;
           }
@@ -600,7 +520,7 @@ export default function AdminDownloadPage() {
   if (authState === 'admin') {
     return (
       <AppShell>
-        <AdminDistributionContent isAuthenticated sessionUser={sessionUser} />
+        <AdminDistributionContent sessionUser={sessionUser} />
       </AppShell>
     );
   }
@@ -631,7 +551,7 @@ export default function AdminDownloadPage() {
       </header>
 
       <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-8">
-        <AdminDistributionContent isAuthenticated={false} sessionUser={null} />
+        <AdminDistributionContent sessionUser={null} />
       </main>
     </div>
   );

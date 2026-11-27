@@ -101,7 +101,7 @@ export interface HeaderSummaryResponse {
   notifications: DashboardSummaryResponse['notifications'];
 }
 
-const CACHE_TTL_MS = 3000;
+const CACHE_TTL_MS = 12_000;
 let cachedData: DashboardSummaryResponse | null = null;
 let cachedAt = 0;
 let inFlightPromise: Promise<DashboardSummaryResponse | null> | null = null;
@@ -239,7 +239,7 @@ export function invalidateAuthSessionCache() {
   inFlightAuthPromise = null;
 }
 
-const WAITING_REQ_TTL_MS = 4000;
+const WAITING_REQ_TTL_MS = 12_000;
 let cachedWaitingReqCount: number | null = null;
 let cachedWaitingReqAt = 0;
 let inFlightWaitingReqPromise: Promise<number | null> | null = null;
@@ -281,7 +281,7 @@ export function invalidateWaitingRequestsCountCache() {
   inFlightWaitingReqPromise = null;
 }
 
-const OP_SUMMARY_TTL_MS = 3000;
+const OP_SUMMARY_TTL_MS = 12_000;
 let cachedOpFull: OperatorSummaryBase | null = null;
 let cachedOpFullAt = 0;
 let inFlightOpFull: Promise<OperatorSummaryBase | null> | null = null;

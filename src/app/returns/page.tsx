@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useRef, Suspense } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import { ScanBarcode } from 'lucide-react';
@@ -10,6 +10,9 @@ import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { SkeletonTable } from '@/components/ui/SkeletonTable';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { RefreshButton } from '@/components/ui/RefreshButton';
+import { Pagination } from '@/components/ui/Pagination';
+import { ResponsiveSelect } from '@/components/ui/ResponsiveSelect';
+import { ModalDialog } from '@/components/ui/ModalDialog';
 import { UsageTimeWindowInput } from '@/components/ui/UsageTimeWindowInput';
 import { useBarcodeScanner } from '@/hooks/useBarcodeScanner';
 import { invalidateDashboardSummaryCache } from '@/lib/dashboard-client';
@@ -169,8 +172,15 @@ function ReturnsContent() {
   const { confirm } = useConfirm();
   const searchParams = useSearchParams();
   const txParam = searchParams.get('tx') || '';
+  const rawTabParam = searchParams.get('tab');
+  const initialTab: ReturnsTab =
+    rawTabParam === 'edit_returns' ||
+    rawTabParam === 'edit_loans' ||
+    rawTabParam === 'edit_handovers'
+      ? rawTabParam
+      : 'verify';
 
-  const [activeTab, setActiveTab] = useState<ReturnsTab>('verify');
+  const [activeTab, setActiveTab] = useState<ReturnsTab>(initialTab);
   const [activeLoans, setActiveLoans] = useState<ActiveLoan[]>([]);
   const [pendingReturnQueue, setPendingReturnQueue] = useState<PendingOperatorReturn[]>([]);
   const [returnHistory, setReturnHistory] = useState<ReturnTxRow[]>([]);
@@ -178,6 +188,7 @@ function ReturnsContent() {
   const [employeesList, setEmployeesList] = useState<ReturnEmployeeRef[]>([]);
 
   const [loading, setLoading] = useState(true);
+  const [correctionLoading, setCorrectionLoading] = useState(false);
   const [search, setSearch] = useState(txParam);
   const [isScannerOpen, setIsScannerOpen] = useState(false);
   const [returnPage, setReturnPage] = useState(1);
@@ -189,6 +200,7 @@ function ReturnsContent() {
   const [returnItems, setReturnItems] = useState<Record<string, VerifyItemState>>({});
   const [returnNotes, setReturnNotes] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [busyActionId, setBusyActionId] = useState<string | null>(null);
 
   // Admin Edit Return modal state
   const [editingReturn, setEditingReturn] = useState<ReturnTxRow | null>(null);
@@ -263,13 +275,51 @@ function ReturnsContent() {
     []
   );
 
-  const loadAllData = useCallback(async () => {
-    const [loansRes, queueRes, retRes, hovRes, empRes] = await Promise.all([
+  const [correctionLoaded, setCorrectionLoaded] = useState(false);
+  const employeesLoadedRef = useRef(false);
+
+  const loadEmployeesCompact = useCallback(async () => {
+    if (employeesLoadedRef.current) return;
+    const empRes = await fetch('/api/employees?compact=1');
+    if (empRes.ok) {
+      const eJson = await empRes.json();
+      setEmployeesList(
+        ((eJson.data || []) as Array<ReturnEmployeeRef & { status?: string }>).filter(
+          (e) => e.status !== 'NONAKTIF'
+        )
+      );
+      employeesLoadedRef.current = true;
+    }
+  }, []);
+
+  const loadCorrectionData = useCallback(async () => {
+    setCorrectionLoading(true);
+    try {
+      const [retRes, hovRes] = await Promise.all([
+        fetch('/api/returns?limit=50'),
+        fetch('/api/handovers'),
+      ]);
+      if (!retRes.ok || !hovRes.ok) {
+        const failedJson = await (!retRes.ok ? retRes : hovRes).json().catch(() => ({}));
+        showToast(failedJson.error || 'Gagal memuat riwayat koreksi dari server.', 'error');
+        return;
+      }
+      const [rJson, hJson] = await Promise.all([retRes.json(), hovRes.json()]);
+      setReturnHistory(rJson.data || []);
+      setHandoversList(hJson.data || []);
+      await loadEmployeesCompact();
+      setCorrectionLoaded(true);
+    } catch {
+      showToast('Terjadi gangguan jaringan saat memuat data koreksi.', 'error');
+    } finally {
+      setCorrectionLoading(false);
+    }
+  }, [loadEmployeesCompact, showToast]);
+
+  const loadAllData = useCallback(async (includeCorrections = false) => {
+    const [loansRes, queueRes] = await Promise.all([
       fetch('/api/loans?activeOnly=true&limit=500'),
       fetch('/api/return-requests?status=MENUNGGU_VERIFIKASI_ADMIN'),
-      fetch('/api/returns?limit=50'),
-      fetch('/api/handovers'),
-      fetch('/api/employees'),
     ]);
 
     let active: ActiveLoan[] = [];
@@ -284,23 +334,8 @@ function ReturnsContent() {
       setPendingReturnQueue(qJson.data || []);
     }
 
-    if (retRes.ok) {
-      const rJson = await retRes.json();
-      setReturnHistory(rJson.data || []);
-    }
-
-    if (hovRes.ok) {
-      const hJson = await hovRes.json();
-      setHandoversList(hJson.data || []);
-    }
-
-    if (empRes.ok) {
-      const eJson = await empRes.json();
-      setEmployeesList(
-        ((eJson.data || []) as Array<ReturnEmployeeRef & { status?: string }>).filter(
-          (e) => e.status !== 'NONAKTIF'
-        )
-      );
+    if (includeCorrections) {
+      await loadCorrectionData();
     }
 
     if (!hasAppliedUrlParamRef.current) {
@@ -322,25 +357,25 @@ function ReturnsContent() {
         if (matchedEmp) handleOpenReturnModal(matchedEmp);
       }
     }
-  }, [txParam, handleOpenReturnModal]);
+  }, [txParam, handleOpenReturnModal, loadCorrectionData]);
 
   const fetchAllData = useCallback(async () => {
     setLoading(true);
     try {
-      await loadAllData();
+      await loadAllData(correctionLoaded || activeTab !== 'verify');
     } catch {
       showToast('Gagal memuat data pengembalian dan koreksi.', 'error');
     } finally {
       setLoading(false);
     }
-  }, [loadAllData, showToast]);
+  }, [activeTab, correctionLoaded, loadAllData, showToast]);
 
   useEffect(() => {
     let active = true;
     const timer = window.setTimeout(async () => {
       if (!active) return;
       try {
-        await loadAllData();
+        await loadAllData(initialTab !== 'verify');
       } catch {
         if (active) showToast('Gagal memuat data pengembalian.', 'error');
       } finally {
@@ -351,7 +386,7 @@ function ReturnsContent() {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [loadAllData, showToast]);
+  }, [initialTab, loadAllData, showToast]);
 
   const handleScanReturnCode = (rawCode: string) => {
     const code = rawCode.trim().toUpperCase();
@@ -487,6 +522,7 @@ function ReturnsContent() {
     });
     if (!ok) return;
 
+    setBusyActionId(rr.id);
     try {
       const res = await fetch(`/api/return-requests/${rr.id}`, {
         method: 'PATCH',
@@ -505,6 +541,8 @@ function ReturnsContent() {
       }
     } catch {
       showToast('Terjadi kesalahan jaringan.', 'error');
+    } finally {
+      setBusyActionId(null);
     }
   };
 
@@ -596,6 +634,7 @@ function ReturnsContent() {
     setEditLoanNotes(loan.notes || '');
     setEditLoanReason('');
     setLoanSwaps({});
+    void loadEmployeesCompact();
 
     const toolIds = Array.from(
       new Set(
@@ -673,6 +712,7 @@ function ReturnsContent() {
     });
     if (!ok) return;
 
+    setBusyActionId(loan.id);
     try {
       const res = await fetch(`/api/loans/${loan.id}`, {
         method: 'DELETE',
@@ -689,6 +729,8 @@ function ReturnsContent() {
       }
     } catch {
       showToast('Terjadi kesalahan jaringan.', 'error');
+    } finally {
+      setBusyActionId(null);
     }
   };
 
@@ -700,6 +742,7 @@ function ReturnsContent() {
     setEditHovIsUnused(Boolean(hov.isUnused || hov.usedMinutes === 0));
     setEditHovNotes(hov.conditionNotes || '');
     setEditHovReason('');
+    void loadEmployeesCompact();
   };
 
   const handleSaveHandoverEdit = async (e: React.FormEvent) => {
@@ -770,6 +813,7 @@ function ReturnsContent() {
     });
     if (!ok) return;
 
+    setBusyActionId(hov.id);
     try {
       const res = await fetch(`/api/handovers/${hov.id}`, {
         method: 'PATCH',
@@ -788,12 +832,14 @@ function ReturnsContent() {
       }
     } catch {
       showToast('Terjadi kesalahan jaringan.', 'error');
+    } finally {
+      setBusyActionId(null);
     }
   };
 
-  const filteredLoans = activeLoans.filter((l) => {
+  const filteredLoans = useMemo(() => {
     const q = search.toLowerCase();
-    return (
+    return activeLoans.filter((l) => (
       l.transactionNumber.toLowerCase().includes(q) ||
       l.employee?.name.toLowerCase().includes(q) ||
       l.employee?.nik.toLowerCase().includes(q) ||
@@ -806,14 +852,25 @@ function ReturnsContent() {
           it.currentHolder?.nik?.toLowerCase().includes(q) ||
           it.currentHolder?.employeeCode?.toLowerCase().includes(q)
       )
-    );
-  });
+    ));
+  }, [activeLoans, search]);
 
   const totalReturnPages = Math.ceil(filteredLoans.length / returnPageSize) || 1;
-  const paginatedReturns = filteredLoans.slice(
-    (returnPage - 1) * returnPageSize,
-    returnPage * returnPageSize
+  const paginatedReturns = useMemo(
+    () =>
+      filteredLoans.slice(
+        (returnPage - 1) * returnPageSize,
+        returnPage * returnPageSize
+      ),
+    [filteredLoans, returnPage, returnPageSize]
   );
+
+  const handleSelectTab = (tab: ReturnsTab) => {
+    setActiveTab(tab);
+    if (tab !== 'verify' && !correctionLoaded) {
+      void loadCorrectionData();
+    }
+  };
 
   return (
     <div className="space-y-4 pb-4">
@@ -840,7 +897,7 @@ function ReturnsContent() {
       <div className="flex border-b border-slate-200 gap-1 overflow-x-auto text-xs">
         <button
           type="button"
-          onClick={() => setActiveTab('verify')}
+          onClick={() => handleSelectTab('verify')}
           className={`px-3.5 py-2 font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
             activeTab === 'verify'
               ? 'border-[#1E40AF] text-[#1E40AF]'
@@ -852,18 +909,18 @@ function ReturnsContent() {
         </button>
         <button
           type="button"
-          onClick={() => setActiveTab('edit_returns')}
+          onClick={() => handleSelectTab('edit_returns')}
           className={`px-3.5 py-2 font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
             activeTab === 'edit_returns'
               ? 'border-[#1E40AF] text-[#1E40AF]'
               : 'border-transparent text-slate-600 hover:text-slate-900'
           }`}
         >
-          Koreksi Pengembalian ({returnHistory.length})
+          Koreksi Pengembalian{correctionLoaded ? ` (${returnHistory.length})` : ''}
         </button>
         <button
           type="button"
-          onClick={() => setActiveTab('edit_loans')}
+          onClick={() => handleSelectTab('edit_loans')}
           className={`px-3.5 py-2 font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
             activeTab === 'edit_loans'
               ? 'border-[#1E40AF] text-[#1E40AF]'
@@ -874,14 +931,14 @@ function ReturnsContent() {
         </button>
         <button
           type="button"
-          onClick={() => setActiveTab('edit_handovers')}
+          onClick={() => handleSelectTab('edit_handovers')}
           className={`px-3.5 py-2 font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
             activeTab === 'edit_handovers'
               ? 'border-[#1E40AF] text-[#1E40AF]'
               : 'border-transparent text-slate-600 hover:text-slate-900'
           }`}
         >
-          Koreksi Pergantian Shift ({handoversList.length})
+          Koreksi Pergantian Shift{correctionLoaded ? ` (${handoversList.length})` : ''}
         </button>
       </div>
 
@@ -937,10 +994,11 @@ function ReturnsContent() {
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
                         <button
                           type="button"
+                          disabled={busyActionId === rr.id}
                           onClick={() => handleRejectOperatorReturn(rr)}
-                          className="min-h-[40px] sm:min-h-0 px-3 py-1.5 text-xs font-semibold text-[#991B1B] bg-white border border-slate-300 hover:bg-red-50 rounded cursor-pointer"
+                          className="min-h-[40px] sm:min-h-0 px-3 py-1.5 text-xs font-semibold text-[#991B1B] bg-white border border-slate-300 hover:bg-red-50 rounded cursor-pointer disabled:opacity-50"
                         >
-                          Tolak
+                          {busyActionId === rr.id ? 'Menolak...' : 'Tolak'}
                         </button>
                         <button
                           type="button"
@@ -998,7 +1056,7 @@ function ReturnsContent() {
                 className="px-3 py-1.5 text-xs font-semibold text-[#1E40AF] bg-white border border-[#1E40AF] hover:bg-blue-50 rounded transition-colors flex items-center justify-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap"
               >
                 <ScanBarcode className="w-3.5 h-3.5" />
-                <span>Scan Barcode Unit</span>
+                <span>Kamera Barcode</span>
               </button>
             </div>
             <span className="text-xs text-slate-600 font-medium tabular-nums">
@@ -1197,39 +1255,23 @@ function ReturnsContent() {
             )}
           </div>
 
-          {filteredLoans.length > returnPageSize && (
-            <div className="flex items-center justify-between text-xs text-slate-600 pt-1">
-              <span>
-                Halaman <strong className="text-slate-900">{returnPage}</strong> dari{' '}
-                <strong className="text-slate-900">{totalReturnPages}</strong> ({filteredLoans.length} total transaksi)
-              </span>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setReturnPage((p) => Math.max(1, p - 1))}
-                  disabled={returnPage <= 1}
-                  className="px-2.5 py-1 rounded border border-slate-300 hover:bg-slate-100 disabled:opacity-30 cursor-pointer"
-                >
-                  &lt;
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setReturnPage((p) => Math.min(totalReturnPages, p + 1))}
-                  disabled={returnPage >= totalReturnPages}
-                  className="px-2.5 py-1 rounded border border-slate-300 hover:bg-slate-100 disabled:opacity-30 cursor-pointer"
-                >
-                  &gt;
-                </button>
-              </div>
-            </div>
-          )}
+          <Pagination
+            currentPage={returnPage}
+            totalPages={totalReturnPages}
+            totalItems={filteredLoans.length}
+            pageSize={returnPageSize}
+            onPageChange={setReturnPage}
+            itemName="transaksi"
+          />
         </div>
       )}
 
       {/* TAB 2: KOREKSI PENGEMBALIAN */}
       {activeTab === 'edit_returns' && (
         <div className="bg-white border border-slate-200 rounded overflow-hidden">
-          {returnHistory.length === 0 ? (
+          {correctionLoading && !correctionLoaded ? (
+            <SkeletonTable rows={5} cols={6} className="p-2" />
+          ) : returnHistory.length === 0 ? (
             <EmptyState
               title="Belum Ada Transaksi Pengembalian"
               description="Riwayat pengembalian yang sudah diverifikasi akan muncul di sini untuk dikoreksi jika ada salah input."
@@ -1402,10 +1444,11 @@ function ReturnsContent() {
                         {!hasReturned && (
                           <button
                             type="button"
+                            disabled={busyActionId === loan.id}
                             onClick={() => handleCancelActiveLoan(loan)}
-                            className="min-h-[42px] px-3.5 py-1.5 text-xs font-semibold text-[#991B1B] bg-white border border-slate-300 hover:bg-red-50 rounded cursor-pointer"
+                            className="min-h-[42px] px-3.5 py-1.5 text-xs font-semibold text-[#991B1B] bg-white border border-slate-300 hover:bg-red-50 rounded cursor-pointer disabled:opacity-50"
                           >
-                            Batalkan
+                            {busyActionId === loan.id ? 'Membatalkan...' : 'Batalkan'}
                           </button>
                         )}
                       </div>
@@ -1460,10 +1503,11 @@ function ReturnsContent() {
                             {!hasReturned && (
                               <button
                                 type="button"
+                                disabled={busyActionId === loan.id}
                                 onClick={() => handleCancelActiveLoan(loan)}
-                                className="px-3 py-1 text-xs font-semibold text-[#991B1B] bg-white border border-slate-300 hover:bg-red-50 rounded cursor-pointer"
+                                className="px-3 py-1 text-xs font-semibold text-[#991B1B] bg-white border border-slate-300 hover:bg-red-50 rounded cursor-pointer disabled:opacity-50"
                               >
-                                Batalkan
+                                {busyActionId === loan.id ? 'Membatalkan...' : 'Batalkan'}
                               </button>
                             )}
                           </td>
@@ -1481,7 +1525,9 @@ function ReturnsContent() {
       {/* TAB 4: KOREKSI PERGANTIAN SHIFT */}
       {activeTab === 'edit_handovers' && (
         <div className="bg-white border border-slate-200 rounded overflow-hidden">
-          {handoversList.length === 0 ? (
+          {correctionLoading && !correctionLoaded ? (
+            <SkeletonTable rows={5} cols={6} className="p-2" />
+          ) : handoversList.length === 0 ? (
             <EmptyState
               title="Belum Ada Riwayat Pergantian Shift"
               description="Catatan oper shift antar operator akan tampil di sini untuk dikoreksi bila terjadi salah input."
@@ -1528,10 +1574,11 @@ function ReturnsContent() {
                       {(hov.status === 'PENDING' || hov.status === 'ACCEPTED') && (
                         <button
                           type="button"
+                          disabled={busyActionId === hov.id}
                           onClick={() => handleRevertHandover(hov)}
-                          className="min-h-[42px] px-3.5 py-1.5 text-xs font-semibold text-[#991B1B] bg-white border border-slate-300 hover:bg-red-50 rounded cursor-pointer"
+                          className="min-h-[42px] px-3.5 py-1.5 text-xs font-semibold text-[#991B1B] bg-white border border-slate-300 hover:bg-red-50 rounded cursor-pointer disabled:opacity-50"
                         >
-                          Batalkan
+                          {busyActionId === hov.id ? 'Membatalkan...' : 'Batalkan'}
                         </button>
                       )}
                     </div>
@@ -1598,10 +1645,11 @@ function ReturnsContent() {
                           {(hov.status === 'PENDING' || hov.status === 'ACCEPTED') && (
                             <button
                               type="button"
+                              disabled={busyActionId === hov.id}
                               onClick={() => handleRevertHandover(hov)}
-                              className="px-3 py-1 text-xs font-semibold text-[#991B1B] bg-white border border-slate-300 hover:bg-red-50 rounded cursor-pointer"
+                              className="px-3 py-1 text-xs font-semibold text-[#991B1B] bg-white border border-slate-300 hover:bg-red-50 rounded cursor-pointer disabled:opacity-50"
                             >
-                              Batalkan
+                              {busyActionId === hov.id ? 'Membatalkan...' : 'Batalkan'}
                             </button>
                           )}
                         </td>
@@ -1616,15 +1664,14 @@ function ReturnsContent() {
       )}
 
       {/* MODAL 1: VERIFIKASI PENGEMBALIAN FISIK */}
-      {selectedLoan && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/40 backdrop-blur-xs"
-          onClick={() => setSelectedLoan(null)}
-        >
-          <div
-            className="bg-white rounded border border-slate-200 shadow-xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
+      <ModalDialog
+        isOpen={Boolean(selectedLoan)}
+        onClose={() => setSelectedLoan(null)}
+        preventClose={isSubmitting}
+        maxWidthClass="max-w-2xl"
+      >
+        {selectedLoan && (
+          <>
             <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 bg-slate-50 shrink-0">
               <h2 className="text-sm font-bold font-heading text-slate-900">
                 Verifikasi Pengembalian Fisik
@@ -1684,23 +1731,26 @@ function ReturnsContent() {
                           <span className="text-xs text-slate-600">dari {remaining} unit</span>
                         </div>
 
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
                           <label className="text-xs text-slate-700 font-semibold shrink-0">Kondisi</label>
-                          <select
-                            value={currentVal.condition}
-                            onChange={(e) =>
-                              setReturnItems({
-                                ...returnItems,
-                                [item.id]: { ...currentVal, condition: e.target.value },
-                              })
-                            }
-                            className="flex-1 bg-white border border-slate-300 rounded px-2.5 py-1.5 text-xs font-semibold text-slate-800 focus:outline-none focus:border-[#1E40AF] cursor-pointer"
-                          >
-                            <option value="BAIK">Baik (Siap Pakai)</option>
-                            <option value="PERLU_ASAH">Perlu Asah (Kritis)</option>
-                            <option value="RUSAK">Rusak / Perlu Servis</option>
-                            <option value="HILANG">Hilang</option>
-                          </select>
+                          <div className="flex-1 min-w-0">
+                            <ResponsiveSelect
+                              ariaLabel={`Kondisi barang ${item.tool?.name || item.inventory?.name || ''}`}
+                              value={currentVal.condition}
+                              onChange={(val) =>
+                                setReturnItems({
+                                  ...returnItems,
+                                  [item.id]: { ...currentVal, condition: val },
+                                })
+                              }
+                              options={[
+                                { value: 'BAIK', label: 'Baik (Siap Pakai)' },
+                                { value: 'PERLU_ASAH', label: 'Perlu Asah (Kritis)' },
+                                { value: 'RUSAK', label: 'Rusak / Perlu Servis' },
+                                { value: 'HILANG', label: 'Hilang' },
+                              ]}
+                            />
+                          </div>
                         </div>
                       </div>
 
@@ -1768,20 +1818,19 @@ function ReturnsContent() {
                 </button>
               </div>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </ModalDialog>
 
       {/* MODAL 2: KOREKSI PENGEMBALIAN */}
-      {editingReturn && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40"
-          onClick={() => setEditingReturn(null)}
-        >
-          <div
-            className="bg-white rounded border border-slate-200 shadow-xl max-w-lg w-full max-h-[90vh] flex flex-col overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
+      <ModalDialog
+        isOpen={Boolean(editingReturn)}
+        onClose={() => setEditingReturn(null)}
+        preventClose={isSubmitting}
+        maxWidthClass="max-w-lg"
+      >
+        {editingReturn && (
+          <>
             <div className="px-5 py-3 border-b border-slate-200 bg-slate-50">
               <h2 className="text-sm font-bold font-heading text-slate-900">
                 Koreksi Pengembalian {editingReturn.returnNumber}
@@ -1791,19 +1840,20 @@ function ReturnsContent() {
               </p>
             </div>
             <form onSubmit={handleSaveReturnEdit} className="p-5 space-y-4 text-xs overflow-y-auto">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="min-w-0">
                   <label className="block font-semibold text-slate-700 mb-1">Kondisi Akhir *</label>
-                  <select
+                  <ResponsiveSelect
+                    ariaLabel="Kondisi Akhir Pengembalian"
                     value={editRetCondition}
-                    onChange={(e) => setEditRetCondition(e.target.value)}
-                    className="w-full bg-white border border-slate-300 rounded px-2.5 py-2 font-semibold"
-                  >
-                    <option value="BAIK">BAIK</option>
-                    <option value="PERLU_ASAH">PERLU_ASAH</option>
-                    <option value="RUSAK">RUSAK</option>
-                    <option value="HILANG">HILANG</option>
-                  </select>
+                    onChange={setEditRetCondition}
+                    options={[
+                      { value: 'BAIK', label: 'BAIK' },
+                      { value: 'PERLU_ASAH', label: 'PERLU_ASAH' },
+                      { value: 'RUSAK', label: 'RUSAK' },
+                      { value: 'HILANG', label: 'HILANG' },
+                    ]}
+                  />
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Jumlah Unit *</label>
@@ -1884,20 +1934,19 @@ function ReturnsContent() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </ModalDialog>
 
       {/* MODAL 3: KOREKSI PEMINJAMAN AKTIF */}
-      {editingLoan && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40"
-          onClick={() => setEditingLoan(null)}
-        >
-          <div
-            className="bg-white rounded border border-slate-200 shadow-xl max-w-lg w-full max-h-[90vh] flex flex-col overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
+      <ModalDialog
+        isOpen={Boolean(editingLoan)}
+        onClose={() => setEditingLoan(null)}
+        preventClose={isSubmitting}
+        maxWidthClass="max-w-lg"
+      >
+        {editingLoan && (
+          <>
             <div className="px-5 py-3 border-b border-slate-200 bg-slate-50">
               <h2 className="text-sm font-bold font-heading text-slate-900">
                 Koreksi Peminjaman {editingLoan.transactionNumber}
@@ -1906,17 +1955,20 @@ function ReturnsContent() {
             <form onSubmit={handleSaveLoanEdit} className="p-5 space-y-4 text-xs overflow-y-auto">
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Peminjam *</label>
-                <select
+                <ResponsiveSelect
+                  ariaLabel="Pilih Peminjam"
                   value={editLoanEmployeeId}
-                  onChange={(e) => setEditLoanEmployeeId(e.target.value)}
-                  className="w-full bg-white border border-slate-300 rounded px-3 py-2 font-semibold"
-                >
-                  {employeesList.map((emp) => (
-                    <option key={emp.id} value={emp.id}>
-                      {emp.name} ({emp.nik}) | {emp.department}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setEditLoanEmployeeId}
+                  placeholder="Pilih karyawan peminjam..."
+                  searchable={employeesList.length > 6}
+                  searchPlaceholder="Cari nama, NIK, atau departemen..."
+                  options={employeesList.map((emp) => ({
+                    value: emp.id,
+                    label: emp.name,
+                    subLabel: `${emp.employeeCode ? `${emp.employeeCode} · ` : ''}${emp.nik} · ${emp.department}`,
+                    searchText: `${emp.employeeCode || ''} ${emp.nik} ${emp.department}`,
+                  }))}
+                />
               </div>
 
               <div>
@@ -2013,20 +2065,19 @@ function ReturnsContent() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </ModalDialog>
 
       {/* MODAL 4: KOREKSI PERGANTIAN SHIFT */}
-      {editingHandover && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40"
-          onClick={() => setEditingHandover(null)}
-        >
-          <div
-            className="bg-white rounded border border-slate-200 shadow-xl max-w-lg w-full max-h-[90vh] flex flex-col overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
+      <ModalDialog
+        isOpen={Boolean(editingHandover)}
+        onClose={() => setEditingHandover(null)}
+        preventClose={isSubmitting}
+        maxWidthClass="max-w-lg"
+      >
+        {editingHandover && (
+          <>
             <div className="px-5 py-3 border-b border-slate-200 bg-slate-50">
               <h2 className="text-sm font-bold font-heading text-slate-900">
                 Koreksi Pergantian Shift {editingHandover.handoverNumber}
@@ -2038,19 +2089,22 @@ function ReturnsContent() {
             <form onSubmit={handleSaveHandoverEdit} className="p-5 space-y-4 text-xs overflow-y-auto">
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Operator Penerima *</label>
-                <select
+                <ResponsiveSelect
+                  ariaLabel="Pilih Operator Penerima"
                   value={editHovToEmpId}
-                  onChange={(e) => setEditHovToEmpId(e.target.value)}
-                  className="w-full bg-white border border-slate-300 rounded px-3 py-2 font-semibold"
-                >
-                  {employeesList
+                  onChange={setEditHovToEmpId}
+                  placeholder="Pilih operator penerima..."
+                  searchable={employeesList.length > 6}
+                  searchPlaceholder="Cari nama, NIK, atau shift..."
+                  options={employeesList
                     .filter((e) => e.id !== editingHandover.fromEmployee.id)
-                    .map((emp) => (
-                      <option key={emp.id} value={emp.id}>
-                        {emp.name} ({emp.nik}) | {emp.shift || emp.department}
-                      </option>
-                    ))}
-                </select>
+                    .map((emp) => ({
+                      value: emp.id,
+                      label: emp.name,
+                      subLabel: `${emp.employeeCode ? `${emp.employeeCode} · ` : ''}${emp.nik} · ${emp.shift || emp.department}`,
+                      searchText: `${emp.employeeCode || ''} ${emp.nik} ${emp.department}`,
+                    }))}
+                />
               </div>
 
               <div className="pt-2 border-t border-slate-200">
@@ -2105,9 +2159,9 @@ function ReturnsContent() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </ModalDialog>
 
       {isScannerOpen && (
         <BarcodeScannerModal
@@ -2118,6 +2172,7 @@ function ReturnsContent() {
             handleScanReturnCode(code);
           }}
           title="Pindai Barcode Unit Pengembalian"
+          defaultMode="CAMERA"
         />
       )}
     </div>

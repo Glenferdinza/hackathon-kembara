@@ -15,11 +15,11 @@ export async function GET() {
       { status: 200 }
     );
   } catch (err) {
+    console.error('[api/health GET]', err);
     return NextResponse.json(
       {
         status: 'error',
         database: 'disconnected',
-        error: String(err),
         timestamp: new Date().toISOString(),
       },
       { status: 503 }

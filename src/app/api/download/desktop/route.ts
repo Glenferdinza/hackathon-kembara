@@ -6,68 +6,15 @@ import bcrypt from 'bcryptjs';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { ensureDefaultUsers, getSession } from '@/lib/auth';
+import { checkRateLimit, clearRateLimit, recordFailedRateLimit } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 
 const TOKEN_TTL_MS = 5 * 60 * 1000;
 const GATE_TOKEN_TTL_MS = 10 * 60 * 1000;
-const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
-const RATE_LIMIT_MAX_ATTEMPTS = 5;
 const DEFAULT_GITHUB_LATEST_API =
   'https://api.github.com/repos/Glenferdinza/hackathon-kembara/releases/latest';
 const DEV_FALLBACK_DOWNLOAD_SECRET = 'ypti-erp-desktop-download-fallback-secret';
-
-const failedAttemptStore = new Map<string, { count: number; resetAt: number }>();
-
-function extractClientIp(request: Request): string {
-  const fwd = request.headers.get('x-forwarded-for');
-  if (fwd) {
-    const first = fwd.split(',')[0]?.trim();
-    if (first) return first;
-  }
-  const realIp = request.headers.get('x-real-ip')?.trim();
-  return realIp || 'unknown';
-}
-
-function buildRateLimitKey(request: Request, email: string): string {
-  return `${extractClientIp(request)}::${email.trim().toLowerCase() || 'anonymous'}`;
-}
-
-function checkRateLimit(key: string): { blocked: boolean; retryAfterSec: number } {
-  const now = Date.now();
-  const entry = failedAttemptStore.get(key);
-  if (!entry) return { blocked: false, retryAfterSec: 0 };
-  if (now >= entry.resetAt) {
-    failedAttemptStore.delete(key);
-    return { blocked: false, retryAfterSec: 0 };
-  }
-  if (entry.count >= RATE_LIMIT_MAX_ATTEMPTS) {
-    return {
-      blocked: true,
-      retryAfterSec: Math.max(1, Math.ceil((entry.resetAt - now) / 1000)),
-    };
-  }
-  return { blocked: false, retryAfterSec: 0 };
-}
-
-function recordFailedAttempt(key: string): void {
-  const now = Date.now();
-  if (failedAttemptStore.size > 1000) {
-    for (const [k, v] of failedAttemptStore.entries()) {
-      if (now >= v.resetAt) failedAttemptStore.delete(k);
-    }
-  }
-  const existing = failedAttemptStore.get(key);
-  if (!existing || now >= existing.resetAt) {
-    failedAttemptStore.set(key, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
-  } else {
-    existing.count += 1;
-  }
-}
-
-function clearFailedAttempts(key: string): void {
-  failedAttemptStore.delete(key);
-}
 
 interface DownloadTokenPayload {
   uid: string;
@@ -279,8 +226,10 @@ export async function POST(request: Request) {
         );
       }
 
-      const rateKey = buildRateLimitKey(request, email);
-      const limitCheck = checkRateLimit(rateKey);
+      const limitCheck = checkRateLimit('desktop-gate', request, email, {
+        maxAttempts: 5,
+        accountMaxAttempts: 8,
+      });
       if (limitCheck.blocked) {
         return NextResponse.json(
           {
@@ -288,7 +237,10 @@ export async function POST(request: Request) {
               limitCheck.retryAfterSec / 60
             )} menit.`,
           },
-          { status: 429 }
+          {
+            status: 429,
+            headers: { 'Retry-After': String(limitCheck.retryAfterSec) },
+          }
         );
       }
 
@@ -297,7 +249,7 @@ export async function POST(request: Request) {
       });
 
       if (!candidate || candidate.status === 'NONAKTIF') {
-        recordFailedAttempt(rateKey);
+        recordFailedRateLimit('desktop-gate', request, email);
         return NextResponse.json(
           { error: 'Akun Admin tidak ditemukan atau berstatus nonaktif.' },
           { status: 401 }
@@ -305,7 +257,7 @@ export async function POST(request: Request) {
       }
 
       if (candidate.role !== 'SUPER_ADMIN' && candidate.role !== 'ADMIN') {
-        recordFailedAttempt(rateKey);
+        recordFailedRateLimit('desktop-gate', request, email);
         return NextResponse.json(
           { error: 'Halaman distribusi internal ini hanya dapat dibuka oleh Admin atau Super Admin.' },
           { status: 403 }
@@ -314,14 +266,14 @@ export async function POST(request: Request) {
 
       const valid = await bcrypt.compare(password, candidate.passwordHash);
       if (!valid) {
-        recordFailedAttempt(rateKey);
+        recordFailedRateLimit('desktop-gate', request, email);
         return NextResponse.json(
           { error: 'Kata sandi Admin tidak sesuai.' },
           { status: 401 }
         );
       }
 
-      clearFailedAttempts(rateKey);
+      clearRateLimit('desktop-gate', request, email);
       const gateExp = Date.now() + GATE_TOKEN_TTL_MS;
       const issuedGateToken = createAdminGateToken({
         uid: candidate.id,
@@ -377,8 +329,10 @@ export async function POST(request: Request) {
         );
       }
 
-      const rateKey = buildRateLimitKey(request, email);
-      const limitCheck = checkRateLimit(rateKey);
+      const limitCheck = checkRateLimit('desktop-exe', request, email, {
+        maxAttempts: 5,
+        accountMaxAttempts: 8,
+      });
       if (limitCheck.blocked) {
         return NextResponse.json(
           {
@@ -386,7 +340,10 @@ export async function POST(request: Request) {
               limitCheck.retryAfterSec / 60
             )} menit.`,
           },
-          { status: 429 }
+          {
+            status: 429,
+            headers: { 'Retry-After': String(limitCheck.retryAfterSec) },
+          }
         );
       }
 
@@ -400,7 +357,7 @@ export async function POST(request: Request) {
       });
 
       if (!candidate || candidate.status === 'NONAKTIF') {
-        recordFailedAttempt(rateKey);
+        recordFailedRateLimit('desktop-exe', request, email);
         return NextResponse.json(
           { error: 'Akun Admin tidak ditemukan atau berstatus nonaktif.' },
           { status: 401 }
@@ -408,7 +365,7 @@ export async function POST(request: Request) {
       }
 
       if (candidate.role !== 'SUPER_ADMIN' && candidate.role !== 'ADMIN') {
-        recordFailedAttempt(rateKey);
+        recordFailedRateLimit('desktop-exe', request, email);
         return NextResponse.json(
           {
             error:
@@ -420,14 +377,14 @@ export async function POST(request: Request) {
 
       const isValidPassword = await bcrypt.compare(password, candidate.passwordHash);
       if (!isValidPassword) {
-        recordFailedAttempt(rateKey);
+        recordFailedRateLimit('desktop-exe', request, email);
         return NextResponse.json(
           { error: 'Kata sandi verifikasi tidak sesuai.' },
           { status: 401 }
         );
       }
 
-      clearFailedAttempts(rateKey);
+      clearRateLimit('desktop-exe', request, email);
       authorizedUser = candidate;
     }
 

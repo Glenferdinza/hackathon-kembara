@@ -3,6 +3,23 @@ import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
 import * as XLSX from 'xlsx';
 
+function sanitizeExcelCell(val: unknown): string | number {
+  if (typeof val === 'number') return val;
+  const s = String(val ?? '');
+  if (!s) return s;
+  return /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+}
+
+function sanitizeExcelRows(rows: Record<string, string | number>[]): Record<string, string | number>[] {
+  return rows.map((row) => {
+    const next: Record<string, string | number> = {};
+    for (const [k, v] of Object.entries(row)) {
+      next[k] = sanitizeExcelCell(v);
+    }
+    return next;
+  });
+}
+
 export async function GET(request: Request) {
   try {
     const session = await getSession();
@@ -34,7 +51,22 @@ export async function GET(request: Request) {
     // 1. Sheet Tools
     if (type === 'all' || type === 'tools') {
       const tools = await prisma.tool.findMany({
-        include: { category: true },
+        select: {
+          code: true,
+          name: true,
+          specifications: true,
+          unit: true,
+          maxLifeMinutes: true,
+          totalStock: true,
+          availableStock: true,
+          borrowedStock: true,
+          repairStock: true,
+          scrapStock: true,
+          location: true,
+          condition: true,
+          status: true,
+          category: { select: { name: true } },
+        },
         orderBy: { code: 'asc' },
       });
 
@@ -56,14 +88,30 @@ export async function GET(request: Request) {
         'STATUS': t.status,
       }));
 
-      const wsTools = XLSX.utils.json_to_sheet(toolRows);
+      const wsTools = XLSX.utils.json_to_sheet(sanitizeExcelRows(toolRows));
       XLSX.utils.book_append_sheet(workbook, wsTools, 'Master Tool');
     }
 
     // 2. Sheet Inventaris
     if (type === 'all' || type === 'inventories') {
       const inventories = await prisma.inventory.findMany({
-        include: { category: true },
+        select: {
+          code: true,
+          name: true,
+          brand: true,
+          model: true,
+          serialNumber: true,
+          trackingType: true,
+          unit: true,
+          totalStock: true,
+          availableStock: true,
+          borrowedStock: true,
+          repairStock: true,
+          location: true,
+          condition: true,
+          status: true,
+          category: { select: { name: true } },
+        },
         orderBy: { code: 'asc' },
       });
 
@@ -86,7 +134,7 @@ export async function GET(request: Request) {
         'STATUS': i.status,
       }));
 
-      const wsInv = XLSX.utils.json_to_sheet(invRows);
+      const wsInv = XLSX.utils.json_to_sheet(sanitizeExcelRows(invRows));
       XLSX.utils.book_append_sheet(workbook, wsInv, 'Master Inventaris');
     }
 
@@ -101,11 +149,20 @@ export async function GET(request: Request) {
                 expectedReturnDate: { lt: now },
               }
             : undefined,
-        include: {
-          employee: true,
-          admin: true,
+        select: {
+          transactionNumber: true,
+          loanDate: true,
+          expectedReturnDate: true,
+          status: true,
+          purpose: true,
+          employee: { select: { nik: true, name: true, department: true, phone: true } },
+          admin: { select: { name: true } },
           items: {
-            include: { tool: true, inventory: true },
+            select: {
+              quantity: true,
+              tool: { select: { code: true } },
+              inventory: { select: { code: true } },
+            },
           },
         },
         orderBy: { loanDate: 'desc' },
@@ -141,7 +198,7 @@ export async function GET(request: Request) {
         };
       });
 
-      const wsLoans = XLSX.utils.json_to_sheet(loanRows);
+      const wsLoans = XLSX.utils.json_to_sheet(sanitizeExcelRows(loanRows));
       XLSX.utils.book_append_sheet(workbook, wsLoans, 'Riwayat Transaksi');
     }
 
@@ -196,7 +253,7 @@ export async function GET(request: Request) {
         };
       });
 
-      const wsUsage = XLSX.utils.json_to_sheet(usageRows);
+      const wsUsage = XLSX.utils.json_to_sheet(sanitizeExcelRows(usageRows));
       XLSX.utils.book_append_sheet(workbook, wsUsage, 'Pemakaian Live Time');
     }
 
@@ -211,6 +268,7 @@ export async function GET(request: Request) {
       },
     });
   } catch (err) {
-    return NextResponse.json({ error: 'Gagal mengekspor file Excel: ' + String(err) }, { status: 500 });
+    console.error('[api/excel/export GET]', err);
+    return NextResponse.json({ error: 'Gagal mengekspor data laporan Excel.' }, { status: 500 });
   }
 }

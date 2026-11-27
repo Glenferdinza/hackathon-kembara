@@ -1,8 +1,19 @@
 import { NextResponse } from 'next/server';
 import * as XLSX from 'xlsx';
+import { getSession } from '@/lib/auth';
 
 export async function GET(request: Request) {
   try {
+    const session = await getSession();
+    if (!session || !session.id) {
+      return NextResponse.json({ error: 'Akses ditolak. Sesi autentikasi tidak valid.' }, { status: 401 });
+    }
+    if (session.role === 'OPERATOR') {
+      return NextResponse.json(
+        { error: 'Akses ditolak. Unduhan template Excel khusus Admin Tool Room.' },
+        { status: 403 }
+      );
+    }
     const { searchParams } = new URL(request.url);
     const type = searchParams.get('type') || 'tool';
 

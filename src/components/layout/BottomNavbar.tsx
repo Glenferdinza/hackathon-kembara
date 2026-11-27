@@ -4,11 +4,8 @@ import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
-  ArrowLeftRight,
   ClipboardList,
-  FilePlus2,
   Home,
-  LayoutDashboard,
   RotateCcw,
   ScanBarcode,
   type LucideIcon,
@@ -17,7 +14,6 @@ import {
 interface BottomNavbarProps {
   userRole: string;
   pendingRequestsCount?: number;
-  operatorPendingCount?: number;
 }
 
 interface NavTabItem {
@@ -30,77 +26,45 @@ interface NavTabItem {
 
 function isRouteMatch(pathname: string, href: string): boolean {
   if (href === '/') return pathname === '/';
-  if (href === '/operator') return pathname === '/operator';
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
 export function BottomNavbar({
   userRole,
   pendingRequestsCount = 0,
-  operatorPendingCount = 0,
 }: BottomNavbarProps) {
   const pathname = usePathname();
-  const isOperator = userRole === 'OPERATOR';
-
-  if (isOperator) {
+  if (userRole === 'OPERATOR') {
     return null;
   }
 
-  const tabs: NavTabItem[] = isOperator
-    ? [
-        {
-          key: 'operator-dashboard',
-          label: 'Beranda',
-          href: '/operator',
-          count: operatorPendingCount,
-          icon: LayoutDashboard,
-        },
-        {
-          key: 'operator-request',
-          label: 'Pinjam',
-          href: '/operator/request',
-          icon: FilePlus2,
-        },
-        {
-          key: 'operator-return',
-          label: 'Kembali',
-          href: '/operator/return',
-          icon: RotateCcw,
-        },
-        {
-          key: 'operator-handover',
-          label: 'Oper Shift',
-          href: '/operator/handover',
-          icon: ArrowLeftRight,
-        },
-      ]
-    : [
-        {
-          key: 'admin-home',
-          label: 'Beranda',
-          href: '/',
-          icon: Home,
-        },
-        {
-          key: 'admin-scan',
-          label: 'Scan',
-          href: '/scan-tool',
-          icon: ScanBarcode,
-        },
-        {
-          key: 'admin-requests',
-          label: 'Request',
-          href: '/requests',
-          count: pendingRequestsCount,
-          icon: ClipboardList,
-        },
-        {
-          key: 'admin-returns',
-          label: 'Kembali',
-          href: '/returns',
-          icon: RotateCcw,
-        },
-      ];
+  const tabs: NavTabItem[] = [
+    {
+      key: 'admin-home',
+      label: 'Beranda',
+      href: '/',
+      icon: Home,
+    },
+    {
+      key: 'admin-scan',
+      label: 'Scan',
+      href: '/scan-tool',
+      icon: ScanBarcode,
+    },
+    {
+      key: 'admin-requests',
+      label: 'Request',
+      href: '/requests',
+      count: pendingRequestsCount,
+      icon: ClipboardList,
+    },
+    {
+      key: 'admin-returns',
+      label: 'Kembali',
+      href: '/returns',
+      icon: RotateCcw,
+    },
+  ];
 
   return (
     <nav

@@ -6,85 +6,25 @@ import Image from 'next/image';
 import { AppShell } from '@/components/layout/AppShell';
 import { SkeletonTable } from '@/components/ui/SkeletonTable';
 import { Download, Smartphone, CheckCircle2 } from 'lucide-react';
+import { usePwaInstall } from '@/hooks/usePwaInstall';
+import { fetchAuthSessionCached } from '@/lib/dashboard-client';
 
-interface BeforeInstallPromptEvent extends Event {
-  prompt: () => Promise<void>;
-  userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
-}
-
-interface SessionUser {
-  id: string;
-  name: string;
-  email: string;
-  role: string;
-}
-
-function OperatorPwaContent({ isAuthenticated }: { isAuthenticated: boolean }) {
-  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-  const [pwaInstalled, setPwaInstalled] = useState(false);
-  const [installingPwa, setInstallingPwa] = useState(false);
-  const [installFeedback, setInstallFeedback] = useState('');
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-
-    const mediaQuery = window.matchMedia('(display-mode: standalone)');
-    const syncDisplayMode = () => {
-      const iosStandalone =
-        (window.navigator as Navigator & { standalone?: boolean }).standalone === true;
-      if (mediaQuery.matches || iosStandalone) {
-        setPwaInstalled(true);
-      }
-    };
-
-    const timer = window.setTimeout(syncDisplayMode, 0);
-
-    const handleBeforeInstallPrompt = (e: Event) => {
-      e.preventDefault();
-      setDeferredPrompt(e as BeforeInstallPromptEvent);
-    };
-
-    const handleAppInstalled = () => {
-      setDeferredPrompt(null);
-      setPwaInstalled(true);
-      setInstallFeedback('Aplikasi Portal Operator berhasil dipasang di layar utama.');
-    };
-
-    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
-    window.addEventListener('appinstalled', handleAppInstalled);
-    mediaQuery.addEventListener('change', syncDisplayMode);
-
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
-      window.removeEventListener('appinstalled', handleAppInstalled);
-      mediaQuery.removeEventListener('change', syncDisplayMode);
-    };
-  }, []);
-
-  const handleInstallPwa = async () => {
-    if (!deferredPrompt) return;
-    setInstallingPwa(true);
-    setInstallFeedback('');
-    try {
-      await deferredPrompt.prompt();
-      const choice = await deferredPrompt.userChoice;
-      if (choice.outcome === 'accepted') {
-        setInstallFeedback('Pemasangan aplikasi Portal Operator diterima oleh browser.');
-      } else {
-        setInstallFeedback('Pemasangan dibatalkan. Anda dapat memasang kapan saja dari menu browser.');
-      }
-      setDeferredPrompt(null);
-    } catch {
-      setInstallFeedback('Browser tidak memunculkan dialog pemasangan otomatis.');
-    } finally {
-      setInstallingPwa(false);
-    }
-  };
+function OperatorPwaContent() {
+  const {
+    deferredPrompt,
+    isStandalone: pwaInstalled,
+    installing: installingPwa,
+    feedback: installFeedback,
+    promptInstall: handleInstallPwa,
+  } = usePwaInstall({
+    installedMessage: 'Aplikasi Portal Operator berhasil dipasang di layar utama.',
+    acceptedMessage: 'Pemasangan aplikasi Portal Operator diterima oleh browser.',
+    dismissedMessage: 'Pemasangan dibatalkan. Anda dapat memasang kapan saja dari menu browser.',
+  });
 
   return (
     <div className="space-y-6 max-w-2xl mx-auto w-full">
-      <div className="bg-white border border-slate-200 rounded p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="bg-white border border-slate-200 rounded p-5 sm:p-6">
         <div className="space-y-1.5">
           <div className="text-xs font-semibold uppercase tracking-wider text-[#1E40AF]">
             Portal Mobile Produksi PT YPTI
@@ -96,15 +36,6 @@ function OperatorPwaContent({ isAuthenticated }: { isAuthenticated: boolean }) {
             Tambahkan Portal Operator PT YPTI ke layar utama HP atau tablet kerja Anda untuk akses cepat peminjaman perkakas, konfirmasi pengembalian, serta notifikasi pengalihan shift.
           </p>
         </div>
-
-        {!isAuthenticated && (
-          <Link
-            href="/operator/login"
-            className="shrink-0 min-h-[44px] sm:min-h-0 inline-flex items-center justify-center px-4 py-2 text-xs font-semibold text-[#1E40AF] bg-white border border-slate-300 hover:bg-slate-50 rounded transition-colors"
-          >
-            Login Operator
-          </Link>
-        )}
       </div>
 
       <section className="bg-white border border-slate-200 rounded flex flex-col">
@@ -187,16 +118,9 @@ export default function DownloadPage() {
     let active = true;
     const verifySession = async () => {
       try {
-        const res = await fetch('/api/auth', { cache: 'no-store' });
+        const user = await fetchAuthSessionCached();
         if (!active) return;
-        if (res.ok) {
-          const data = (await res.json()) as { user?: SessionUser };
-          if (data?.user?.id) {
-            setAuthState('auth');
-            return;
-          }
-        }
-        setAuthState('guest');
+        setAuthState(user?.id ? 'auth' : 'guest');
       } catch {
         if (active) setAuthState('guest');
       }
@@ -231,7 +155,7 @@ export default function DownloadPage() {
   if (authState === 'auth') {
     return (
       <AppShell>
-        <OperatorPwaContent isAuthenticated />
+        <OperatorPwaContent />
       </AppShell>
     );
   }
@@ -254,7 +178,7 @@ export default function DownloadPage() {
         </div>
 
         <Link
-          href="/operator/login"
+          href="/login?mode=operator"
           className="px-3.5 py-2 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded transition-colors"
         >
           Masuk Operator
@@ -262,7 +186,7 @@ export default function DownloadPage() {
       </header>
 
       <main className="flex-1 max-w-3xl w-full mx-auto px-4 sm:px-6 py-8">
-        <OperatorPwaContent isAuthenticated={false} />
+        <OperatorPwaContent />
       </main>
     </div>
   );

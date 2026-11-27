@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import { ResponsiveSelect } from '@/components/ui/ResponsiveSelect';
 import {
   BarChart,
   Bar,
@@ -92,18 +93,22 @@ export function BarChartSection({ data }: BarChartSectionProps) {
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
 
   // Format, calculate percentage, and sort descending by total stock
-  const formattedData: FormattedBarItem[] = [...data]
-    .map((d) => {
-      const shortName = getShortCategoryName(d.name);
-      const percentAvailable = d.total > 0 ? ((d.available / d.total) * 100).toFixed(1) : '0';
-      return {
-        ...d,
-        shortName,
-        fullName: d.name,
-        percentAvailable,
-      };
-    })
-    .sort((a, b) => b.total - a.total);
+  const formattedData: FormattedBarItem[] = useMemo(
+    () =>
+      [...data]
+        .map((d) => {
+          const shortName = getShortCategoryName(d.name);
+          const percentAvailable = d.total > 0 ? ((d.available / d.total) * 100).toFixed(1) : '0';
+          return {
+            ...d,
+            shortName,
+            fullName: d.name,
+            percentAvailable,
+          };
+        })
+        .sort((a, b) => b.total - a.total),
+    [data]
+  );
 
   const selectedItem = selectedCategory
     ? formattedData.find((d) => d.name === selectedCategory) ?? null
@@ -139,22 +144,25 @@ export function BarChartSection({ data }: BarChartSectionProps) {
         </div>
 
         {/* View Mode Dropdown (Single-Color Neutral) */}
-        <div className="flex items-center gap-1.5 self-start sm:self-auto shrink-0">
+        <div className="flex items-center gap-1.5 self-start sm:self-auto shrink-0 min-w-[190px]">
           <label className="text-[11px] text-slate-500 font-medium whitespace-nowrap">
             Tampilan
           </label>
-          <select
-            value={viewMode}
-            onChange={(e) => {
-              setViewMode(e.target.value as ViewMode);
-              setSelectedCategory(null);
-            }}
-            className="bg-white border border-slate-300 rounded px-2.5 py-1 text-xs font-semibold text-slate-800 focus:outline-none focus:border-[#1E40AF] cursor-pointer"
-          >
-            <option value="horizontal">Grafik Horizontal</option>
-            <option value="vertical">Grafik Vertikal</option>
-            <option value="table">Tabel Rincian</option>
-          </select>
+          <div className="flex-1 min-w-0">
+            <ResponsiveSelect
+              ariaLabel="Mode Tampilan Grafik Kategori"
+              value={viewMode}
+              onChange={(val) => {
+                setViewMode(val as ViewMode);
+                setSelectedCategory(null);
+              }}
+              options={[
+                { value: 'horizontal', label: 'Grafik Horizontal' },
+                { value: 'vertical', label: 'Grafik Vertikal' },
+                { value: 'table', label: 'Tabel Rincian' },
+              ]}
+            />
+          </div>
         </div>
       </div>
 

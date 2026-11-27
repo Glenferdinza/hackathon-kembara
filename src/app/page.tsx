@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { AppShell } from '@/components/layout/AppShell';
@@ -38,6 +38,7 @@ import { Pagination } from '@/components/ui/Pagination';
 import { SkeletonTable } from '@/components/ui/SkeletonTable';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { RefreshButton } from '@/components/ui/RefreshButton';
+import { ResponsiveSelect } from '@/components/ui/ResponsiveSelect';
 import { WhatsAppIcon } from '@/components/ui/ContactIcons';
 import { ExpandableMetaLine } from '@/components/ui/ExpandableMetaLine';
 import {
@@ -157,43 +158,60 @@ export default function DashboardPage() {
   }, []);
 
   const kpi = data?.kpi || EMPTY_DASHBOARD_KPI;
-  const barChartData = data?.barChartData || [];
-  const donutChartData = data?.donutChartData || [];
-  const allStockItems = data?.allStockItems || [];
-  const upcomingLoans = data?.upcomingLoans || [];
-  const notifications = data?.notifications || [];
-  const actionItems = data?.actionItems || [];
+  const barChartData = useMemo(() => data?.barChartData || [], [data]);
+  const donutChartData = useMemo(() => data?.donutChartData || [], [data]);
+  const notifications = useMemo(() => data?.notifications || [], [data]);
+  const actionItems = useMemo(() => data?.actionItems || [], [data]);
 
-  const filteredStock = allStockItems.filter((item) => {
-    const matchSearch =
-      item.code?.toLowerCase().includes(stockSearch.toLowerCase()) ||
-      item.name?.toLowerCase().includes(stockSearch.toLowerCase()) ||
-      item.category?.toLowerCase().includes(stockSearch.toLowerCase());
-    const matchType =
-      stockFilterType === 'ALL'
-        ? true
-        : stockFilterType === 'LOW'
-        ? item.isLowStock
-        : item.type === stockFilterType;
-    return matchSearch && matchType;
-  });
+  const filteredStock = useMemo(() => {
+    const allStock = data?.allStockItems || [];
+    const q = stockSearch.toLowerCase();
+    return allStock.filter((item) => {
+      const matchSearch =
+        item.code?.toLowerCase().includes(q) ||
+        item.name?.toLowerCase().includes(q) ||
+        item.category?.toLowerCase().includes(q);
+      const matchType =
+        stockFilterType === 'ALL'
+          ? true
+          : stockFilterType === 'LOW'
+          ? item.isLowStock
+          : item.type === stockFilterType;
+      return matchSearch && matchType;
+    });
+  }, [data, stockSearch, stockFilterType]);
+
+  const allStockItems = useMemo(() => data?.allStockItems || [], [data]);
+  const upcomingLoans = useMemo(() => data?.upcomingLoans || [], [data]);
 
   const totalStockPages = Math.ceil(filteredStock.length / stockPageSize) || 1;
-  const paginatedStock = filteredStock.slice(
-    (stockPage - 1) * stockPageSize,
-    stockPage * stockPageSize
+  const paginatedStock = useMemo(
+    () =>
+      filteredStock.slice(
+        (stockPage - 1) * stockPageSize,
+        stockPage * stockPageSize
+      ),
+    [filteredStock, stockPage, stockPageSize]
   );
 
   const totalLoanPages = Math.ceil(upcomingLoans.length / loanPageSize) || 1;
-  const paginatedLoans = upcomingLoans.slice(
-    (loanPage - 1) * loanPageSize,
-    loanPage * loanPageSize
+  const paginatedLoans = useMemo(
+    () =>
+      upcomingLoans.slice(
+        (loanPage - 1) * loanPageSize,
+        loanPage * loanPageSize
+      ),
+    [upcomingLoans, loanPage, loanPageSize]
   );
 
   const totalNotifPages = Math.ceil(notifications.length / notifPageSize) || 1;
-  const paginatedNotifs = notifications.slice(
-    (notifPage - 1) * notifPageSize,
-    notifPage * notifPageSize
+  const paginatedNotifs = useMemo(
+    () =>
+      notifications.slice(
+        (notifPage - 1) * notifPageSize,
+        notifPage * notifPageSize
+      ),
+    [notifications, notifPage, notifPageSize]
   );
 
   const handleOpenExtend = (loan: DashboardUpcomingLoan) => {
@@ -479,23 +497,26 @@ export default function DashboardPage() {
                   />
                 </div>
 
-                <div className="flex items-center gap-2 w-full sm:w-auto justify-between sm:justify-end">
+                <div className="flex items-center gap-2 w-full sm:w-auto sm:min-w-[260px]">
                   <label className="text-xs text-slate-500 font-medium whitespace-nowrap">
                     Filter Katalog
                   </label>
-                  <select
-                    value={stockFilterType}
-                    onChange={(e) => {
-                      setStockFilterType(e.target.value);
-                      setStockPage(1);
-                    }}
-                    className="flex-1 sm:flex-initial min-w-0 max-w-full bg-white border border-slate-300 rounded px-2.5 py-2 sm:py-1.5 text-xs font-semibold text-slate-800 focus:outline-none focus:border-[#1E40AF] cursor-pointer"
-                  >
-                    <option value="ALL">Semua Barang ({allStockItems.length})</option>
-                    <option value="Tool">Tool Mesin Saja</option>
-                    <option value="Inventaris">Inventaris Saja</option>
-                    <option value="LOW">Stok Menipis ({kpi.lowStockCount})</option>
-                  </select>
+                  <div className="flex-1 min-w-0">
+                    <ResponsiveSelect
+                      ariaLabel="Filter Katalog Dashboard"
+                      value={stockFilterType}
+                      onChange={(val) => {
+                        setStockFilterType(val);
+                        setStockPage(1);
+                      }}
+                      options={[
+                        { value: 'ALL', label: `Semua Barang (${allStockItems.length})` },
+                        { value: 'Tool', label: 'Tool Mesin Saja' },
+                        { value: 'Inventaris', label: 'Inventaris Saja' },
+                        { value: 'LOW', label: `Stok Menipis (${kpi.lowStockCount})` },
+                      ]}
+                    />
+                  </div>
                 </div>
               </div>
 

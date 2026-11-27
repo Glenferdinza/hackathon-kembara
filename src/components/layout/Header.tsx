@@ -15,6 +15,7 @@ import {
 import { useToast } from '@/components/ui/Toast';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { PushNotificationControl } from '@/components/pwa/PushNotificationControl';
+import { ModalDialog } from '@/components/ui/ModalDialog';
 import { unsubscribeCurrentPushDevice } from '@/lib/push-client';
 
 const READ_NOTIFS_STORAGE_KEY = 'ypti_read_notif_ids';
@@ -985,11 +986,7 @@ export function Header({
               setActiveIndex(0);
             }}
             onKeyDown={handleSearchKeyDown}
-            placeholder={
-              effectiveRole === 'OPERATOR'
-                ? 'Cari menu & panduan...'
-                : 'Cari kode, NIK, menu...'
-            }
+            placeholder="Cari kode, NIK, menu..."
             aria-label="Pencarian cepat global"
             className="w-full bg-slate-50 border border-slate-200 rounded pl-8 pr-9 py-1.5 text-xs text-slate-900 placeholder-slate-500 focus:outline-none focus:border-[#1E40AF] focus:bg-white transition-colors"
           />
@@ -1302,33 +1299,30 @@ export function Header({
       </div>
 
       {/* Modal Pengaturan Akun & Ubah Kata Sandi Mandiri */}
-      {showProfileModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
-          onClick={() => !savingProfile && setShowProfileModal(false)}
-        >
-          <div
-            className="bg-white border border-slate-200 rounded shadow-xl max-w-md w-full overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
+      <ModalDialog
+        isOpen={showProfileModal}
+        onClose={() => setShowProfileModal(false)}
+        preventClose={savingProfile}
+        maxWidthClass="max-w-md"
+      >
+        <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 text-[#1E40AF]" aria-hidden="true" />
+            <h2 className="text-xs font-heading font-semibold text-slate-900 uppercase tracking-wider">
+              Pengaturan Akun Pengguna
+            </h2>
+          </div>
+          <button
+            type="button"
+            disabled={savingProfile}
+            onClick={() => setShowProfileModal(false)}
+            className="text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
           >
-            <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-[#1E40AF]" aria-hidden="true" />
-                <h2 className="text-xs font-heading font-semibold text-slate-900 uppercase tracking-wider">
-                  Pengaturan Akun Pengguna
-                </h2>
-              </div>
-              <button
-                type="button"
-                disabled={savingProfile}
-                onClick={() => setShowProfileModal(false)}
-                className="text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
-              >
-                Tutup
-              </button>
-            </div>
+            Tutup
+          </button>
+        </div>
 
-            <form onSubmit={handleSaveProfile} className="p-4 space-y-3.5 text-xs">
+        <form onSubmit={handleSaveProfile} className="p-4 space-y-3.5 text-xs">
               <div className="pb-2.5 border-b border-slate-100 flex items-center justify-between gap-2 text-slate-600">
                 <div>
                   <div className="font-semibold text-slate-900">{displayRole}</div>
@@ -1445,9 +1439,7 @@ export function Header({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </ModalDialog>
     </header>
   );
 }

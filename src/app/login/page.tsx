@@ -11,11 +11,8 @@ import {
   invalidateOperatorSummaryCache,
   invalidateWaitingRequestsCountCache,
 } from '@/lib/dashboard-client';
-
-interface BeforeInstallPromptEvent extends Event {
-  prompt: () => Promise<void>;
-  userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
-}
+import { usePwaInstall } from '@/hooks/usePwaInstall';
+import { PasswordInput } from '@/components/ui/PasswordInput';
 
 type LoginTab = 'OPERATOR' | 'ADMIN';
 
@@ -34,21 +31,25 @@ function LoginPageInner() {
   // State tab Admin
   const [adminUsername, setAdminUsername] = useState('');
   const [adminPassword, setAdminPassword] = useState('');
-  const [showAdminPassword, setShowAdminPassword] = useState(false);
 
   // State tab Operator
   const [operatorNik, setOperatorNik] = useState('');
   const [operatorPassword, setOperatorPassword] = useState('');
-  const [showOperatorPassword, setShowOperatorPassword] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
   // PWA Prompt untuk tab Operator
-  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-  const [isStandalonePwa, setIsStandalonePwa] = useState(false);
-  const [installingPwa, setInstallingPwa] = useState(false);
-  const [pwaNotice, setPwaNotice] = useState('');
+  const {
+    deferredPrompt,
+    isStandalone: isStandalonePwa,
+    installing: installingPwa,
+    feedback: pwaNotice,
+    promptInstall: handleInstallOperatorPwa,
+  } = usePwaInstall({
+    installedMessage: 'Web App Operator berhasil dipasang di layar utama perangkat Anda.',
+    acceptedMessage: 'Pemasangan Web App Operator diterima browser.',
+  });
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -58,7 +59,6 @@ function LoginPageInner() {
       const standalone =
         standaloneQuery.matches ||
         Boolean((window.navigator as Navigator & { standalone?: boolean }).standalone);
-      setIsStandalonePwa(standalone);
 
       if (!hasExplicitMode && !userPickedTabRef.current) {
         const ref = document.referrer || '';
@@ -71,27 +71,8 @@ function LoginPageInner() {
     };
 
     const timer = window.setTimeout(syncDeviceContext, 0);
-
-    const handleBeforeInstallPrompt = (e: Event) => {
-      e.preventDefault();
-      setDeferredPrompt(e as BeforeInstallPromptEvent);
-    };
-
-    const handleAppInstalled = () => {
-      setDeferredPrompt(null);
-      setIsStandalonePwa(true);
-      setPwaNotice('Web App Operator berhasil dipasang di layar utama perangkat Anda.');
-    };
-
-    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
-    window.addEventListener('appinstalled', handleAppInstalled);
-    standaloneQuery.addEventListener('change', syncDeviceContext);
-
     return () => {
       window.clearTimeout(timer);
-      window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
-      window.removeEventListener('appinstalled', handleAppInstalled);
-      standaloneQuery.removeEventListener('change', syncDeviceContext);
     };
   }, [hasExplicitMode]);
 
@@ -99,24 +80,6 @@ function LoginPageInner() {
     userPickedTabRef.current = true;
     setActiveTab(nextTab);
     setError('');
-  };
-
-  const handleInstallOperatorPwa = async () => {
-    if (!deferredPrompt) return;
-    setInstallingPwa(true);
-    setPwaNotice('');
-    try {
-      await deferredPrompt.prompt();
-      const choice = await deferredPrompt.userChoice;
-      if (choice.outcome === 'accepted') {
-        setPwaNotice('Pemasangan Web App Operator diterima browser.');
-      }
-      setDeferredPrompt(null);
-    } catch {
-      setPwaNotice('Gunakan menu browser lalu pilih Tambah ke Layar Utama.');
-    } finally {
-      setInstallingPwa(false);
-    }
   };
 
   const handleAdminSubmit = async (e: React.FormEvent) => {
@@ -305,30 +268,15 @@ function LoginPageInner() {
                 />
               </div>
 
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label htmlFor="login-op-password" className="font-semibold text-slate-700">
-                    Kata Sandi *
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => setShowOperatorPassword((prev) => !prev)}
-                    className="text-xs font-medium text-slate-600 hover:text-slate-900 underline cursor-pointer py-0.5"
-                  >
-                    {showOperatorPassword ? 'Sembunyikan' : 'Tampilkan'}
-                  </button>
-                </div>
-                <input
-                  id="login-op-password"
-                  type={showOperatorPassword ? 'text' : 'password'}
-                  required
-                  autoComplete="current-password"
-                  value={operatorPassword}
-                  onChange={(e) => setOperatorPassword(e.target.value)}
-                  placeholder="Masukkan kata sandi Operator"
-                  className="w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-300 rounded px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-[#1E40AF] transition-colors"
-                />
-              </div>
+              <PasswordInput
+                id="login-op-password"
+                label="Kata Sandi *"
+                value={operatorPassword}
+                onChange={setOperatorPassword}
+                placeholder="Masukkan kata sandi Operator"
+                required
+                autoComplete="current-password"
+              />
 
               <button
                 type="submit"
@@ -386,30 +334,15 @@ function LoginPageInner() {
                 />
               </div>
 
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label htmlFor="admin-password" className="font-semibold text-slate-700">
-                    Kata Sandi *
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => setShowAdminPassword((prev) => !prev)}
-                    className="text-xs font-medium text-slate-600 hover:text-slate-900 underline cursor-pointer py-0.5"
-                  >
-                    {showAdminPassword ? 'Sembunyikan' : 'Tampilkan'}
-                  </button>
-                </div>
-                <input
-                  id="admin-password"
-                  type={showAdminPassword ? 'text' : 'password'}
-                  required
-                  autoComplete="current-password"
-                  value={adminPassword}
-                  onChange={(e) => setAdminPassword(e.target.value)}
-                  placeholder="Masukkan kata sandi Admin"
-                  className="w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-300 rounded px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-[#1E40AF] transition-colors"
-                />
-              </div>
+              <PasswordInput
+                id="admin-password"
+                label="Kata Sandi *"
+                value={adminPassword}
+                onChange={setAdminPassword}
+                placeholder="Masukkan kata sandi Admin"
+                required
+                autoComplete="current-password"
+              />
 
               <button
                 type="submit"

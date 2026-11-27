@@ -7,6 +7,7 @@ import { Header } from './Header';
 import { BottomNavbar } from './BottomNavbar';
 import {
   fetchAuthSessionCached,
+  fetchDashboardSummary,
   fetchHeaderSummary,
   fetchOperatorSummary,
   fetchWaitingRequestsCount,
@@ -128,7 +129,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         setAuthChecked(true);
 
         if (user.role === 'OPERATOR') {
-          fetchOperatorSummary({ countOnly: true })
+          const opPromise =
+            pathname === '/operator'
+              ? fetchOperatorSummary()
+              : fetchOperatorSummary({ countOnly: true });
+          opPromise
             .then((json) => {
               if (active && typeof json?.pendingActionCount === 'number') {
                 setOperatorPendingCount(json.pendingActionCount);
@@ -136,8 +141,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             })
             .catch(() => {});
         } else {
-          // Ambil notifikasi keterlambatan secara non-blocking dengan payload ringkas
-          fetchHeaderSummary()
+          // Saat di `/`, manfaatkan full summary deduplication agar hanya 1 HTTP request berjalan
+          const dashPromise =
+            pathname === '/' ? fetchDashboardSummary() : fetchHeaderSummary();
+          dashPromise
             .then((json) => {
               if (active && json?.kpi && typeof json.kpi.overdueLoansCount === 'number') {
                 setOverdueCount(json.kpi.overdueLoansCount);
@@ -250,7 +257,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <BottomNavbar
         userRole={currentUser?.role || 'SUPER_ADMIN'}
         pendingRequestsCount={pendingRequestsCount}
-        operatorPendingCount={operatorPendingCount}
       />
     </div>
   );

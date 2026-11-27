@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { BellRing, BellOff } from 'lucide-react';
 import { useToast } from '@/components/ui/Toast';
+import { fetchPushStatusCached, invalidatePushStatusCache } from '@/lib/push-client';
 
 const PushNotificationControlPropsDefaults = { variant: 'compact' as const };
 void PushNotificationControlPropsDefaults;
@@ -67,25 +68,14 @@ export function PushNotificationControl(_props?: PushNotificationControlProps) {
     }
 
     try {
-      const registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+      const registration =
+        (await navigator.serviceWorker.getRegistration('/')) ||
+        (await navigator.serviceWorker.getRegistration()) ||
+        (await navigator.serviceWorker.register('/sw.js', { scope: '/' }));
       const existingSub = await registration.pushManager.getSubscription();
-      const query = existingSub?.endpoint
-        ? `?endpoint=${encodeURIComponent(existingSub.endpoint)}`
-        : '';
+      const data = await fetchPushStatusCached(existingSub?.endpoint);
 
-      const res = await fetch(`/api/notifications/push${query}`, { cache: 'no-store' });
-      if (!res.ok) {
-        setSupportState('unconfigured');
-        return;
-      }
-
-      const data = (await res.json()) as {
-        configured?: boolean;
-        publicKey?: string | null;
-        subscribed?: boolean;
-      };
-
-      if (!data.configured || !data.publicKey) {
+      if (!data || !data.configured || !data.publicKey) {
         setSupportState('unconfigured');
         return;
       }
@@ -142,6 +132,7 @@ export function PushNotificationControl(_props?: PushNotificationControlProps) {
         return;
       }
 
+      invalidatePushStatusCache();
       setIsSubscribed(true);
       setSupportState('ready');
       showToast('Notifikasi perangkat aktif. Pemberitahuan masuk walau aplikasi ditutup.', 'success');
@@ -166,6 +157,7 @@ export function PushNotificationControl(_props?: PushNotificationControlProps) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ endpoint }),
       });
+      invalidatePushStatusCache();
       setIsSubscribed(false);
       showToast('Notifikasi push di perangkat ini dimatikan.', 'info');
     } catch {

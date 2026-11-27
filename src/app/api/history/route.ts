@@ -296,20 +296,10 @@ export async function GET(request: Request) {
 
     // 4. UMUR PAKAI & KONDISI (HAL. 8 - TAB 4)
     if (tab === 'lifespan') {
-      const [returns, usageLogs, toolUnits, tools, inventories] = await Promise.all([
-        prisma.returnTransaction.findMany({
-          include: {
-            loanTransaction: {
-              include: {
-                employee: true,
-                items: {
-                  include: { tool: true, inventory: true },
-                },
-              },
-            },
-          },
-          orderBy: { returnDate: 'desc' },
-          take: 50,
+      const [conditionGroups, usageLogs, tools, inventories] = await Promise.all([
+        prisma.returnTransaction.groupBy({
+          by: ['condition'],
+          _count: { _all: true },
         }),
         prisma.toolUsageLog.findMany({
           include: {
@@ -327,13 +317,6 @@ export async function GET(request: Request) {
             loanTransaction: { select: { id: true, transactionNumber: true, loanDate: true } },
           },
           orderBy: { createdAt: 'desc' },
-          take: 100,
-        }),
-        prisma.toolUnit.findMany({
-          include: {
-            tool: { select: { code: true, name: true, lifeAlertPercent: true } },
-          },
-          orderBy: { remainingLifeMinutes: 'asc' },
           take: 100,
         }),
         prisma.tool.findMany({
@@ -364,12 +347,15 @@ export async function GET(request: Request) {
         }),
       ]);
 
+      const countByCondition = (cond: string) =>
+        conditionGroups.find((g) => g.condition === cond)?._count._all ?? 0;
+
       const conditionSummary = {
-        totalReturns: returns.length,
-        baikCount: returns.filter((r) => r.condition === 'BAIK').length,
-        ausCount: returns.filter((r) => r.condition === 'PERLU_ASAH' || r.condition === 'AUS').length,
-        rusakCount: returns.filter((r) => r.condition === 'RUSAK').length,
-        hilangCount: returns.filter((r) => r.condition === 'HILANG').length,
+        totalReturns: conditionGroups.reduce((sum, g) => sum + g._count._all, 0),
+        baikCount: countByCondition('BAIK'),
+        ausCount: countByCondition('PERLU_ASAH') + countByCondition('AUS'),
+        rusakCount: countByCondition('RUSAK'),
+        hilangCount: countByCondition('HILANG'),
       };
 
       const itemsInMaintenance = [
@@ -377,34 +363,10 @@ export async function GET(request: Request) {
         ...inventories.map((i) => ({ ...i, itemType: 'INVENTORY' as const, type: i.category?.name || '-' })),
       ].filter((i) => i.repairStock > 0 || i.scrapStock > 0);
 
-      const unitWearStats = toolUnits.map((u) => {
-        const wearPct =
-          u.maxLifeMinutes > 0
-            ? Math.min(100, Math.max(0, Math.round(((u.maxLifeMinutes - u.remainingLifeMinutes) / u.maxLifeMinutes) * 100)))
-            : 0;
-        const remainPct = 100 - wearPct;
-        return {
-          id: u.id,
-          unitCode: u.unitCode,
-          toolCode: u.tool.code,
-          toolName: u.tool.name,
-          status: u.status,
-          maxLifeMinutes: u.maxLifeMinutes,
-          usedLifeMinutes: u.usedLifeMinutes,
-          remainingLifeMinutes: u.remainingLifeMinutes,
-          resharpenCount: u.resharpenCount,
-          wearPercent: wearPct,
-          remainPercent: remainPct,
-          isCritical: remainPct <= (u.tool.lifeAlertPercent || 15),
-        };
-      });
-
       return NextResponse.json({
         summary: conditionSummary,
         maintenanceItems: itemsInMaintenance,
-        returnLogs: returns,
         usageLogs,
-        unitWearStats,
       });
     }
 
@@ -438,7 +400,8 @@ export async function GET(request: Request) {
       },
     });
   } catch (err) {
-    return NextResponse.json({ error: 'Gagal memuat log riwayat ' + String(err) }, { status: 500 });
+    console.error('[api/history GET]', err);
+    return NextResponse.json({ error: 'Gagal memuat log riwayat sistem.' }, { status: 500 });
   }
 }
 

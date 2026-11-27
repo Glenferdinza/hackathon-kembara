@@ -220,6 +220,9 @@ function BarcodeScannerModalContent({
       onClick={handleCloseModal}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
         className="bg-white rounded border border-slate-300 shadow-xl max-w-md w-full overflow-hidden"
         onClick={handleCardClick}
       >

@@ -7,6 +7,9 @@ import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { SkeletonTable } from '@/components/ui/SkeletonTable';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { RefreshButton } from '@/components/ui/RefreshButton';
+import { PasswordInput } from '@/components/ui/PasswordInput';
+import { ResponsiveSelect } from '@/components/ui/ResponsiveSelect';
+import { ModalDialog } from '@/components/ui/ModalDialog';
 
 interface UserAccount {
   id: string;
@@ -39,7 +42,6 @@ export default function UsersAccessPage() {
   const [formRole, setFormRole] = useState<'SUPER_ADMIN' | 'ADMIN'>('ADMIN');
   const [formStatus, setFormStatus] = useState<'AKTIF' | 'NONAKTIF'>('AKTIF');
   const [formPassword, setFormPassword] = useState('');
-  const [showFormPassword, setShowFormPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const loadUsersData = useCallback(async () => {
@@ -117,7 +119,6 @@ export default function UsersAccessPage() {
     setFormRole('ADMIN');
     setFormStatus('AKTIF');
     setFormPassword('');
-    setShowFormPassword(false);
     setIsModalOpen(true);
   };
 
@@ -129,7 +130,6 @@ export default function UsersAccessPage() {
     setFormRole(u.role === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : 'ADMIN');
     setFormStatus((u.status === 'NONAKTIF' ? 'NONAKTIF' : 'AKTIF') as 'AKTIF' | 'NONAKTIF');
     setFormPassword('');
-    setShowFormPassword(false);
     setIsModalOpen(true);
   };
 
@@ -249,27 +249,31 @@ export default function UsersAccessPage() {
             />
 
             <div className="grid grid-cols-1 sm:flex sm:items-center gap-2">
-              <select
-                value={roleFilter}
-                onChange={(e) => setRoleFilter(e.target.value)}
-                aria-label="Filter Role Akses"
-                className="w-full sm:w-auto max-w-full bg-white border border-slate-300 text-slate-800 text-xs font-semibold rounded px-3 py-2 sm:py-1.5 focus:outline-none focus:border-[#1E40AF] cursor-pointer"
-              >
-                <option value="">Semua Level Akses</option>
-                <option value="SUPER_ADMIN">Super Admin</option>
-                <option value="ADMIN">Admin</option>
-              </select>
+              <div className="w-full sm:w-48 min-w-0">
+                <ResponsiveSelect
+                  ariaLabel="Filter Role Akses"
+                  value={roleFilter}
+                  onChange={setRoleFilter}
+                  options={[
+                    { value: '', label: 'Semua Level Akses' },
+                    { value: 'SUPER_ADMIN', label: 'Super Admin' },
+                    { value: 'ADMIN', label: 'Admin' },
+                  ]}
+                />
+              </div>
 
-              <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                aria-label="Filter Status Akun"
-                className="w-full sm:w-auto max-w-full bg-white border border-slate-300 text-slate-800 text-xs font-semibold rounded px-3 py-2 sm:py-1.5 focus:outline-none focus:border-[#1E40AF] cursor-pointer"
-              >
-                <option value="">Semua Status</option>
-                <option value="AKTIF">Status Aktif</option>
-                <option value="NONAKTIF">Akses Dicabut</option>
-              </select>
+              <div className="w-full sm:w-44 min-w-0">
+                <ResponsiveSelect
+                  ariaLabel="Filter Status Akun"
+                  value={statusFilter}
+                  onChange={setStatusFilter}
+                  options={[
+                    { value: '', label: 'Semua Status' },
+                    { value: 'AKTIF', label: 'Status Aktif' },
+                    { value: 'NONAKTIF', label: 'Akses Dicabut' },
+                  ]}
+                />
+              </div>
             </div>
           </div>
 
@@ -420,22 +424,14 @@ export default function UsersAccessPage() {
       </div>
 
       {/* Modal Tambah / Edit Akun Pengguna */}
-      {isModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs"
-          onClick={() => setIsModalOpen(false)}
-        >
-          <div
-            className="bg-white rounded border border-slate-200 shadow-lg max-w-md w-full max-h-[90vh] flex flex-col overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-4 sm:px-5 py-3 border-b border-slate-200 bg-slate-50 shrink-0">
-              <h2 className="text-xs font-bold font-heading text-slate-900 uppercase">
-                {editingUser ? `Edit Hak Akses (${editingUser.name})` : 'Tambah Akun Pengguna Baru'}
-              </h2>
-            </div>
-
-            <form onSubmit={handleSubmitForm} className="p-4 sm:p-5 space-y-3.5 text-xs overflow-y-auto">
+      <ModalDialog
+        isOpen={isModalOpen}
+        onClose={() => setIsModalOpen(false)}
+        title={editingUser ? `Edit Hak Akses (${editingUser.name})` : 'Tambah Akun Pengguna Baru'}
+        maxWidthClass="max-w-md"
+        preventClose={submitting}
+      >
+        <form onSubmit={handleSubmitForm} className="p-4 sm:p-5 space-y-3.5 text-xs overflow-y-auto">
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
                   Nama Lengkap Petugas *
@@ -518,29 +514,19 @@ export default function UsersAccessPage() {
                 </div>
               )}
 
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="font-semibold text-slate-700">
-                    {editingUser ? 'Ganti Kata Sandi Baru (Kosongkan jika tetap)' : 'Kata Sandi Login *'}
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => setShowFormPassword((prev) => !prev)}
-                    className="text-[11px] text-slate-500 hover:text-slate-800 underline cursor-pointer"
-                  >
-                    {showFormPassword ? 'Sembunyikan' : 'Tampilkan'}
-                  </button>
-                </div>
-                <input
-                  type={showFormPassword ? 'text' : 'password'}
-                  required={!editingUser}
-                  minLength={6}
-                  value={formPassword}
-                  onChange={(e) => setFormPassword(e.target.value)}
-                  placeholder={editingUser ? 'Minimal 6 karakter untuk reset sandi' : 'Minimal 6 karakter'}
-                  className="w-full bg-white border border-slate-300 rounded px-3 py-1.5 text-slate-900 focus:outline-none focus:border-[#1E40AF]"
-                />
-              </div>
+              <PasswordInput
+                key={editingUser?.id || 'new-user'}
+                id="user-account-password"
+                label={editingUser ? 'Ganti Kata Sandi Baru (Kosongkan jika tetap)' : 'Kata Sandi Login *'}
+                value={formPassword}
+                onChange={setFormPassword}
+                placeholder={editingUser ? 'Minimal 6 karakter untuk reset sandi' : 'Minimal 6 karakter'}
+                required={!editingUser}
+                minLength={6}
+                autoComplete="new-password"
+                className="w-full bg-white border border-slate-300 rounded px-3 py-1.5 text-slate-900 focus:outline-none focus:border-[#1E40AF]"
+                labelClassName="font-semibold text-slate-700"
+              />
 
               <div className="pt-3 border-t border-slate-200 flex items-center justify-end gap-2">
                 <button
@@ -563,9 +549,7 @@ export default function UsersAccessPage() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </ModalDialog>
     </AppShell>
   );
 }

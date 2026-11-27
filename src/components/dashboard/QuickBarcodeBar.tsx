@@ -63,21 +63,26 @@ export function QuickBarcodeBar() {
     setQuery(code);
 
     try {
-      // 1. Cek NIK Karyawan
-      const empRes = await fetch(`/api/employees?nik=${encodeURIComponent(code)}`);
-      if (empRes.ok) {
+      const encoded = encodeURIComponent(code);
+      const [empRes, unitRes, toolRes, invRes] = await Promise.all([
+        fetch(`/api/employees?nik=${encoded}`).catch(() => null),
+        fetch(`/api/tool-units?code=${encoded}`).catch(() => null),
+        fetch(`/api/tools?search=${encoded}`).catch(() => null),
+        fetch(`/api/inventories?search=${encoded}`).catch(() => null),
+      ]);
+
+      // 1. Prioritas NIK / ID Karyawan
+      if (empRes?.ok) {
         const empJson = await empRes.json();
         if (empJson.data) {
           setResult({ type: 'EMPLOYEE', data: empJson.data, rawCode: code });
           showToast(`Peminjam terdeteksi: ${empJson.data.name} (${empJson.data.nik})`, 'success');
-          setIsScanning(false);
           return;
         }
       }
 
-      // 2. Cek Unit Fisik Barcode 1D / QR
-      const unitRes = await fetch(`/api/tool-units?code=${encodeURIComponent(code)}`);
-      if (unitRes.ok) {
+      // 2. Unit Fisik Barcode 1D / QR
+      if (unitRes?.ok) {
         const unitJson = await unitRes.json();
         if (unitJson.data) {
           setResult({ type: 'UNIT', data: unitJson.data, rawCode: code });
@@ -85,33 +90,28 @@ export function QuickBarcodeBar() {
             `Unit ${unitJson.data.unitCode} (${unitJson.data.tool?.name}) terdeteksi.`,
             'info'
           );
-          setIsScanning(false);
           return;
         }
       }
 
-      // 3. Cek Master Tool
-      const toolRes = await fetch(`/api/tools?search=${encodeURIComponent(code)}`);
-      if (toolRes.ok) {
+      // 3. Master Tool (pencocokan kode persis)
+      if (toolRes?.ok) {
         const toolJson = await toolRes.json();
         const match = (toolJson.data || []).find((t: ScannedCatalogData) => t.code.toUpperCase() === code);
         if (match) {
           setResult({ type: 'TOOL', data: match, rawCode: code });
           showToast(`Perkakas terdeteksi: ${match.name} (${match.code})`, 'info');
-          setIsScanning(false);
           return;
         }
       }
 
-      // 3. Cek Master Inventaris
-      const invRes = await fetch(`/api/inventories?search=${encodeURIComponent(code)}`);
-      if (invRes.ok) {
+      // 4. Master Inventaris (pencocokan kode persis)
+      if (invRes?.ok) {
         const invJson = await invRes.json();
         const match = (invJson.data || []).find((i: ScannedCatalogData) => i.code.toUpperCase() === code);
         if (match) {
           setResult({ type: 'INVENTORY', data: match, rawCode: code });
           showToast(`Inventaris terdeteksi: ${match.name} (${match.code})`, 'info');
-          setIsScanning(false);
           return;
         }
       }

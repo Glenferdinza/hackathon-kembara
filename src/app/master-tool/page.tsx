@@ -10,6 +10,8 @@ import { Pagination } from '@/components/ui/Pagination';
 import { SkeletonTable } from '@/components/ui/SkeletonTable';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { RefreshButton } from '@/components/ui/RefreshButton';
+import { ResponsiveSelect } from '@/components/ui/ResponsiveSelect';
+import { ModalDialog } from '@/components/ui/ModalDialog';
 import { ExpandableMetaLine } from '@/components/ui/ExpandableMetaLine';
 import { invalidateDashboardSummaryCache } from '@/lib/dashboard-client';
 import type { PrintableToolUnit } from '@/components/qr/QrStickerModal';
@@ -120,6 +122,7 @@ export default function MasterToolPage() {
   const [formLocation, setFormLocation] = useState('');
   const [formCondition, setFormCondition] = useState('BAIK');
   const [formSubmitting, setFormSubmitting] = useState(false);
+  const [busyResharpenId, setBusyResharpenId] = useState<string | null>(null);
 
   // Load categories & initial URL search param + global search listener
   useEffect(() => {
@@ -191,35 +194,14 @@ export default function MasterToolPage() {
 
   useEffect(() => {
     let active = true;
-    const loadTools = async () => {
-      try {
-        const query = new URLSearchParams({
-          search,
-          category: categoryFilter,
-          page: String(page),
-          limit: String(pageSize),
-        });
-        const res = await fetch(`/api/tools?${query.toString()}`);
-        if (res.ok && active) {
-          const json = await res.json();
-          setTools(json.data || []);
-          setTotalPages(json.pagination?.totalPages || 1);
-          setTotalCount(json.pagination?.total || 0);
-        }
-      } catch {
-        if (active) showToast('Gagal memuat master tool.', 'error');
-      } finally {
-        if (active) {
-          setLoading(false);
-          setIsFetching(false);
-        }
-      }
-    };
-    void loadTools();
+    const timer = window.setTimeout(() => {
+      if (active) void fetchTools();
+    }, 0);
     return () => {
       active = false;
+      window.clearTimeout(timer);
     };
-  }, [search, categoryFilter, page, pageSize, showToast]);
+  }, [fetchTools]);
 
   const handleOpenAdd = () => {
     setEditingTool(null);
@@ -314,6 +296,7 @@ export default function MasterToolPage() {
     });
     if (!ok || !unitsModalTool) return;
 
+    setBusyResharpenId(unit.id);
     try {
       const res = await fetch(`/api/tool-units/${unit.id}`, {
         method: 'PATCH',
@@ -331,16 +314,21 @@ export default function MasterToolPage() {
       }
     } catch {
       showToast('Terjadi kesalahan jaringan.', 'error');
+    } finally {
+      setBusyResharpenId(null);
     }
   };
 
   const handleOpenDetail = async (toolId: string) => {
     try {
       const res = await fetch(`/api/tools/${toolId}`);
-      if (res.ok) {
-        const json = await res.json();
-        setDetailTool(json.data);
+      if (!res.ok) {
+        const j = await res.json().catch(() => ({}));
+        showToast(j.error || 'Gagal memuat detail tool.', 'error');
+        return;
       }
+      const json = await res.json();
+      setDetailTool(json.data);
     } catch {
       showToast('Gagal memuat detail tool', 'error');
     }
@@ -488,22 +476,22 @@ export default function MasterToolPage() {
             )}
           </div>
 
-          <div className="flex items-center gap-2 w-full sm:w-auto">
-            <select
+          <div className="w-full sm:w-56 min-w-0">
+            <ResponsiveSelect
+              ariaLabel="Filter Kategori Tool"
               value={categoryFilter}
-              onChange={(e) => {
-                setCategoryFilter(e.target.value);
+              onChange={(val) => {
+                setCategoryFilter(val);
                 setPage(1);
               }}
-              className="w-full sm:w-auto max-w-full bg-slate-50 border border-slate-200 rounded px-2.5 py-2 sm:py-1.5 text-xs text-slate-700 focus:outline-none focus:border-[#1E40AF]"
-            >
-              <option value="">Semua Kategori</option>
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
+              placeholder="Semua Kategori"
+              searchable={categories.length > 6}
+              searchPlaceholder="Cari kategori..."
+              options={[
+                { value: '', label: 'Semua Kategori' },
+                ...categories.map((c) => ({ value: c.id, label: c.name })),
+              ]}
+            />
           </div>
         </div>
 
@@ -747,22 +735,14 @@ export default function MasterToolPage() {
       </div>
 
       {/* Modal Add / Edit Master Tool - Clean Enterprise Precision Form */}
-      {isAddOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs animate-in fade-in duration-150"
-          onClick={() => setIsAddOpen(false)}
-        >
-          <div
-            className="bg-white rounded border border-slate-300 shadow-xl max-w-lg w-full max-h-[90vh] flex flex-col overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-4 sm:px-5 py-3 border-b border-slate-200 bg-slate-50 shrink-0">
-              <h2 className="text-sm font-heading font-bold text-slate-900">
-                {editingTool ? `Edit Master Tool ${editingTool.code}` : 'Tambah Master Tool Baru'}
-              </h2>
-            </div>
-
-            <form onSubmit={handleSubmitForm} className="p-4 sm:p-5 space-y-3.5 text-xs overflow-y-auto">
+      <ModalDialog
+        isOpen={isAddOpen}
+        onClose={() => setIsAddOpen(false)}
+        title={editingTool ? `Edit Master Tool ${editingTool.code}` : 'Tambah Master Tool Baru'}
+        maxWidthClass="max-w-lg"
+        preventClose={formSubmitting}
+      >
+        <form onSubmit={handleSubmitForm} className="p-4 sm:p-5 space-y-3.5 text-xs overflow-y-auto">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
@@ -929,26 +909,17 @@ export default function MasterToolPage() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </ModalDialog>
 
       {/* Modal Detail & Histori Tool */}
-      {detailTool && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs animate-in fade-in duration-150"
-          onClick={() => setDetailTool(null)}
-        >
-          <div
-            className="bg-white rounded border border-slate-300 shadow-xl max-w-2xl w-full overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-5 py-3 border-b border-slate-200 bg-slate-50">
-              <h2 className="text-sm font-heading font-bold text-slate-900">
-                Detail &amp; Histori {detailTool.code} ({detailTool.name})
-              </h2>
-            </div>
-
+      <ModalDialog
+        isOpen={Boolean(detailTool)}
+        onClose={() => setDetailTool(null)}
+        title={detailTool ? `Detail & Histori ${detailTool.code} (${detailTool.name})` : undefined}
+        maxWidthClass="max-w-2xl"
+      >
+        {detailTool && (
+          <>
             <div className="p-5 space-y-4 text-xs overflow-y-auto max-h-[75vh]">
               {/* Info grid */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3 bg-slate-50 border border-slate-200 rounded">
@@ -1031,25 +1002,25 @@ export default function MasterToolPage() {
 
             <div className="px-5 py-3 border-t border-slate-200 bg-slate-50 flex items-center justify-end">
               <button
+                type="button"
                 onClick={() => setDetailTool(null)}
-                className="px-4 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-100"
+                className="px-4 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-100 cursor-pointer"
               >
                 Tutup
               </button>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </ModalDialog>
       {/* Modal Kelola Unit Unik & Stiker Barcode 1D */}
-      {unitsModalTool && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs"
-          onClick={() => setUnitsModalTool(null)}
-        >
-          <div
-            className="bg-white rounded border border-slate-300 shadow-xl max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
+      <ModalDialog
+        isOpen={Boolean(unitsModalTool)}
+        onClose={() => setUnitsModalTool(null)}
+        maxWidthClass="max-w-4xl"
+        preventClose={isAddingUnits}
+      >
+        {unitsModalTool && (
+          <>
             <div className="px-5 py-3 border-b border-slate-200 bg-slate-50 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <h2 className="text-sm font-heading font-bold text-slate-900">
@@ -1187,10 +1158,11 @@ export default function MasterToolPage() {
                                 u.status !== 'DISIAPKAN' && (
                                   <button
                                     type="button"
+                                    disabled={busyResharpenId === u.id}
                                     onClick={() => handleResharpenUnit(u)}
-                                    className="text-slate-800 hover:underline font-semibold cursor-pointer"
+                                    className="text-slate-800 hover:underline font-semibold cursor-pointer disabled:opacity-50"
                                   >
-                                    Reset Asah
+                                    {busyResharpenId === u.id ? 'Mereset...' : 'Reset Asah'}
                                   </button>
                                 )}
                             </td>
@@ -1212,9 +1184,9 @@ export default function MasterToolPage() {
                 Tutup
               </button>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </ModalDialog>
 
       {/* Modal Cetak Stiker Barcode 1D */}
       {unitsModalTool && barcodePrintUnits && (

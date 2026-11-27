@@ -6,6 +6,10 @@ import { parsePaginationParams } from '@/lib/pagination';
 
 export async function GET(request: Request) {
   try {
+    const session = await getSession();
+    if (!session || !session.id) {
+      return NextResponse.json({ error: 'Akses ditolak. Sesi autentikasi tidak valid.' }, { status: 401 });
+    }
     const { searchParams } = new URL(request.url);
     const search = searchParams.get('search') || '';
     const category = searchParams.get('category') || '';
@@ -39,7 +43,7 @@ export async function GET(request: Request) {
     const [tools, total] = await Promise.all([
       prisma.tool.findMany({
         where,
-        include: { category: true },
+        include: { category: { select: { id: true, name: true } } },
         orderBy: { code: 'asc' },
         skip,
         take: limit,
@@ -60,7 +64,8 @@ export async function GET(request: Request) {
     res.headers.set('Cache-Control', 'private, no-store, max-age=0');
     return res;
   } catch (err) {
-    return NextResponse.json({ error: 'Gagal memuat master data tool: ' + String(err) }, { status: 500 });
+    console.error('[api/tools GET]', err);
+    return NextResponse.json({ error: 'Gagal memuat master data tool.' }, { status: 500 });
   }
 }
 

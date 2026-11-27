@@ -89,21 +89,6 @@ interface LifespanUsageLog {
   loanTransaction?: { transactionNumber: string; loanDate: string } | null;
 }
 
-interface UnitWearStat {
-  id: string;
-  unitCode: string;
-  toolCode: string;
-  toolName: string;
-  status: string;
-  maxLifeMinutes: number;
-  usedLifeMinutes: number;
-  remainingLifeMinutes: number;
-  resharpenCount: number;
-  wearPercent: number;
-  remainPercent: number;
-  isCritical: boolean;
-}
-
 function isLowStockItem(item: { totalStock: number; availableStock: number; minStock: number }): boolean {
   if (item.totalStock <= 0) return false;
   return item.minStock > 0
@@ -146,9 +131,7 @@ export default function HistoryPage() {
   const [lifespanData, setLifespanData] = useState<{
     summary: { totalReturns: number; baikCount: number; ausCount: number; rusakCount: number; hilangCount: number };
     maintenanceItems: MaintenanceItem[];
-    returnLogs: unknown[];
     usageLogs?: LifespanUsageLog[];
-    unitWearStats?: UnitWearStat[];
   } | null>(null);
   const [repairingId, setRepairingId] = useState<string | null>(null);
 
@@ -641,34 +624,14 @@ export default function HistoryPage() {
                   </table>
                 </div>
 
-                {/* Tab 2 Pagination */}
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 pt-2 border-t border-slate-200">
-                  <span>
-                    Menampilkan {(tab2Page - 1) * tab2PageSize + 1} -{' '}
-                    {Math.min(tab2Page * tab2PageSize, usageList.length)} dari {usageList.length} perkakas
-                  </span>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      disabled={tab2Page <= 1}
-                      onClick={() => setTab2Page((p) => Math.max(1, p - 1))}
-                      className="min-w-[40px] h-10 sm:min-w-[30px] sm:h-7 px-2.5 py-1 rounded border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-30 disabled:cursor-not-allowed font-medium cursor-pointer"
-                    >
-                      &lt;
-                    </button>
-                    <span className="px-2 font-semibold text-slate-700 tabular-nums">
-                      {tab2Page} / {Math.ceil(usageList.length / tab2PageSize) || 1}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={tab2Page >= Math.ceil(usageList.length / tab2PageSize)}
-                      onClick={() => setTab2Page((p) => p + 1)}
-                      className="min-w-[40px] h-10 sm:min-w-[30px] sm:h-7 px-2.5 py-1 rounded border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-30 disabled:cursor-not-allowed font-medium cursor-pointer"
-                    >
-                      &gt;
-                    </button>
-                  </div>
-                </div>
+                <Pagination
+                  currentPage={tab2Page}
+                  totalPages={Math.ceil(usageList.length / tab2PageSize) || 1}
+                  totalItems={usageList.length}
+                  pageSize={tab2PageSize}
+                  onPageChange={setTab2Page}
+                  itemName="perkakas"
+                />
               </>
             )}
           </div>
@@ -791,34 +754,14 @@ export default function HistoryPage() {
                   </table>
                 </div>
 
-                {/* Tab 3 Pagination */}
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 pt-2 border-t border-slate-200">
-                  <span>
-                    Menampilkan {(tab3Page - 1) * tab3PageSize + 1} -{' '}
-                    {Math.min(tab3Page * tab3PageSize, delinquents.length)} dari {delinquents.length} pekerja
-                  </span>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      disabled={tab3Page <= 1}
-                      onClick={() => setTab3Page((p) => Math.max(1, p - 1))}
-                      className="min-w-[40px] h-10 sm:min-w-[30px] sm:h-7 px-2.5 py-1 rounded border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-30 disabled:cursor-not-allowed font-medium cursor-pointer"
-                    >
-                      &lt;
-                    </button>
-                    <span className="px-2 font-semibold text-slate-700 tabular-nums">
-                      {tab3Page} / {Math.ceil(delinquents.length / tab3PageSize) || 1}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={tab3Page >= Math.ceil(delinquents.length / tab3PageSize)}
-                      onClick={() => setTab3Page((p) => p + 1)}
-                      className="min-w-[40px] h-10 sm:min-w-[30px] sm:h-7 px-2.5 py-1 rounded border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-30 disabled:cursor-not-allowed font-medium cursor-pointer"
-                    >
-                      &gt;
-                    </button>
-                  </div>
-                </div>
+                <Pagination
+                  currentPage={tab3Page}
+                  totalPages={Math.ceil(delinquents.length / tab3PageSize) || 1}
+                  totalItems={delinquents.length}
+                  pageSize={tab3PageSize}
+                  onPageChange={setTab3Page}
+                  itemName="pekerja"
+                />
               </>
             )}
           </div>

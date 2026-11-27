@@ -6,6 +6,7 @@ import {
   updateOwnAccountProfile,
   changeMandatoryOperatorPassword,
 } from '@/lib/auth';
+import { checkRateLimit, clearRateLimit, recordFailedRateLimit } from '@/lib/rate-limit';
 
 export async function POST(request: Request) {
   try {
@@ -14,18 +15,40 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'ID Pengguna dan kata sandi wajib diisi.' }, { status: 400 });
     }
 
+    const cleanIdentifier = String(email).trim();
+    const limit = checkRateLimit('auth-login', request, cleanIdentifier, {
+      maxAttempts: 6,
+      accountMaxAttempts: 10,
+    });
+    if (limit.blocked) {
+      return NextResponse.json(
+        {
+          error: `Terlalu banyak percobaan login gagal. Coba lagi dalam ${Math.ceil(
+            limit.retryAfterSec / 60
+          )} menit.`,
+        },
+        {
+          status: 429,
+          headers: { 'Retry-After': String(limit.retryAfterSec) },
+        }
+      );
+    }
+
     const scope =
       loginScope === 'OPERATOR' || loginScope === 'ADMIN'
         ? (loginScope as 'OPERATOR' | 'ADMIN')
         : undefined;
-    const result = await loginAdmin(String(email), String(password), scope);
+    const result = await loginAdmin(cleanIdentifier, String(password), scope);
     if (!result.success) {
+      recordFailedRateLimit('auth-login', request, cleanIdentifier);
       return NextResponse.json({ error: result.error }, { status: 401 });
     }
 
+    clearRateLimit('auth-login', request, cleanIdentifier);
     return NextResponse.json({ success: true, user: result.user });
   } catch (err: unknown) {
-    return NextResponse.json({ error: 'Terjadi kesalahan server saat login ' + String(err) }, { status: 500 });
+    console.error('[api/auth POST]', err);
+    return NextResponse.json({ error: 'Terjadi kesalahan server saat proses autentikasi.' }, { status: 500 });
   }
 }
 
@@ -82,6 +105,7 @@ export async function PATCH(request: Request) {
 
     return NextResponse.json({ success: true, user: result.user });
   } catch (err: unknown) {
-    return NextResponse.json({ error: 'Gagal memperbarui akun ' + String(err) }, { status: 500 });
+    console.error('[api/auth PATCH]', err);
+    return NextResponse.json({ error: 'Gagal memperbarui data akun pengguna.' }, { status: 500 });
   }
 }

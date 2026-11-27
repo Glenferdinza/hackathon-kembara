@@ -9,6 +9,8 @@ import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { SkeletonTable } from '@/components/ui/SkeletonTable';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { RefreshButton } from '@/components/ui/RefreshButton';
+import { ResponsiveSelect } from '@/components/ui/ResponsiveSelect';
+import { ModalDialog } from '@/components/ui/ModalDialog';
 import { useBarcodeScanner } from '@/hooks/useBarcodeScanner';
 import {
   invalidateDashboardSummaryCache,
@@ -67,6 +69,7 @@ export default function AdminRequestsQueuePage() {
   const [scanTargetItemId, setScanTargetItemId] = useState<string | null>(null);
   const [quickCodeInput, setQuickCodeInput] = useState<Record<string, string>>({});
   const [submittingPrepare, setSubmittingPrepare] = useState(false);
+  const [busyRejectId, setBusyRejectId] = useState<string | null>(null);
 
   // Refs untuk mencegah race condition saat tembakan USB scanner beruntun cepat
   const prepareSessionRef = useRef(0);
@@ -436,6 +439,7 @@ export default function AdminRequestsQueuePage() {
     });
     if (!ok) return;
 
+    setBusyRejectId(req.id);
     try {
       const res = await fetch(`/api/loan-requests/${req.id}`, {
         method: 'PATCH',
@@ -456,6 +460,8 @@ export default function AdminRequestsQueuePage() {
       }
     } catch {
       showToast('Gagal menolak request.', 'error');
+    } finally {
+      setBusyRejectId(null);
     }
   };
 
@@ -483,25 +489,24 @@ export default function AdminRequestsQueuePage() {
 
         {/* Filter Status Bar (Single Dropdown) */}
         <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-200">
-          <div className="flex items-center gap-2 w-full sm:w-auto">
-            <label
-              htmlFor="request-status-filter"
-              className="text-xs text-slate-600 font-medium whitespace-nowrap"
-            >
+          <div className="flex items-center gap-2 w-full sm:w-auto sm:min-w-[280px]">
+            <label className="text-xs text-slate-600 font-medium whitespace-nowrap">
               Filter Status
             </label>
-            <select
-              id="request-status-filter"
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="flex-1 sm:flex-initial min-w-0 bg-white border border-slate-300 rounded px-2.5 py-2 sm:py-1.5 text-xs font-semibold text-slate-800 focus:outline-none focus:border-[#1E40AF] cursor-pointer"
-            >
-              <option value="">Semua Status</option>
-              <option value="MENUNGGU_ADMIN">Menunggu Diproses</option>
-              <option value="SIAP_DIAMBIL">Siap Diambil (Menunggu Operator)</option>
-              <option value="DITERIMA">Sudah Diterima</option>
-              <option value="DITOLAK">Ditolak</option>
-            </select>
+            <div className="flex-1 min-w-0">
+              <ResponsiveSelect
+                ariaLabel="Filter Status Request"
+                value={statusFilter}
+                onChange={setStatusFilter}
+                options={[
+                  { value: '', label: 'Semua Status' },
+                  { value: 'MENUNGGU_ADMIN', label: 'Menunggu Diproses' },
+                  { value: 'SIAP_DIAMBIL', label: 'Siap Diambil (Menunggu Operator)' },
+                  { value: 'DITERIMA', label: 'Sudah Diterima' },
+                  { value: 'DITOLAK', label: 'Ditolak' },
+                ]}
+              />
+            </div>
           </div>
           {!loading && (
             <span className="text-xs text-slate-600 tabular-nums whitespace-nowrap">
@@ -589,10 +594,11 @@ export default function AdminRequestsQueuePage() {
                       </button>
                       <button
                         type="button"
+                        disabled={busyRejectId === req.id}
                         onClick={() => handleRejectRequest(req)}
-                        className="min-h-[44px] px-3.5 py-2 text-xs font-semibold text-[#991B1B] bg-white border border-slate-300 hover:bg-red-50 rounded cursor-pointer"
+                        className="min-h-[44px] px-3.5 py-2 text-xs font-semibold text-[#991B1B] bg-white border border-slate-300 hover:bg-red-50 rounded cursor-pointer disabled:opacity-50"
                       >
-                        Tolak
+                        {busyRejectId === req.id ? 'Menolak...' : 'Tolak'}
                       </button>
                     </div>
                   )}
@@ -677,10 +683,11 @@ export default function AdminRequestsQueuePage() {
                             </button>
                             <button
                               type="button"
+                              disabled={busyRejectId === req.id}
                               onClick={() => handleRejectRequest(req)}
-                              className="text-[#991B1B] hover:underline font-semibold cursor-pointer"
+                              className="text-[#991B1B] hover:underline font-semibold cursor-pointer disabled:opacity-50"
                             >
-                              Tolak
+                              {busyRejectId === req.id ? 'Menolak...' : 'Tolak'}
                             </button>
                           </>
                         ) : (
@@ -697,15 +704,14 @@ export default function AdminRequestsQueuePage() {
       </div>
 
       {/* Modal Admin Siapkan & Scan Barcode Unit Perkakas */}
-      {preparingReq && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs"
-          onClick={closePrepareModal}
-        >
-          <div
-            className="bg-white rounded border border-slate-300 shadow-xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
+      <ModalDialog
+        isOpen={Boolean(preparingReq)}
+        onClose={closePrepareModal}
+        preventClose={submittingPrepare}
+        maxWidthClass="max-w-2xl"
+      >
+        {preparingReq && (
+          <>
             <div className="px-5 py-3 border-b border-slate-200 bg-slate-50 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <h2 className="text-sm font-heading font-bold text-slate-900">
@@ -783,20 +789,24 @@ export default function AdminRequestsQueuePage() {
                             </button>
                           </div>
 
-                          <select
-                            value=""
-                            onChange={(e) => {
-                              if (e.target.value) assignUnitCodeToItem(item, e.target.value);
-                            }}
-                            className="sm:w-52 bg-white border border-slate-300 rounded px-2.5 py-1.5 text-xs font-medium cursor-pointer"
-                          >
-                            <option value="">Atau pilih unit ({remainingPool.length} siap)...</option>
-                            {remainingPool.map((u) => (
-                              <option key={u.id} value={u.unitCode}>
-                                {u.unitCode} ({u.remainingLifeMinutes} mnt sisa)
-                              </option>
-                            ))}
-                          </select>
+                          <div className="sm:w-64 min-w-0">
+                            <ResponsiveSelect
+                              ariaLabel="Pilih Unit Barcode Siap Diserahkan"
+                              value=""
+                              onChange={(val) => {
+                                if (val) assignUnitCodeToItem(item, val);
+                              }}
+                              placeholder={`Atau pilih unit (${remainingPool.length} siap)...`}
+                              searchable={remainingPool.length > 6}
+                              searchPlaceholder="Cari kode unit atau supplier..."
+                              options={remainingPool.map((u) => ({
+                                value: u.unitCode,
+                                label: u.unitCode,
+                                subLabel: `${u.remainingLifeMinutes} mnt sisa${u.supplierCode ? ` · ${u.supplierCode}` : ''}`,
+                                searchText: `${u.unitCode} ${u.supplierCode || ''}`,
+                              }))}
+                            />
+                          </div>
 
                           <button
                             type="button"
@@ -857,9 +867,9 @@ export default function AdminRequestsQueuePage() {
                 {submittingPrepare ? 'Menyimpan...' : 'OK & Kirim ke Dasbor Operator'}
               </button>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </ModalDialog>
 
       {Boolean(scanTargetItem) && (
         <BarcodeScannerModal

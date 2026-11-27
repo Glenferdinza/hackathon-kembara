@@ -65,6 +65,9 @@ function BarcodeStickerModalContent({
       onClick={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Pratinjau Cetak Stiker Barcode 1D (${units.length} Label)`}
         className="bg-white rounded border border-slate-300 shadow-xl max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden print:border-0 print:shadow-none print:max-w-none print:max-h-none print:overflow-visible"
         onClick={(e) => e.stopPropagation()}
       >

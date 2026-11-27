@@ -25,14 +25,47 @@ export async function GET(request: Request) {
       where: {
         status: { not: 'SELESAI' },
       },
-      include: {
-        employee: true,
+      select: {
+        id: true,
+        transactionNumber: true,
+        loanDate: true,
+        expectedReturnDate: true,
+        purpose: true,
+        notes: true,
+        employee: {
+          select: {
+            id: true,
+            nik: true,
+            employeeCode: true,
+            name: true,
+            department: true,
+            shift: true,
+            phone: true,
+            email: true,
+          },
+        },
         items: {
-          include: {
-            tool: true,
-            toolUnit: true,
-            currentHolder: true,
-            inventory: true,
+          select: {
+            id: true,
+            itemType: true,
+            quantity: true,
+            returnedQuantity: true,
+            status: true,
+            tool: { select: { id: true, code: true, name: true } },
+            toolUnit: { select: { id: true, unitCode: true, remainingLifeMinutes: true } },
+            currentHolder: {
+              select: {
+                id: true,
+                nik: true,
+                employeeCode: true,
+                name: true,
+                department: true,
+                shift: true,
+                phone: true,
+                email: true,
+              },
+            },
+            inventory: { select: { id: true, code: true, name: true } },
           },
         },
       },

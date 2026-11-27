@@ -2,6 +2,8 @@
 
 import React, { useState, useRef } from 'react';
 import { useToast } from '../ui/Toast';
+import { ModalDialog } from '../ui/ModalDialog';
+import { ResponsiveSelect } from '../ui/ResponsiveSelect';
 
 interface ImportExcelModalProps {
   isOpen: boolean;
@@ -93,42 +95,35 @@ export function ImportExcelModal({ isOpen, onClose, onSuccess }: ImportExcelModa
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-150"
-      onClick={onClose}
+    <ModalDialog
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Impor Data Master via Excel (.XLSX)"
+      maxWidthClass="max-w-2xl"
+      preventClose={isCommitting}
     >
-      <div
-        className="bg-white rounded-md border border-slate-200 shadow-xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50/50">
-          <h2 className="text-sm font-bold font-heading text-slate-900 uppercase tracking-tight">
-            Impor Data Master via Excel (.XLSX)
-          </h2>
-        </div>
-
-        {/* Body */}
-        <div className="p-5 overflow-y-auto space-y-4 flex-1">
-          {/* Step 1 Select Type */}
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 p-3 bg-slate-50 border border-slate-200 rounded">
-            <div className="flex-1">
-              <label className="block text-xs font-bold text-slate-800 mb-1.5">
-                Target Master Data
-              </label>
-              <select
-                value={importType}
-                onChange={(e) => {
-                  setImportType(e.target.value as 'tool' | 'inventory');
-                  setPreviewData(null);
-                  setSelectedFile(null);
-                }}
-                className="w-full bg-white border border-slate-300 text-slate-800 text-xs font-semibold rounded px-2.5 py-1.5 focus:outline-none focus:border-[#1E40AF]"
-              >
-                <option value="tool">Master Data Tool</option>
-                <option value="inventory">Master Data Inventaris</option>
-              </select>
-            </div>
+      {/* Body */}
+      <div className="p-5 overflow-y-auto space-y-4 flex-1">
+        {/* Step 1 Select Type */}
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 p-3 bg-slate-50 border border-slate-200 rounded">
+          <div className="flex-1 min-w-0">
+            <label className="block text-xs font-bold text-slate-800 mb-1.5">
+              Target Master Data
+            </label>
+            <ResponsiveSelect
+              ariaLabel="Target Master Data"
+              value={importType}
+              onChange={(val) => {
+                setImportType(val as 'tool' | 'inventory');
+                setPreviewData(null);
+                setSelectedFile(null);
+              }}
+              options={[
+                { value: 'tool', label: 'Master Data Tool' },
+                { value: 'inventory', label: 'Master Data Inventaris' },
+              ]}
+            />
+          </div>
 
             <button
               onClick={handleDownloadTemplate}
@@ -233,14 +228,14 @@ export function ImportExcelModal({ isOpen, onClose, onSuccess }: ImportExcelModa
             Batal
           </button>
           <button
+            type="button"
             onClick={handleCommitImport}
             disabled={!previewData || previewData.validCount === 0 || isCommitting}
-            className="px-4 py-1.5 text-xs font-bold text-white bg-[#1E40AF] hover:bg-[#1D4ED8] disabled:bg-slate-300 disabled:cursor-not-allowed rounded transition-colors"
+            className="px-4 py-1.5 text-xs font-bold text-white bg-[#1E40AF] hover:bg-[#1D4ED8] disabled:bg-slate-300 disabled:cursor-not-allowed rounded transition-colors cursor-pointer"
           >
             {isCommitting ? 'Menyimpan...' : 'Konfirmasi & Simpan ke Database'}
           </button>
         </div>
-      </div>
-    </div>
+    </ModalDialog>
   );
 }

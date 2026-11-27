@@ -7,6 +7,13 @@ import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { SkeletonTable } from '@/components/ui/SkeletonTable';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { RefreshButton } from '@/components/ui/RefreshButton';
+import { ModalDialog } from '@/components/ui/ModalDialog';
+import {
+  DEPARTMENT_OPTIONS,
+  EMPLOYEE_ROLE_OPTIONS,
+  isMachineDept,
+  SHIFT_OPTIONS,
+} from '@/lib/departments';
 
 interface Employee {
   id: string;
@@ -26,11 +33,6 @@ interface Employee {
     status: string;
   } | null;
 }
-
-export const isMachineDept = (dept: string = '') => {
-  const d = dept.toLowerCase();
-  return d.includes('machining') || d.includes('mould') || d.includes('mesin') || d.includes('dies');
-};
 
 export default function EmployeesPage() {
   const { showToast } = useToast();
@@ -71,6 +73,7 @@ export default function EmployeesPage() {
     }
   };
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [busyEmpActionId, setBusyEmpActionId] = useState<string | null>(null);
 
   useEffect(() => {
     const handleGlobalSearchEvent = (e: Event) => {
@@ -220,6 +223,7 @@ export default function EmployeesPage() {
     });
     if (!ok) return;
 
+    setBusyEmpActionId(emp.id);
     try {
       const res = await fetch('/api/employees', {
         method: 'POST',
@@ -235,6 +239,8 @@ export default function EmployeesPage() {
       fetchEmployees();
     } catch {
       showToast('Terjadi kesalahan jaringan.', 'error');
+    } finally {
+      setBusyEmpActionId(null);
     }
   };
 
@@ -287,6 +293,7 @@ export default function EmployeesPage() {
     });
     if (!ok) return;
 
+    setBusyEmpActionId(emp.id);
     try {
       const res = await fetch('/api/employees', {
         method: 'POST',
@@ -306,6 +313,8 @@ export default function EmployeesPage() {
       }
     } catch {
       showToast('Terjadi kesalahan jaringan.', 'error');
+    } finally {
+      setBusyEmpActionId(null);
     }
   };
 
@@ -417,13 +426,18 @@ export default function EmployeesPage() {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-1">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 pt-1">
                     <button
                       type="button"
+                      disabled={busyEmpActionId === emp.id}
                       onClick={() => handleSyncOperatorAccount(emp)}
-                      className="min-h-[42px] px-2.5 py-1.5 rounded border border-slate-300 bg-white font-semibold text-xs text-slate-800 hover:bg-slate-50 cursor-pointer"
+                      className="min-h-[42px] px-2.5 py-1.5 rounded border border-slate-300 bg-white font-semibold text-xs text-slate-800 hover:bg-slate-50 cursor-pointer disabled:opacity-50"
                     >
-                      {emp.user ? 'Reset Akun Portal' : '+ Aktifkan Login'}
+                      {busyEmpActionId === emp.id
+                        ? 'Memproses...'
+                        : emp.user
+                        ? 'Reset Akun Portal'
+                        : '+ Aktifkan Login'}
                     </button>
                     <button
                       type="button"
@@ -438,13 +452,6 @@ export default function EmployeesPage() {
                       className="min-h-[42px] px-2.5 py-1.5 rounded border border-slate-300 bg-white font-semibold text-xs text-slate-700 hover:bg-slate-50 cursor-pointer"
                     >
                       Edit Data
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleReplaceCard(emp)}
-                      className="min-h-[42px] px-2.5 py-1.5 rounded border border-slate-300 bg-white font-semibold text-xs text-slate-700 hover:bg-slate-50 cursor-pointer"
-                    >
-                      Ganti Kartu
                     </button>
                   </div>
                 </div>
@@ -499,15 +506,20 @@ export default function EmployeesPage() {
                       <td className="py-2.5 px-3 text-center whitespace-nowrap">
                         <button
                           type="button"
+                          disabled={busyEmpActionId === emp.id}
                           onClick={() => handleSyncOperatorAccount(emp)}
                           title={emp.user ? 'Klik untuk reset sandi Operator' : 'Klik untuk aktifkan akun login Operator'}
-                          className={`px-2.5 py-1 rounded text-xs font-semibold border cursor-pointer transition-colors ${
+                          className={`px-2.5 py-1 rounded text-xs font-semibold border cursor-pointer transition-colors disabled:opacity-50 ${
                             emp.user
                               ? 'bg-white text-emerald-800 border-emerald-300 hover:bg-emerald-50'
                               : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
                           }`}
                         >
-                          {emp.user ? 'Akun Aktif' : '+ Aktifkan Login'}
+                          {busyEmpActionId === emp.id
+                            ? 'Memproses...'
+                            : emp.user
+                            ? 'Akun Aktif'
+                            : '+ Aktifkan Login'}
                         </button>
                       </td>
                       <td className="py-2.5 px-3 text-center whitespace-nowrap">
@@ -554,21 +566,6 @@ export default function EmployeesPage() {
                               />
                             </svg>
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => handleReplaceCard(emp)}
-                            aria-label="Terbitkan Kartu Pengganti Baru"
-                            title="Terbitkan Kartu Pengganti Baru"
-                            className="w-8 h-8 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 hover:text-slate-900 hover:border-slate-400 flex items-center justify-center transition-colors cursor-pointer"
-                          >
-                            <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24">
-                              <path
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99"
-                              />
-                            </svg>
-                          </button>
                         </div>
                       </td>
                     </tr>
@@ -581,20 +578,14 @@ export default function EmployeesPage() {
       </div>
 
       {/* MODAL 1 TAMBAH ANGGOTA */}
-      {isAddOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs"
-          onClick={() => setIsAddOpen(false)}
-        >
-          <div
-            className="bg-white rounded border border-slate-200 shadow-xl max-w-lg w-full max-h-[90vh] flex flex-col overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-4 sm:px-5 py-3 border-b border-slate-200 bg-slate-50/50 shrink-0">
-              <h2 className="text-xs font-bold font-heading text-slate-900 uppercase">Tambah Anggota Baru</h2>
-              <p className="text-[11px] text-slate-500">Pendaftaran Identitas &amp; Penugasan Anggota</p>
-            </div>
-
+      <ModalDialog
+        isOpen={isAddOpen}
+        onClose={() => setIsAddOpen(false)}
+        title="Tambah Anggota Baru"
+        subtitle="Pendaftaran Identitas & Penugasan Anggota"
+        maxWidthClass="max-w-lg"
+        preventClose={isSubmitting}
+      >
             <form onSubmit={handleAddSubmit} className="p-4 sm:p-5 space-y-3 text-xs overflow-y-auto">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
@@ -655,14 +646,11 @@ export default function EmployeesPage() {
                     onChange={(e) => setRole(e.target.value)}
                     className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 focus:outline-none focus:border-[#1E40AF]"
                   >
-                    <option value="Operator CNC">Operator CNC</option>
-                    <option value="Teknisi Moulding">Teknisi Moulding</option>
-                    <option value="CAD/CAM & Design Engineer">CAD/CAM &amp; Design Engineer</option>
-                    <option value="Marketing & Sales">Marketing &amp; Sales</option>
-                    <option value="Staff Administrasi / HR">Staff Administrasi / HR</option>
-                    <option value="QC Inspector">QC Inspector</option>
-                    <option value="Teknisi Maintenance">Teknisi Maintenance</option>
-                    <option value="Supervisor Produksi">Supervisor Produksi</option>
+                    {EMPLOYEE_ROLE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div>
@@ -674,13 +662,11 @@ export default function EmployeesPage() {
                     onChange={(e) => handleDeptChange(e.target.value)}
                     className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 focus:outline-none focus:border-[#1E40AF]"
                   >
-                    <option value="Machining CNC">Machining CNC (Mesin 24 Jam)</option>
-                    <option value="Mould Making">Mould Making (Mesin 24 Jam)</option>
-                    <option value="Engineering & Design">Engineering &amp; Design (Non-Shift)</option>
-                    <option value="Marketing & Sales">Marketing &amp; Sales (Non-Shift)</option>
-                    <option value="Administrasi & HR">Administrasi &amp; HR (Non-Shift)</option>
-                    <option value="QC (Quality Control)">QC (Quality Control)</option>
-                    <option value="Maintenance & Utility">Maintenance &amp; Utility</option>
+                    {DEPARTMENT_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>
@@ -695,10 +681,11 @@ export default function EmployeesPage() {
                     onChange={(e) => setShift(e.target.value)}
                     className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 focus:outline-none focus:border-[#1E40AF]"
                   >
-                    <option value="Shift 1 (Pagi)">Shift 1 (Pagi 07.00 - 15.00)</option>
-                    <option value="Shift 2 (Siang)">Shift 2 (Siang 15.00 - 23.00)</option>
-                    <option value="Shift 3 (Malam)">Shift 3 (Malam 23.00 - 07.00)</option>
-                    <option value="Non-Shift (Jam Kantor)">Non-Shift (Jam Kantor 08.00 - 17.00)</option>
+                    {SHIFT_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
                   </select>
                   <span className="text-[10px] text-slate-500 mt-0.5 block">
                     {isMachineDept(department)
@@ -750,20 +737,17 @@ export default function EmployeesPage() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </ModalDialog>
 
       {/* MODAL 2 EDIT ANGGOTA & STATUS BLOKIR */}
-      {isEditOpen && selectedEmp && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs"
-          onClick={() => setIsEditOpen(false)}
-        >
-          <div
-            className="bg-white rounded border border-slate-200 shadow-xl max-w-lg w-full max-h-[90vh] flex flex-col overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
+      <ModalDialog
+        isOpen={Boolean(isEditOpen && selectedEmp)}
+        onClose={() => setIsEditOpen(false)}
+        preventClose={isSubmitting}
+        maxWidthClass="max-w-lg"
+      >
+        {selectedEmp && (
+          <>
             <div className="px-4 sm:px-5 py-3 border-b border-slate-200 bg-slate-50/50 shrink-0">
               <h2 className="text-xs font-bold font-heading text-slate-900 uppercase">
                 Edit Data Anggota {selectedEmp.nik}
@@ -823,14 +807,11 @@ export default function EmployeesPage() {
                     onChange={(e) => setRole(e.target.value)}
                     className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 focus:outline-none focus:border-[#1E40AF]"
                   >
-                    <option value="Operator CNC">Operator CNC</option>
-                    <option value="Teknisi Moulding">Teknisi Moulding</option>
-                    <option value="CAD/CAM & Design Engineer">CAD/CAM &amp; Design Engineer</option>
-                    <option value="Marketing & Sales">Marketing &amp; Sales</option>
-                    <option value="Staff Administrasi / HR">Staff Administrasi / HR</option>
-                    <option value="QC Inspector">QC Inspector</option>
-                    <option value="Teknisi Maintenance">Teknisi Maintenance</option>
-                    <option value="Supervisor Produksi">Supervisor Produksi</option>
+                    {EMPLOYEE_ROLE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div>
@@ -842,13 +823,11 @@ export default function EmployeesPage() {
                     onChange={(e) => handleDeptChange(e.target.value)}
                     className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 focus:outline-none focus:border-[#1E40AF]"
                   >
-                    <option value="Machining CNC">Machining CNC (Mesin 24 Jam)</option>
-                    <option value="Mould Making">Mould Making (Mesin 24 Jam)</option>
-                    <option value="Engineering & Design">Engineering &amp; Design (Non-Shift)</option>
-                    <option value="Marketing & Sales">Marketing &amp; Sales (Non-Shift)</option>
-                    <option value="Administrasi & HR">Administrasi &amp; HR (Non-Shift)</option>
-                    <option value="QC (Quality Control)">QC (Quality Control)</option>
-                    <option value="Maintenance & Utility">Maintenance &amp; Utility</option>
+                    {DEPARTMENT_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>
@@ -863,10 +842,11 @@ export default function EmployeesPage() {
                     onChange={(e) => setShift(e.target.value)}
                     className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 focus:outline-none focus:border-[#1E40AF]"
                   >
-                    <option value="Shift 1 (Pagi)">Shift 1 (Pagi 07.00 - 15.00)</option>
-                    <option value="Shift 2 (Siang)">Shift 2 (Siang 15.00 - 23.00)</option>
-                    <option value="Shift 3 (Malam)">Shift 3 (Malam 23.00 - 07.00)</option>
-                    <option value="Non-Shift (Jam Kantor)">Non-Shift (Jam Kantor 08.00 - 17.00)</option>
+                    {SHIFT_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
                   </select>
                   <span className="text-[10px] text-slate-500 mt-0.5 block">
                     {isMachineDept(department)
@@ -918,20 +898,18 @@ export default function EmployeesPage() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </ModalDialog>
 
       {/* MODAL 3 PRATINJAU KARTU ANGGOTA RESMI PT YPTI */}
-      {isCardModalOpen && selectedEmp && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs"
-          onClick={() => setIsCardModalOpen(false)}
-        >
-          <div
-            className="bg-white rounded border border-slate-300 shadow-xl max-w-sm w-full overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
+      <ModalDialog
+        isOpen={Boolean(isCardModalOpen && selectedEmp)}
+        onClose={() => setIsCardModalOpen(false)}
+        maxWidthClass="max-w-sm"
+      >
+        {selectedEmp && (
+          <>
             <div className="px-4 py-2.5 border-b border-slate-200 bg-slate-50">
               <span className="text-xs font-bold font-heading text-slate-900 uppercase">
                 Kartu Tanda Anggota PT YPTI
@@ -999,10 +977,11 @@ export default function EmployeesPage() {
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
+                    disabled={busyEmpActionId === selectedEmp.id}
                     onClick={() => handleReplaceCard(selectedEmp)}
-                    className="px-3 py-1.5 text-xs text-slate-700 bg-slate-100 border border-slate-300 rounded hover:bg-slate-200 transition-colors cursor-pointer"
+                    className="px-3 py-1.5 text-xs text-slate-700 bg-slate-100 border border-slate-300 rounded hover:bg-slate-200 transition-colors cursor-pointer disabled:opacity-50"
                   >
-                    Ganti Kartu
+                    {busyEmpActionId === selectedEmp.id ? 'Menerbitkan...' : 'Ganti Kartu'}
                   </button>
                   <button
                     type="button"
@@ -1014,9 +993,9 @@ export default function EmployeesPage() {
                 </div>
               </div>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </ModalDialog>
     </AppShell>
   );
 }

@@ -214,17 +214,39 @@ export default function OperatorRequestPage() {
 
   const handleQtyChange = (id: string, itemType: 'TOOL' | 'INVENTORY', qty: number) => {
     if (qty <= 0) {
-      setCart(cart.filter((c) => !(c.id === id && c.itemType === itemType)));
+      const removed = cart.find((c) => c.id === id && c.itemType === itemType);
+      setCart((prev) => prev.filter((c) => !(c.id === id && c.itemType === itemType)));
+      if (removed) {
+        showToast(`${removed.name} dihapus dari daftar request.`, 'info');
+      }
       return;
     }
-    setCart(
-      cart.map((c) => {
+    setCart((prev) =>
+      prev.map((c) => {
         if (c.id === id && c.itemType === itemType) {
           return { ...c, requestedQty: Math.min(c.availableStock, qty) };
         }
         return c;
       })
     );
+  };
+
+  const handleClearCart = async () => {
+    if (cart.length <= 1) {
+      setCart([]);
+      return;
+    }
+    const ok = await confirm({
+      title: 'Kosongkan Daftar Request',
+      message: `Hapus seluruh (${cart.length}) jenis barang yang sudah dipilih?`,
+      confirmText: 'Ya, Kosongkan',
+      cancelText: 'Batal',
+      type: 'warning',
+    });
+    if (ok) {
+      setCart([]);
+      showToast('Daftar request dikosongkan.', 'info');
+    }
   };
 
   const handleSubmitRequest = async (e: React.FormEvent) => {
@@ -278,48 +300,6 @@ export default function OperatorRequestPage() {
       showToast('Terjadi kesalahan jaringan.', 'error');
     } finally {
       setSubmitting(false);
-    }
-  };
-
-  const handleReadyRequestAction = async (
-    reqId: string,
-    action: 'OPERATOR_ACCEPT' | 'OPERATOR_REJECT'
-  ) => {
-    const isAccept = action === 'OPERATOR_ACCEPT';
-    const ok = await confirm({
-      title: isAccept ? 'Konfirmasi Terima Perkakas' : 'Tolak Penyiapan Barang',
-      message: isAccept
-        ? 'Pastikan fisik unit perkakas sesuai dengan kode barcode sebelum menerima. Lanjutkan?'
-        : 'Tolak barang yang disiapkan? Unit barcode akan dikembalikan tersedia di Tool Room.',
-      confirmText: isAccept ? 'Terima Sekarang' : 'Ya, Tolak',
-      cancelText: 'Batal',
-      type: isAccept ? 'primary' : 'warning',
-    });
-    if (!ok) return;
-
-    setQueueBusyId(reqId);
-    try {
-      const res = await fetch(`/api/loan-requests/${reqId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action }),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        showToast(json.error || 'Gagal memproses konfirmasi.', 'error');
-      } else {
-        showToast(
-          isAccept ? 'Peminjaman resmi aktif di tangan Anda.' : 'Penyiapan barang ditolak.',
-          'success'
-        );
-        invalidateOperatorSummaryCache();
-        invalidateWaitingRequestsCountCache();
-        await loadMyRequests(true);
-      }
-    } catch {
-      showToast('Terjadi kesalahan jaringan.', 'error');
-    } finally {
-      setQueueBusyId(null);
     }
   };
 
@@ -527,7 +507,7 @@ export default function OperatorRequestPage() {
               {cart.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => setCart([])}
+                  onClick={handleClearCart}
                   className="text-xs text-slate-600 hover:text-slate-900 underline cursor-pointer"
                 >
                   Kosongkan
@@ -554,7 +534,7 @@ export default function OperatorRequestPage() {
                         type="button"
                         onClick={() => handleQtyChange(c.id, c.itemType, c.requestedQty - 1)}
                         aria-label={`Kurangi ${c.name}`}
-                        className="w-10 h-10 sm:w-7 sm:h-7 rounded border border-slate-300 bg-white font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                        className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:w-7 sm:h-7 rounded border border-slate-300 bg-white font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
                       >
                         -
                       </button>
@@ -563,7 +543,7 @@ export default function OperatorRequestPage() {
                         type="button"
                         onClick={() => handleQtyChange(c.id, c.itemType, c.requestedQty + 1)}
                         aria-label={`Tambah ${c.name}`}
-                        className="w-10 h-10 sm:w-7 sm:h-7 rounded border border-slate-300 bg-white font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                        className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:w-7 sm:h-7 rounded border border-slate-300 bg-white font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
                       >
                         +
                       </button>
@@ -666,22 +646,12 @@ export default function OperatorRequestPage() {
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      disabled={queueBusyId === req.id}
-                      onClick={() => handleReadyRequestAction(req.id, 'OPERATOR_REJECT')}
-                      className="min-h-[44px] sm:min-h-0 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded cursor-pointer disabled:opacity-50"
+                    <Link
+                      href="/operator"
+                      className="min-h-[44px] sm:min-h-0 inline-flex items-center px-3.5 py-2 sm:py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded transition-colors"
                     >
-                      Tolak
-                    </button>
-                    <button
-                      type="button"
-                      disabled={queueBusyId === req.id}
-                      onClick={() => handleReadyRequestAction(req.id, 'OPERATOR_ACCEPT')}
-                      className="min-h-[44px] sm:min-h-0 px-4 py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded cursor-pointer disabled:opacity-50"
-                    >
-                      {queueBusyId === req.id ? 'Memproses...' : 'Terima Barang'}
-                    </button>
+                      Konfirmasi di Beranda Operator
+                    </Link>
                   </div>
                 </div>
               ))}

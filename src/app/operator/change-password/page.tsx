@@ -5,8 +5,10 @@ import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { KeyRound } from 'lucide-react';
 import { useToast } from '@/components/ui/Toast';
+import { PasswordInput } from '@/components/ui/PasswordInput';
 import { unsubscribeCurrentPushDevice } from '@/lib/push-client';
 import {
+  fetchAuthSessionCached,
   invalidateAuthSessionCache,
   invalidateDashboardSummaryCache,
   invalidateOperatorSummaryCache,
@@ -38,16 +40,10 @@ export default function OperatorChangePasswordPage() {
     let active = true;
     const verify = async () => {
       try {
-        const res = await fetch('/api/auth');
+        const u = (await fetchAuthSessionCached()) as SessionUser | null;
         if (!active) return;
-        if (!res.ok) {
-          router.replace('/operator/login');
-          return;
-        }
-        const json = await res.json();
-        const u = json.user as SessionUser | null;
         if (!u) {
-          router.replace('/operator/login');
+          router.replace('/login?mode=operator');
           return;
         }
         if (!u.mustChangePassword) {
@@ -56,7 +52,7 @@ export default function OperatorChangePasswordPage() {
         }
         setUser(u);
       } catch {
-        if (active) router.replace('/operator/login');
+        if (active) router.replace('/login?mode=operator');
       } finally {
         if (active) setChecking(false);
       }
@@ -134,7 +130,7 @@ export default function OperatorChangePasswordPage() {
       }
       await fetch('/api/auth', { method: 'DELETE' });
     } finally {
-      router.replace('/operator/login');
+      router.replace('/login?mode=operator');
     }
   };
 
@@ -183,48 +179,31 @@ export default function OperatorChangePasswordPage() {
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4 text-xs">
-          <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <label htmlFor="new-password" className="font-semibold text-slate-700">
-                Kata Sandi Baru *
-              </label>
-              <button
-                type="button"
-                onClick={() => setShowPasswords((p) => !p)}
-                className="text-xs font-medium text-slate-600 hover:text-slate-900 underline cursor-pointer"
-              >
-                {showPasswords ? 'Sembunyikan' : 'Tampilkan'}
-              </button>
-            </div>
-            <input
-              id="new-password"
-              type={showPasswords ? 'text' : 'password'}
-              required
-              minLength={6}
-              autoComplete="new-password"
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              placeholder="Minimal 6 karakter"
-              className="w-full bg-white border border-slate-300 rounded px-3 py-2 text-xs text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#1E40AF]"
-            />
-          </div>
+          <PasswordInput
+            id="new-password"
+            label="Kata Sandi Baru *"
+            value={newPassword}
+            onChange={setNewPassword}
+            placeholder="Minimal 6 karakter"
+            required
+            minLength={6}
+            autoComplete="new-password"
+            showPassword={showPasswords}
+            onToggleShow={() => setShowPasswords((p) => !p)}
+          />
 
-          <div>
-            <label htmlFor="confirm-password" className="block font-semibold text-slate-700 mb-1.5">
-              Konfirmasi Kata Sandi Baru *
-            </label>
-            <input
-              id="confirm-password"
-              type={showPasswords ? 'text' : 'password'}
-              required
-              minLength={6}
-              autoComplete="new-password"
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              placeholder="Ketik ulang kata sandi baru"
-              className="w-full bg-white border border-slate-300 rounded px-3 py-2 text-xs text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#1E40AF]"
-            />
-          </div>
+          <PasswordInput
+            id="confirm-password"
+            label="Konfirmasi Kata Sandi Baru *"
+            value={confirmPassword}
+            onChange={setConfirmPassword}
+            placeholder="Ketik ulang kata sandi baru"
+            required
+            minLength={6}
+            autoComplete="new-password"
+            showPassword={showPasswords}
+            hideToggle
+          />
 
           <button
             type="submit"

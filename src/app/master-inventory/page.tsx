@@ -9,6 +9,7 @@ import { Pagination } from '@/components/ui/Pagination';
 import { SkeletonTable } from '@/components/ui/SkeletonTable';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { RefreshButton } from '@/components/ui/RefreshButton';
+import { ResponsiveSelect } from '@/components/ui/ResponsiveSelect';
 import { ExpandableMetaLine } from '@/components/ui/ExpandableMetaLine';
 import { invalidateDashboardSummaryCache } from '@/lib/dashboard-client';
 
@@ -356,34 +357,39 @@ export default function MasterInventoryPage() {
           </div>
 
           <div className="grid grid-cols-1 sm:flex sm:items-center gap-2 w-full sm:w-auto">
-            <select
-              value={trackingFilter}
-              onChange={(e) => {
-                setTrackingFilter(e.target.value);
-                setPage(1);
-              }}
-              className="w-full sm:w-auto max-w-full bg-slate-50 border border-slate-200 rounded px-2.5 py-2 sm:py-1.5 text-xs text-slate-700 focus:outline-none focus:border-[#1E40AF]"
-            >
-              <option value="">Semua Model Tracking</option>
-              <option value="INDIVIDUAL">Individual (Serial Number)</option>
-              <option value="QUANTITATIVE">Kuantitatif (Massal)</option>
-            </select>
+            <div className="w-full sm:w-52 min-w-0">
+              <ResponsiveSelect
+                ariaLabel="Filter Model Tracking Inventaris"
+                value={trackingFilter}
+                onChange={(val) => {
+                  setTrackingFilter(val);
+                  setPage(1);
+                }}
+                options={[
+                  { value: '', label: 'Semua Model Tracking' },
+                  { value: 'INDIVIDUAL', label: 'Individual (Serial Number)' },
+                  { value: 'QUANTITATIVE', label: 'Kuantitatif (Massal)' },
+                ]}
+              />
+            </div>
 
-            <select
-              value={categoryFilter}
-              onChange={(e) => {
-                setCategoryFilter(e.target.value);
-                setPage(1);
-              }}
-              className="w-full sm:w-auto max-w-full bg-slate-50 border border-slate-200 rounded px-2.5 py-2 sm:py-1.5 text-xs text-slate-700 focus:outline-none focus:border-[#1E40AF]"
-            >
-              <option value="">Semua Kategori</option>
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
+            <div className="w-full sm:w-52 min-w-0">
+              <ResponsiveSelect
+                ariaLabel="Filter Kategori Inventaris"
+                value={categoryFilter}
+                onChange={(val) => {
+                  setCategoryFilter(val);
+                  setPage(1);
+                }}
+                placeholder="Semua Kategori"
+                searchable={categories.length > 6}
+                searchPlaceholder="Cari kategori..."
+                options={[
+                  { value: '', label: 'Semua Kategori' },
+                  ...categories.map((c) => ({ value: c.id, label: c.name })),
+                ]}
+              />
+            </div>
           </div>
         </div>
 

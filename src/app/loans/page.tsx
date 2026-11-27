@@ -1,12 +1,16 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { Scan } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
 import { useToast } from '@/components/ui/Toast';
+import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { SkeletonTable } from '@/components/ui/SkeletonTable';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { Pagination } from '@/components/ui/Pagination';
+import { ResponsiveSelect } from '@/components/ui/ResponsiveSelect';
+import { DEPARTMENT_OPTIONS, isMachineDept, SHIFT_OPTIONS } from '@/lib/departments';
 import { invalidateDashboardSummaryCache } from '@/lib/dashboard-client';
 
 interface Employee {
@@ -49,11 +53,6 @@ function computePresetDateStr(hours: number): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-const isMachineDept = (dept: string = '') => {
-  const d = dept.toLowerCase();
-  return d.includes('machining') || d.includes('mould') || d.includes('mesin') || d.includes('dies');
-};
-
 interface SelectedItem {
   id: string;
   itemType: 'TOOL' | 'INVENTORY';
@@ -70,6 +69,7 @@ type LoanView = 'PIC' | 'ITEMS' | 'CONFIRM';
 
 export default function LoansPage() {
   const { showToast } = useToast();
+  const { confirm } = useConfirm();
 
   // Navigasi Layar Fokus (Next / Back tanpa banner stepper 1-2-3)
   const [currentView, setCurrentView] = useState<LoanView>('PIC');
@@ -78,8 +78,7 @@ export default function LoansPage() {
   const [employee, setEmployee] = useState<Employee | null>(null);
   const [employeesList, setEmployeesList] = useState<Employee[]>([]);
 
-  // State Pencarian & Pemindai RFID / Barcode Karyawan
-  const [empSearchQuery, setEmpSearchQuery] = useState('');
+  // State Pemindai RFID / Barcode Karyawan
   const [isRfidModalOpen, setIsRfidModalOpen] = useState(false);
   const [rfidInputCode, setRfidInputCode] = useState('');
   const [rfidScanStatus, setRfidScanStatus] = useState<'IDLE' | 'SCANNING' | 'SUCCESS' | 'ERROR'>('IDLE');
@@ -285,17 +284,10 @@ export default function LoansPage() {
     }
   };
 
-  const filteredEmployeesList = employeesList.filter((emp) => {
-    if (emp.status === 'NONAKTIF') return false;
-    if (!empSearchQuery) return true;
-    const q = empSearchQuery.toLowerCase();
-    return (
-      emp.nik.toLowerCase().includes(q) ||
-      emp.employeeCode?.toLowerCase().includes(q) ||
-      emp.name.toLowerCase().includes(q) ||
-      emp.department.toLowerCase().includes(q)
-    );
-  });
+  const activeEmployeesList = useMemo(
+    () => employeesList.filter((emp) => emp.status !== 'NONAKTIF'),
+    [employeesList]
+  );
 
   const handleRfidScan = async (codeToVerify?: string) => {
     const raw = codeToVerify !== undefined ? codeToVerify : rfidInputCode;
@@ -321,7 +313,6 @@ export default function LoansPage() {
         return;
       }
       setEmployee(found);
-      setEmpSearchQuery('');
       setRfidScanStatus('SUCCESS');
       setRfidScanMessage(`Kartu terverifikasi untuk ${found.name} (${found.nik})`);
       showToast(`Peminjam ${found.name} (${found.nik}) berhasil diverifikasi via RFID`, 'info');
@@ -349,7 +340,6 @@ export default function LoansPage() {
           }
           setEmployeesList((prev) => [emp, ...prev.filter((p) => p.id !== emp.id)]);
           setEmployee(emp);
-          setEmpSearchQuery('');
           setRfidScanStatus('SUCCESS');
           setRfidScanMessage(`Kartu terverifikasi untuk ${emp.name} (${emp.nik})`);
           showToast(`Peminjam ${emp.name} (${emp.nik}) berhasil diverifikasi via RFID`, 'info');
@@ -472,7 +462,29 @@ export default function LoansPage() {
   };
 
   const handleRemoveItem = (index: number) => {
-    setSelectedItems(selectedItems.filter((_, idx) => idx !== index));
+    const removed = selectedItems[index];
+    setSelectedItems((prev) => prev.filter((_, idx) => idx !== index));
+    if (removed) {
+      showToast(`${removed.name} dihapus dari daftar pinjam.`, 'info');
+    }
+  };
+
+  const handleClearSelectedItems = async () => {
+    if (selectedItems.length <= 1) {
+      setSelectedItems([]);
+      return;
+    }
+    const ok = await confirm({
+      title: 'Kosongkan Daftar Barang',
+      message: `Hapus semua (${selectedItems.length}) jenis barang yang sudah dipilih dari keranjang?`,
+      confirmText: 'Ya, Kosongkan',
+      cancelText: 'Batal',
+      type: 'warning',
+    });
+    if (ok) {
+      setSelectedItems([]);
+      showToast('Daftar barang pinjam dikosongkan.', 'info');
+    }
   };
 
   const totalUnitsSelected = selectedItems.reduce((acc, cur) => acc + cur.quantity, 0);
@@ -672,47 +684,26 @@ export default function LoansPage() {
                       Nama Karyawan / Penanggung Jawab *
                     </label>
                     <span className="text-xs text-slate-600">
-                      Pindai RFID, ketik pencarian, atau pilih dari dropdown
+                      Cari nama/NIK, pilih dari daftar, atau pindai RFID
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-12 gap-2">
-                    {/* Input ketik manual / cari cepat NIK atau Nama */}
-                    <div className="md:col-span-5 relative">
-                      <input
-                        type="text"
-                        value={empSearchQuery}
-                        onChange={(e) => setEmpSearchQuery(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault();
-                            if (empSearchQuery.trim()) {
-                              handleRfidScan(empSearchQuery.trim());
-                            }
-                          }
-                        }}
-                        placeholder="Ketik NIK / kode / nama untuk cari..."
-                        className="w-full bg-white border border-slate-300 rounded px-3 py-2 text-xs font-medium text-slate-800 placeholder-slate-500 focus:outline-none focus:border-[#1E40AF]"
-                      />
-                    </div>
-
-                    {/* Dropdown pemilih karyawan */}
-                    <div className="md:col-span-4">
-                      <select
+                  <div className="grid grid-cols-1 md:grid-cols-12 gap-2 items-center">
+                    <div className="md:col-span-9 min-w-0">
+                      <ResponsiveSelect
+                        ariaLabel="Pilih Karyawan Peminjam"
                         value={employee?.nik || ''}
-                        onChange={(e) => {
-                          handleSelectEmployeeByNik(e.target.value);
-                          setEmpSearchQuery('');
-                        }}
-                        className="w-full bg-white border border-slate-300 rounded px-3 py-2 text-xs font-semibold text-slate-800 focus:outline-none focus:border-[#1E40AF] cursor-pointer"
-                      >
-                        <option value="">Pilih dari daftar ({filteredEmployeesList.length} orang)</option>
-                        {filteredEmployeesList.map((emp) => (
-                          <option key={emp.id} value={emp.nik}>
-                            {emp.name} ({emp.nik}) | {emp.department}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={(val) => handleSelectEmployeeByNik(val)}
+                        placeholder={`Pilih atau cari peminjam (${activeEmployeesList.length} karyawan aktif)...`}
+                        searchable
+                        searchPlaceholder="Ketik nama, NIK 16 digit, kode badge, atau departemen..."
+                        options={activeEmployeesList.map((emp) => ({
+                          value: emp.nik,
+                          label: emp.name,
+                          subLabel: `${emp.employeeCode ? `${emp.employeeCode} · ` : ''}${emp.nik} · ${emp.department}`,
+                          searchText: `${emp.employeeCode || ''} ${emp.nik} ${emp.department}`,
+                        }))}
+                      />
                     </div>
 
                     {/* Tombol Scan RFID */}
@@ -895,27 +886,14 @@ export default function LoansPage() {
                               </div>
                               <div className="shrink-0">
                                 {isSelected ? (
-                                  <div className="inline-flex items-center gap-1">
-                                    <button
-                                      type="button"
-                                      onClick={() => handleUpdateQty(selectedIdx, selectedQty - 1)}
-                                      aria-label={`Kurangi ${item.name}`}
-                                      className="w-10 h-10 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 flex items-center justify-center font-bold text-sm cursor-pointer"
-                                    >
-                                      -
-                                    </button>
-                                    <span className="w-8 text-center font-bold text-slate-900 tabular-nums">
-                                      {selectedQty}
-                                    </span>
-                                    <button
-                                      type="button"
-                                      onClick={() => handleUpdateQty(selectedIdx, selectedQty + 1)}
-                                      aria-label={`Tambah ${item.name}`}
-                                      className="w-10 h-10 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 flex items-center justify-center font-bold text-sm cursor-pointer"
-                                    >
-                                      +
-                                    </button>
-                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleAddItem(item, activeCatalogTab)}
+                                    disabled={selectedQty >= item.availableStock}
+                                    className="min-h-[44px] min-w-[92px] px-3 py-2 text-xs font-semibold rounded border border-[#1E40AF] bg-blue-50 text-[#1E40AF] hover:bg-blue-100 disabled:opacity-60 disabled:cursor-not-allowed transition-colors cursor-pointer tabular-nums"
+                                  >
+                                    Terpilih ({selectedQty}) +
+                                  </button>
                                 ) : (
                                   <button
                                     type="button"
@@ -972,36 +950,14 @@ export default function LoansPage() {
                                   </td>
                                   <td className="py-2 px-3 text-right whitespace-nowrap">
                                     {isSelected ? (
-                                      <div className="inline-flex items-center gap-1">
-                                        <button
-                                          type="button"
-                                          onClick={() => handleUpdateQty(selectedIdx, selectedQty - 1)}
-                                          className="w-7 h-7 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 flex items-center justify-center font-bold text-xs cursor-pointer"
-                                        >
-                                          -
-                                        </button>
-                                        <input
-                                          type="number"
-                                          min={1}
-                                          max={item.availableStock}
-                                          value={selectedQty}
-                                          onChange={(e) => {
-                                            const val = parseInt(e.target.value, 10);
-                                            if (!isNaN(val)) {
-                                              handleUpdateQty(selectedIdx, Math.min(item.availableStock, Math.max(1, val)));
-                                            }
-                                          }}
-                                          aria-label={`Jumlah ${item.name}`}
-                                          className="w-11 h-7 text-center font-bold text-slate-900 bg-white border border-slate-300 rounded text-xs tabular-nums focus:outline-none focus:border-[#1E40AF]"
-                                        />
-                                        <button
-                                          type="button"
-                                          onClick={() => handleUpdateQty(selectedIdx, selectedQty + 1)}
-                                          className="w-7 h-7 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 flex items-center justify-center font-bold text-xs cursor-pointer"
-                                        >
-                                          +
-                                        </button>
-                                      </div>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleAddItem(item, activeCatalogTab)}
+                                        disabled={selectedQty >= item.availableStock}
+                                        className="px-2.5 py-1 text-xs font-semibold rounded border border-[#1E40AF] bg-blue-50 text-[#1E40AF] hover:bg-blue-100 disabled:opacity-60 disabled:cursor-not-allowed transition-colors cursor-pointer tabular-nums"
+                                      >
+                                        Terpilih ({selectedQty}) +
+                                      </button>
                                     ) : (
                                       <button
                                         type="button"
@@ -1027,31 +983,15 @@ export default function LoansPage() {
                   )}
                 </div>
 
-                {/* Navigasi Halaman Katalog (< dan >) */}
-                <div className="flex items-center justify-between text-xs text-slate-600">
-                  <span>
-                    Halaman <strong className="text-slate-900">{catalogPage}</strong> dari{' '}
-                    <strong className="text-slate-900">{totalCatalogPages}</strong> ({totalFilteredCatalog} barang)
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setCatalogPage((p) => Math.max(1, p - 1))}
-                      disabled={catalogPage <= 1}
-                      className="min-w-[40px] h-10 sm:min-w-[28px] sm:h-7 px-2 rounded border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-35 disabled:cursor-not-allowed text-slate-700 font-bold cursor-pointer"
-                    >
-                      &lt;
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCatalogPage((p) => Math.min(totalCatalogPages, p + 1))}
-                      disabled={catalogPage >= totalCatalogPages}
-                      className="min-w-[40px] h-10 sm:min-w-[28px] sm:h-7 px-2 rounded border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-35 disabled:cursor-not-allowed text-slate-700 font-bold cursor-pointer"
-                    >
-                      &gt;
-                    </button>
-                  </div>
-                </div>
+                {/* Navigasi Halaman Katalog */}
+                <Pagination
+                  currentPage={catalogPage}
+                  totalPages={totalCatalogPages}
+                  totalItems={totalFilteredCatalog}
+                  pageSize={catalogPageSize}
+                  onPageChange={setCatalogPage}
+                  itemName="barang"
+                />
 
                 {/* Ringkasan Alat Terpilih di Bawah Tabel */}
                 <div className="p-3 bg-slate-50 border border-slate-200 rounded text-xs space-y-2">
@@ -1062,8 +1002,8 @@ export default function LoansPage() {
                     {selectedItems.length > 0 && (
                       <button
                         type="button"
-                        onClick={() => setSelectedItems([])}
-                        className="text-[11px] text-slate-500 hover:text-slate-800 underline cursor-pointer"
+                        onClick={handleClearSelectedItems}
+                        className="text-xs sm:text-[11px] text-slate-600 hover:text-slate-900 underline cursor-pointer py-1"
                       >
                         Kosongkan Pilihan
                       </button>
@@ -1075,10 +1015,10 @@ export default function LoansPage() {
                       Belum ada alat yang dipilih. Klik tombol &quot;+ Pilih&quot; pada tabel di atas.
                     </div>
                   ) : (
-                    <div className="divide-y divide-slate-200/70 max-h-32 overflow-y-auto">
+                    <div className="divide-y divide-slate-200/70 max-h-48 overflow-y-auto">
                       {selectedItems.map((item, idx) => (
-                        <div key={`${item.itemType}-${item.id}`} className="py-1.5 flex items-center justify-between gap-2">
-                          <div className="truncate">
+                        <div key={`${item.itemType}-${item.id}`} className="py-2 sm:py-1.5 flex flex-wrap items-center justify-between gap-2">
+                          <div className="min-w-0 flex-1 truncate">
                             <span className="font-bold text-slate-900 tabular-nums">{item.code}</span>
                             <span className="text-slate-600 mx-1.5">|</span>
                             <span className="text-slate-800 font-medium">{item.name}</span>
@@ -1088,7 +1028,7 @@ export default function LoansPage() {
                               type="button"
                               onClick={() => handleUpdateQty(idx, item.quantity - 1)}
                               aria-label={`Kurangi ${item.name}`}
-                              className="w-8 h-8 sm:w-6 sm:h-6 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 flex items-center justify-center font-bold text-xs cursor-pointer"
+                              className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:w-7 sm:h-7 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 flex items-center justify-center font-bold text-xs cursor-pointer"
                             >
                               -
                             </button>
@@ -1104,23 +1044,23 @@ export default function LoansPage() {
                                 }
                               }}
                               aria-label={`Jumlah ${item.name}`}
-                              className="w-11 h-8 sm:h-6 text-center font-bold text-[#1E40AF] bg-white border border-slate-300 rounded text-xs tabular-nums focus:outline-none focus:border-[#1E40AF]"
+                              className="w-12 min-h-[44px] sm:min-h-0 sm:w-11 sm:h-7 text-center font-bold text-[#1E40AF] bg-white border border-slate-300 rounded text-xs tabular-nums focus:outline-none focus:border-[#1E40AF]"
                             />
                             <button
                               type="button"
                               onClick={() => handleUpdateQty(idx, item.quantity + 1)}
                               aria-label={`Tambah ${item.name}`}
-                              className="w-8 h-8 sm:w-6 sm:h-6 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 flex items-center justify-center font-bold text-xs cursor-pointer"
+                              className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:w-7 sm:h-7 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 flex items-center justify-center font-bold text-xs cursor-pointer"
                             >
                               +
                             </button>
-                            <span className="text-[11px] font-semibold text-slate-600 ml-0.5">
+                            <span className="text-xs sm:text-[11px] font-semibold text-slate-600 ml-0.5">
                               {item.unit}
                             </span>
                             <button
                               type="button"
                               onClick={() => handleRemoveItem(idx)}
-                              className="text-[11px] text-slate-500 hover:text-slate-900 underline cursor-pointer ml-1"
+                              className="min-h-[44px] sm:min-h-0 px-1.5 text-xs sm:text-[11px] text-slate-600 hover:text-[#991B1B] underline cursor-pointer ml-1"
                             >
                               Hapus
                             </button>
@@ -1449,13 +1389,11 @@ export default function LoansPage() {
                     }}
                     className="w-full bg-white border border-slate-300 rounded px-2 py-1.5 focus:outline-none focus:border-[#1E40AF]"
                   >
-                    <option value="Machining CNC">Machining CNC (Mesin 24 Jam)</option>
-                    <option value="Mould & Dies">Mould &amp; Dies (Mesin 24 Jam)</option>
-                    <option value="Engineering & Design">Engineering &amp; Design (Non-Shift)</option>
-                    <option value="Marketing & Sales">Marketing &amp; Sales (Non-Shift)</option>
-                    <option value="Administrasi & HR">Administrasi &amp; HR (Non-Shift)</option>
-                    <option value="Quality Control (QC)">Quality Control (QC)</option>
-                    <option value="Maintenance Machine">Maintenance Machine</option>
+                    {DEPARTMENT_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div>
@@ -1468,9 +1406,11 @@ export default function LoansPage() {
                       onChange={(e) => setNewEmpShift(e.target.value)}
                       className="w-full bg-white border border-slate-300 rounded px-2 py-1.5 focus:outline-none focus:border-[#1E40AF]"
                     >
-                      <option value="Shift 1 (Pagi)">Shift 1 (Pagi)</option>
-                      <option value="Shift 2 (Siang)">Shift 2 (Siang)</option>
-                      <option value="Shift 3 (Malam)">Shift 3 (Malam)</option>
+                      {SHIFT_OPTIONS.filter((opt) => opt.value.startsWith('Shift')).map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.value}
+                        </option>
+                      ))}
                     </select>
                   ) : (
                     <input

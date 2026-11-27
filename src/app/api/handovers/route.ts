@@ -118,11 +118,20 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: parsedUsage.error }, { status: 400 });
     }
 
-    if (proofImageData && String(proofImageData).length > 2_800_000) {
-      return NextResponse.json(
-        { error: 'Ukuran lampiran gambar bukti terlalu besar (maksimal 2 MB).' },
-        { status: 400 }
-      );
+    if (proofImageData !== undefined && proofImageData !== null && String(proofImageData).trim() !== '') {
+      const cleanImage = String(proofImageData).trim();
+      if (cleanImage.length > 2_800_000) {
+        return NextResponse.json(
+          { error: 'Ukuran lampiran gambar bukti terlalu besar (maksimal 2 MB).' },
+          { status: 400 }
+        );
+      }
+      if (!/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/.test(cleanImage)) {
+        return NextResponse.json(
+          { error: 'Format foto bukti tidak valid. Gunakan gambar PNG, JPG, atau WEBP.' },
+          { status: 400 }
+        );
+      }
     }
 
     const txResult = await prisma.$transaction(async (tx) => {

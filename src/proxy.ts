@@ -31,6 +31,17 @@ export async function proxy(request: NextRequest) {
   const sessionCookie = request.cookies.get(SESSION_COOKIE)?.value;
 
   // 1. Abaikan berkas statis, favicon, logo, manifest Operator, sw, halaman unduhan Operator, healthcheck, cron, dan API publik
+  const isStaticAsset =
+    !pathname.startsWith('/api/') &&
+    (pathname.endsWith('.png') ||
+      pathname.endsWith('.svg') ||
+      pathname.endsWith('.ico') ||
+      pathname.endsWith('.webp') ||
+      pathname.endsWith('.jpg') ||
+      pathname.endsWith('.jpeg') ||
+      pathname.endsWith('.txt') ||
+      pathname.endsWith('.webmanifest'));
+
   if (
     pathname.startsWith('/_next') ||
     pathname.startsWith('/api/auth') ||
@@ -42,14 +53,7 @@ export async function proxy(request: NextRequest) {
     pathname === '/manifest.json' ||
     pathname === '/sw.js' ||
     pathname === '/download' ||
-    pathname.endsWith('.png') ||
-    pathname.endsWith('.svg') ||
-    pathname.endsWith('.ico') ||
-    pathname.endsWith('.webp') ||
-    pathname.endsWith('.jpg') ||
-    pathname.endsWith('.jpeg') ||
-    pathname.endsWith('.txt') ||
-    pathname.endsWith('.webmanifest')
+    isStaticAsset
   ) {
     return NextResponse.next();
   }
@@ -100,7 +104,7 @@ export async function proxy(request: NextRequest) {
       );
     }
     const loginDest = pathname.startsWith('/operator')
-      ? '/operator/login'
+      ? '/login?mode=operator'
       : pathname === '/' && request.nextUrl.searchParams.get('mode') === 'admin'
       ? '/login?mode=admin'
       : '/login';

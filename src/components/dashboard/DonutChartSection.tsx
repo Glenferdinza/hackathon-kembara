@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   PieChart,
   Pie,
@@ -61,9 +61,9 @@ export function DonutChartSection({ data }: DonutChartSectionProps) {
   const [lockedIndex, setLockedIndex] = useState<number | null>(null);
 
   const activeIndex = hoveredIndex ?? lockedIndex;
-  const total = data.reduce((acc, cur) => acc + cur.value, 0);
+  const total = useMemo(() => data.reduce((acc, cur) => acc + cur.value, 0), [data]);
 
-  const availableItem = data.find((d) => d.name === 'Stok Tersedia');
+  const availableItem = useMemo(() => data.find((d) => d.name === 'Stok Tersedia'), [data]);
   const displayItem = lockedIndex !== null && data[lockedIndex] ? data[lockedIndex] : availableItem;
   const displayPercent = formatDonutPct(displayItem?.value || 0, total);
   const displayLabel =

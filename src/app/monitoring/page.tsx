@@ -7,6 +7,8 @@ import { useToast } from '@/components/ui/Toast';
 import { SkeletonTable } from '@/components/ui/SkeletonTable';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { RefreshButton } from '@/components/ui/RefreshButton';
+import { Pagination } from '@/components/ui/Pagination';
+import { ResponsiveSelect } from '@/components/ui/ResponsiveSelect';
 import { WhatsAppIcon, EmailIcon } from '@/components/ui/ContactIcons';
 
 function computeLiveTiming(expectedReturnDate: string, nowMs: number, fallbackDurationText?: string) {
@@ -104,13 +106,16 @@ export default function MonitoringPage() {
       search,
     });
     const res = await fetch(`/api/monitoring?${query.toString()}`);
-    if (res.ok) {
-      const json = await res.json();
-      setLoans(json.data || []);
-      if (json.counts) setCounts(json.counts);
-      setNowMs(Date.now());
+    if (!res.ok) {
+      const errJson = await res.json().catch(() => ({}));
+      showToast(errJson.error || 'Gagal memuat data monitoring keterlambatan.', 'error');
+      return;
     }
-  }, [filter, search]);
+    const json = await res.json();
+    setLoans(json.data || []);
+    if (json.counts) setCounts(json.counts);
+    setNowMs(Date.now());
+  }, [filter, search, showToast]);
 
   const fetchMonitoring = useCallback(async () => {
     setLoading(true);
@@ -205,22 +210,25 @@ export default function MonitoringPage() {
             />
           </div>
 
-          <div className="flex items-center gap-2 w-full sm:w-auto">
+          <div className="flex items-center gap-2 w-full sm:w-auto min-w-0 sm:min-w-[260px]">
             <label className="text-xs text-slate-600 font-medium whitespace-nowrap">
               Filter Status
             </label>
-            <select
-              value={filter}
-              onChange={(e) => {
-                setFilter(e.target.value as 'ALL' | 'OVERDUE' | 'DUE_SOON');
-                setPage(1);
-              }}
-              className="flex-1 sm:flex-initial min-w-0 bg-white border border-slate-300 rounded px-2.5 py-2 sm:py-1.5 text-xs font-semibold text-slate-800 focus:outline-none focus:border-[#1E40AF] cursor-pointer"
-            >
-              <option value="ALL">Semua Transaksi Aktif ({counts.total})</option>
-              <option value="OVERDUE">Melewati Tenggat ({counts.overdue})</option>
-              <option value="DUE_SOON">Jatuh Tempo Hari Ini ({counts.dueSoon})</option>
-            </select>
+            <div className="flex-1 min-w-0">
+              <ResponsiveSelect
+                ariaLabel="Filter Status Keterlambatan"
+                value={filter}
+                onChange={(val) => {
+                  setFilter(val as 'ALL' | 'OVERDUE' | 'DUE_SOON');
+                  setPage(1);
+                }}
+                options={[
+                  { value: 'ALL', label: `Semua Transaksi Aktif (${counts.total})` },
+                  { value: 'OVERDUE', label: `Melewati Tenggat (${counts.overdue})` },
+                  { value: 'DUE_SOON', label: `Jatuh Tempo Hari Ini (${counts.dueSoon})` },
+                ]}
+              />
+            </div>
           </div>
         </div>
 
@@ -484,36 +492,14 @@ export default function MonitoringPage() {
           )}
         </div>
 
-        {/* Navigasi Paging Panah Kiri / Kanan */}
-        {loans.length > pageSize && (
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 pt-1">
-            <span>
-              Halaman <strong className="text-slate-900">{page}</strong> dari <strong className="text-slate-900">{Math.ceil(loans.length / pageSize) || 1}</strong> ({loans.length} item)
-            </span>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                disabled={page <= 1}
-                className="min-w-[40px] h-10 sm:min-w-[28px] sm:h-7 px-2 rounded border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-30 disabled:cursor-not-allowed text-slate-700 font-bold cursor-pointer"
-                title="Halaman Sebelumnya"
-                aria-label="Halaman Sebelumnya"
-              >
-                &lt;
-              </button>
-              <button
-                type="button"
-                onClick={() => setPage((p) => Math.min(Math.ceil(loans.length / pageSize) || 1, p + 1))}
-                disabled={page >= (Math.ceil(loans.length / pageSize) || 1)}
-                className="min-w-[40px] h-10 sm:min-w-[28px] sm:h-7 px-2 rounded border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-30 disabled:cursor-not-allowed text-slate-700 font-bold cursor-pointer"
-                title="Halaman Selanjutnya"
-                aria-label="Halaman Selanjutnya"
-              >
-                &gt;
-              </button>
-            </div>
-          </div>
-        )}
+        <Pagination
+          currentPage={page}
+          totalPages={Math.ceil(loans.length / pageSize) || 1}
+          totalItems={loans.length}
+          pageSize={pageSize}
+          onPageChange={setPage}
+          itemName="transaksi"
+        />
       </div>
     </AppShell>
   );

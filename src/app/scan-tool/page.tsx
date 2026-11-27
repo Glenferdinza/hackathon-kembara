@@ -247,7 +247,7 @@ function ScanToolContent() {
             className="px-3.5 py-2 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded transition-colors flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
           >
             <ScanBarcode className="w-4 h-4" />
-            <span>Buka Pemindai Kamera / USB</span>
+            <span>Pindai via Kamera</span>
           </button>
         </div>
 
@@ -281,7 +281,7 @@ function ScanToolContent() {
           <div className="bg-white border border-slate-200 rounded">
             <EmptyState
               title="Siap Memindai Barcode Wadah Tool"
-              description="Tembakkan scanner barcode USB langsung ke stiker wadah tool atau tekan tombol Buka Pemindai Kamera / USB di atas."
+              description="Tembakkan scanner barcode USB langsung ke stiker wadah tool atau tekan tombol Pindai via Kamera di atas."
             />
           </div>
         ) : (
@@ -524,6 +524,7 @@ function ScanToolContent() {
             lookupUnit(code);
           }}
           title="Pindai Barcode Wadah Tool"
+          defaultMode="CAMERA"
         />
       )}
     </AppShell>

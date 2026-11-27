@@ -473,7 +473,8 @@ export default function OperatorReturnPage() {
             handleScanHeldUnit(code);
           }}
           title="Scan Barcode Unit yang Dikembalikan"
-          subtitle="Arahkan kamera ke stiker barcode wadah tool atau tembak scanner USB."
+          subtitle="Arahkan kamera ke stiker barcode wadah tool atau masukkan kode unit secara manual."
+          defaultMode="CAMERA"
         />
       )}
     </AppShell>

@@ -144,7 +144,15 @@ export async function getSession(): Promise<AdminSession | null> {
     try {
       const dbPromise = prisma.user.findUnique({
         where: { id: parsed.id },
-        include: {
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          role: true,
+          department: true,
+          status: true,
+          mustChangePassword: true,
+          employeeId: true,
           employee: {
             select: { id: true, nik: true, department: true },
           },
@@ -221,36 +229,14 @@ export async function loginAdmin(
     });
   }
 
-  // Auto-sinkronkan jika Employee dengan NIK 16-digit ada di DB tetapi belum memiliki User Operator
+  // Jika Employee ber-NIK 16 digit sudah memiliki akun OPERATOR yang email-nya belum tersinkron ke NIK, selaraskan
   if (!user && /^\d{16}$/.test(cleanUsername)) {
     const matchingEmp = await prisma.employee.findUnique({
       where: { nik: cleanUsername },
       include: { user: true },
     });
-    if (matchingEmp && matchingEmp.status !== 'NONAKTIF') {
-      if (!matchingEmp.user) {
-        const salt = await bcrypt.genSalt(10);
-        const defaultHash = await bcrypt.hash('operator123', salt);
-        user = await prisma.user
-          .create({
-            data: {
-              email: matchingEmp.nik,
-              name: matchingEmp.name,
-              passwordHash: defaultHash,
-              role: 'OPERATOR',
-              department: matchingEmp.department,
-              status: 'AKTIF',
-              mustChangePassword: true,
-              employeeId: matchingEmp.id,
-            },
-            include: {
-              employee: {
-                select: { id: true, nik: true, department: true },
-              },
-            },
-          })
-          .catch(() => null);
-      } else if (matchingEmp.user.role === 'OPERATOR' && matchingEmp.user.email !== matchingEmp.nik) {
+    if (matchingEmp && matchingEmp.status !== 'NONAKTIF' && matchingEmp.user) {
+      if (matchingEmp.user.role === 'OPERATOR' && matchingEmp.user.email !== matchingEmp.nik) {
         user = await prisma.user
           .update({
             where: { id: matchingEmp.user.id },
