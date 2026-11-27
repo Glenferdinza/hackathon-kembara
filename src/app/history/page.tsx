@@ -7,6 +7,7 @@ import { Pagination } from '@/components/ui/Pagination';
 import { SkeletonTable } from '@/components/ui/SkeletonTable';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { RefreshButton } from '@/components/ui/RefreshButton';
+import { invalidateDashboardSummaryCache } from '@/lib/dashboard-client';
 import { formatUsageWindowLabel } from '@/lib/usage-time';
 
 type ReportTab = 'riwayat' | 'pemakaian' | 'keterlambatan' | 'umur_pakai';
@@ -240,6 +241,7 @@ export default function HistoryPage() {
           `Servis ${tool.code} (${tool.name}) selesai. ${tool.repairStock} unit dikembalikan ke stok tersedia.`,
           'info'
         );
+        invalidateDashboardSummaryCache();
         fetchData();
       }
     } catch {

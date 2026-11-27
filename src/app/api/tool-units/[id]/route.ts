@@ -35,10 +35,10 @@ export async function PATCH(
             error: 'Unit sedang dipinjam atau disiapkan. Kembalikan terlebih dahulu sebelum reset asah.',
           };
         }
-        if (unit.status === 'HILANG') {
+        if (unit.status === 'HILANG' || unit.status === 'NONAKTIF') {
           return {
             status: 400 as const,
-            error: 'Unit berstatus HILANG/afkir tidak dapat direset asah.',
+            error: `Unit berstatus ${unit.status} tidak dapat direset asah.`,
           };
         }
 

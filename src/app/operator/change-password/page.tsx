@@ -6,6 +6,12 @@ import { useRouter } from 'next/navigation';
 import { KeyRound } from 'lucide-react';
 import { useToast } from '@/components/ui/Toast';
 import { unsubscribeCurrentPushDevice } from '@/lib/push-client';
+import {
+  invalidateAuthSessionCache,
+  invalidateDashboardSummaryCache,
+  invalidateOperatorSummaryCache,
+  invalidateWaitingRequestsCountCache,
+} from '@/lib/dashboard-client';
 
 interface SessionUser {
   id: string;
@@ -100,6 +106,8 @@ export default function OperatorChangePasswordPage() {
         setError(json.error || 'Gagal menyimpan kata sandi baru.');
         return;
       }
+      invalidateAuthSessionCache();
+      invalidateOperatorSummaryCache();
       if (typeof window !== 'undefined' && json.user) {
         sessionStorage.setItem('ypti_erp_active_user', JSON.stringify(json.user));
       }
@@ -117,6 +125,10 @@ export default function OperatorChangePasswordPage() {
   const handleLogout = async () => {
     try {
       await unsubscribeCurrentPushDevice();
+      invalidateAuthSessionCache();
+      invalidateDashboardSummaryCache();
+      invalidateOperatorSummaryCache();
+      invalidateWaitingRequestsCountCache();
       if (typeof window !== 'undefined') {
         sessionStorage.removeItem('ypti_erp_active_user');
       }

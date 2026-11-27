@@ -96,7 +96,19 @@ export async function POST(request: Request) {
     }
 
     const isIndividual = trackingType === 'INDIVIDUAL';
-    const stock = isIndividual ? 1 : parseInt(totalStock || '1', 10);
+    let stock = 1;
+    if (!isIndividual) {
+      if (totalStock !== undefined && totalStock !== null && totalStock !== '') {
+        const parsedStock = parseInt(String(totalStock), 10);
+        if (!Number.isFinite(parsedStock) || parsedStock <= 0) {
+          return NextResponse.json(
+            { error: 'Total stok inventaris kuantitatif harus berupa angka minimal 1.' },
+            { status: 400 }
+          );
+        }
+        stock = parsedStock;
+      }
+    }
 
     const inventory = await prisma.inventory.create({
       data: {

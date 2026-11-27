@@ -36,6 +36,7 @@ export async function proxy(request: NextRequest) {
     pathname.startsWith('/api/auth') ||
     pathname === '/api/health' ||
     pathname === '/api/cron/overdue-push' ||
+    pathname === '/api/tool-usage/telemetry' ||
     pathname === '/api/download/desktop' ||
     pathname === '/favicon.ico' ||
     pathname === '/manifest.json' ||

@@ -8,6 +8,11 @@ import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { SkeletonTable } from '@/components/ui/SkeletonTable';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Pagination } from '@/components/ui/Pagination';
+import {
+  fetchOperatorSummary,
+  invalidateOperatorSummaryCache,
+  invalidateWaitingRequestsCountCache,
+} from '@/lib/dashboard-client';
 
 interface MyReadyRequest {
   id: string;
@@ -87,11 +92,13 @@ export default function OperatorRequestPage() {
   const [waitingRequests, setWaitingRequests] = useState<MyWaitingRequest[]>([]);
   const [queueBusyId, setQueueBusyId] = useState<string | null>(null);
 
-  const loadMyRequests = useCallback(async () => {
+  const loadMyRequests = useCallback(async (forceRefresh = false) => {
     try {
-      const res = await fetch('/api/operator/summary');
-      if (res.ok) {
-        const json = await res.json();
+      const json = await fetchOperatorSummary<{
+        readyRequests?: MyReadyRequest[];
+        waitingAdminRequests?: MyWaitingRequest[];
+      }>({ forceRefresh });
+      if (json) {
         setReadyRequests(json.readyRequests || []);
         setWaitingRequests(json.waitingAdminRequests || []);
       }
@@ -231,6 +238,12 @@ export default function OperatorRequestPage() {
       return;
     }
 
+    const parsedDue = new Date(expectedReturnDate);
+    if (isNaN(parsedDue.getTime())) {
+      showToast('Format tenggat waktu kembali tidak valid.', 'error');
+      return;
+    }
+
     setSubmitting(true);
     try {
       const res = await fetch('/api/loan-requests', {
@@ -238,7 +251,7 @@ export default function OperatorRequestPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           purpose,
-          expectedReturnDate,
+          expectedReturnDate: parsedDue.toISOString(),
           items: cart.map((c) => ({
             itemType: c.itemType,
             toolId: c.itemType === 'TOOL' ? c.id : undefined,
@@ -257,7 +270,9 @@ export default function OperatorRequestPage() {
         );
         setCart([]);
         setPurpose('');
-        await loadMyRequests();
+        invalidateOperatorSummaryCache();
+        invalidateWaitingRequestsCountCache();
+        await loadMyRequests(true);
       }
     } catch {
       showToast('Terjadi kesalahan jaringan.', 'error');
@@ -297,7 +312,9 @@ export default function OperatorRequestPage() {
           isAccept ? 'Peminjaman resmi aktif di tangan Anda.' : 'Penyiapan barang ditolak.',
           'success'
         );
-        await loadMyRequests();
+        invalidateOperatorSummaryCache();
+        invalidateWaitingRequestsCountCache();
+        await loadMyRequests(true);
       }
     } catch {
       showToast('Terjadi kesalahan jaringan.', 'error');
@@ -328,7 +345,9 @@ export default function OperatorRequestPage() {
         showToast(json.error || 'Gagal membatalkan request.', 'error');
       } else {
         showToast(`Request ${requestNumber} berhasil dibatalkan.`, 'info');
-        await loadMyRequests();
+        invalidateOperatorSummaryCache();
+        invalidateWaitingRequestsCountCache();
+        await loadMyRequests(true);
       }
     } catch {
       showToast('Terjadi kesalahan jaringan.', 'error');

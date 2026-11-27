@@ -98,60 +98,66 @@ export async function POST(request: Request) {
     }
 
     const cleanEventId = String(externalEventId).trim();
-    const existingLog = await prisma.toolUsageLog.findUnique({
-      where: { externalEventId: cleanEventId },
-    });
-    if (existingLog) {
-      return NextResponse.json({
-        success: true,
-        idempotentReplay: true,
-        data: existingLog,
-      });
-    }
-
     const cleanUnitCode = String(unitCode).trim().toUpperCase();
-    const unit = await prisma.toolUnit.findFirst({
-      where: {
-        OR: [{ unitCode: cleanUnitCode }, { supplierCode: cleanUnitCode }],
-      },
-      include: {
-        tool: true,
-        loanItems: {
-          where: { status: 'DIPINJAM' },
-          orderBy: { createdAt: 'desc' },
-          take: 1,
-        },
-      },
-    });
-
-    if (!unit) {
-      return NextResponse.json(
-        { error: `Unit tool "${cleanUnitCode}" tidak ditemukan.` },
-        { status: 404 }
-      );
-    }
-
-    let resolvedEmployeeId: string | null = null;
-    if (employeeNik) {
-      const cleanEmpLookup = String(employeeNik).trim();
-      const emp = await prisma.employee.findFirst({
-        where: {
-          OR: [
-            { nik: cleanEmpLookup },
-            { employeeCode: cleanEmpLookup.toUpperCase() },
-          ],
-        },
-      });
-      if (emp) resolvedEmployeeId = emp.id;
-    }
-    const activeLoanItem = unit.loanItems[0] || null;
-    if (!resolvedEmployeeId && activeLoanItem) {
-      resolvedEmployeeId = activeLoanItem.currentHolderId || null;
-    }
-
     const usedMinutes = Math.max(0, Math.round((endDt.getTime() - startDt.getTime()) / 60000));
 
-    const created = await prisma.$transaction(async (tx) => {
+    const txResult = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${cleanUnitCode}))`;
+
+      const existingLog = await tx.toolUsageLog.findUnique({
+        where: { externalEventId: cleanEventId },
+      });
+      if (existingLog) {
+        return {
+          status: 200 as const,
+          idempotentReplay: true,
+          log: existingLog,
+          unitCode: cleanUnitCode,
+          remainingAfter: existingLog.remainingAfter,
+          pctLeft: 100,
+          isCriticalLife: false,
+        };
+      }
+
+      const unit = await tx.toolUnit.findFirst({
+        where: {
+          OR: [{ unitCode: cleanUnitCode }, { supplierCode: cleanUnitCode }],
+        },
+        include: {
+          tool: true,
+          loanItems: {
+            where: { status: 'DIPINJAM' },
+            orderBy: { createdAt: 'desc' },
+            take: 1,
+          },
+        },
+      });
+
+      if (!unit) {
+        return {
+          status: 404 as const,
+          error: `Unit tool "${cleanUnitCode}" tidak ditemukan.`,
+        };
+      }
+
+      let resolvedEmployeeId: string | null = null;
+      if (employeeNik) {
+        const cleanEmpLookup = String(employeeNik).trim();
+        const emp = await tx.employee.findFirst({
+          where: {
+            OR: [
+              { nik: cleanEmpLookup },
+              { employeeCode: cleanEmpLookup.toUpperCase() },
+            ],
+          },
+        });
+        if (emp) resolvedEmployeeId = emp.id;
+      }
+      const activeLoanItem = unit.loanItems[0] || null;
+      if (!resolvedEmployeeId && activeLoanItem) {
+        resolvedEmployeeId = activeLoanItem.currentHolderId || null;
+      }
+
       const remainingAfter = Math.max(0, unit.remainingLifeMinutes - usedMinutes);
       await tx.toolUnit.update({
         where: { id: unit.id },
@@ -195,23 +201,43 @@ export async function POST(request: Request) {
         });
       }
 
-      return { log, remainingAfter, pctLeft, isCriticalLife };
+      return {
+        status: 200 as const,
+        idempotentReplay: false,
+        log,
+        unitCode: unit.unitCode,
+        remainingAfter,
+        pctLeft,
+        isCriticalLife,
+      };
     });
 
-    if (created.isCriticalLife) {
+    if (txResult.status !== 200) {
+      return NextResponse.json({ error: txResult.error }, { status: txResult.status });
+    }
+
+    if (txResult.idempotentReplay) {
+      return NextResponse.json({
+        success: true,
+        idempotentReplay: true,
+        data: txResult.log,
+      });
+    }
+
+    if (txResult.isCriticalLife) {
       await dispatchPushToUsers({
         targetRoles: ['ADMIN', 'SUPER_ADMIN'],
         payload: {
-          title: `Umur Tool Kritis Telemetri (${unit.unitCode})`,
-          body: `Sisa umur pakai ${unit.unitCode} tinggal ${created.remainingAfter} menit (${created.pctLeft.toFixed(0)}%).`,
+          title: `Umur Tool Kritis Telemetri (${txResult.unitCode})`,
+          body: `Sisa umur pakai ${txResult.unitCode} tinggal ${txResult.remainingAfter} menit (${txResult.pctLeft.toFixed(0)}%).`,
           url: '/scan-tool',
-          tag: `crit-tel-${unit.unitCode}`,
+          tag: `crit-tel-${txResult.unitCode}`,
           urgent: true,
         },
       });
     }
 
-    return NextResponse.json({ success: true, data: created.log });
+    return NextResponse.json({ success: true, data: txResult.log });
   } catch (err) {
     return NextResponse.json(
       { error: 'Gagal memproses telemetri Dashcam: ' + String(err) },

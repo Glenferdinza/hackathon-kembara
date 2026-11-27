@@ -87,6 +87,43 @@ export async function PATCH(
           },
           data: { employeeId: nextEmp.id },
         });
+        const pendingHandovers = await tx.shiftHandover.findMany({
+          where: {
+            loanTransactionId: loan.id,
+            fromEmployeeId: loan.employeeId,
+            status: 'PENDING',
+          },
+        });
+        for (const hov of pendingHandovers) {
+          if (hov.toEmployeeId === nextEmp.id) {
+            await tx.shiftHandover.update({
+              where: { id: hov.id },
+              data: { status: 'CANCELLED', respondedAt: new Date() },
+            });
+            if (hov.toolUnitId) {
+              const hovLog = await tx.toolUsageLog.findFirst({ where: { handoverId: hov.id } });
+              const restoreMins = hovLog ? hovLog.usedMinutes : hov.usedMinutes;
+              if (restoreMins > 0) {
+                const u = await tx.toolUnit.findUnique({ where: { id: hov.toolUnitId } });
+                if (u) {
+                  await tx.toolUnit.update({
+                    where: { id: u.id },
+                    data: {
+                      remainingLifeMinutes: Math.min(u.maxLifeMinutes, u.remainingLifeMinutes + restoreMins),
+                      usedLifeMinutes: Math.max(0, u.usedLifeMinutes - restoreMins),
+                    },
+                  });
+                }
+              }
+              await tx.toolUsageLog.deleteMany({ where: { handoverId: hov.id } });
+            }
+          } else {
+            await tx.shiftHandover.update({
+              where: { id: hov.id },
+              data: { fromEmployeeId: nextEmp.id },
+            });
+          }
+        }
         changes.push(`peminjam ${loan.employee.name} -> ${nextEmp.name}`);
       }
 

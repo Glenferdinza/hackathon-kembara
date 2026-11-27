@@ -10,7 +10,10 @@ import { SkeletonTable } from '@/components/ui/SkeletonTable';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { RefreshButton } from '@/components/ui/RefreshButton';
 import { useBarcodeScanner } from '@/hooks/useBarcodeScanner';
-import { invalidateDashboardSummaryCache } from '@/lib/dashboard-client';
+import {
+  invalidateDashboardSummaryCache,
+  invalidateWaitingRequestsCountCache,
+} from '@/lib/dashboard-client';
 
 const BarcodeScannerModal = dynamic(
   () => import('@/components/qr/QrScannerModal').then((m) => m.BarcodeScannerModal),
@@ -412,6 +415,7 @@ export default function AdminRequestsQueuePage() {
           'success'
         );
         invalidateDashboardSummaryCache();
+        invalidateWaitingRequestsCountCache();
         closePrepareModal();
         fetchRequests();
       }
@@ -441,9 +445,13 @@ export default function AdminRequestsQueuePage() {
           rejectionReason: 'Stok fisik tidak memungkinkan / ditolak Admin Tool Room',
         }),
       });
-      if (res.ok) {
+      const json = await res.json();
+      if (!res.ok) {
+        showToast(json.error || 'Gagal menolak request.', 'error');
+      } else {
         showToast(`Request ${req.requestNumber} ditolak.`, 'info');
         invalidateDashboardSummaryCache();
+        invalidateWaitingRequestsCountCache();
         fetchRequests();
       }
     } catch {

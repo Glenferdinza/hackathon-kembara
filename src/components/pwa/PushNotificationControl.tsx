@@ -4,8 +4,11 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { BellRing, BellOff } from 'lucide-react';
 import { useToast } from '@/components/ui/Toast';
 
+const PushNotificationControlPropsDefaults = { variant: 'compact' as const };
+void PushNotificationControlPropsDefaults;
+
 interface PushNotificationControlProps {
-  variant?: 'compact' | 'banner';
+  variant?: 'compact';
 }
 
 type PushSupportState =
@@ -28,22 +31,16 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   return outputArray;
 }
 
-const BANNER_DISMISSED_KEY = 'ypti_push_banner_dismissed_v1';
-
-export function PushNotificationControl({ variant = 'compact' }: PushNotificationControlProps) {
+export function PushNotificationControl(_props?: PushNotificationControlProps) {
+  void _props;
   const { showToast } = useToast();
   const [supportState, setSupportState] = useState<PushSupportState>('checking');
   const [publicKey, setPublicKey] = useState<string | null>(null);
   const [isSubscribed, setIsSubscribed] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [bannerDismissed, setBannerDismissed] = useState(false);
 
   const syncPushStatus = useCallback(async () => {
     if (typeof window === 'undefined') return;
-
-    if (variant === 'banner' && localStorage.getItem(BANNER_DISMISSED_KEY) === '1') {
-      setBannerDismissed(true);
-    }
 
     const isIos = /iPad|iPhone|iPod/.test(window.navigator.userAgent);
     const isStandalone =
@@ -99,7 +96,7 @@ export function PushNotificationControl({ variant = 'compact' }: PushNotificatio
     } catch {
       setSupportState('unconfigured');
     }
-  }, [variant]);
+  }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -197,65 +194,6 @@ export function PushNotificationControl({ variant = 'compact' }: PushNotificatio
       setBusy(false);
     }
   };
-
-  const handleDismissBanner = () => {
-    if (typeof window !== 'undefined') {
-      localStorage.setItem(BANNER_DISMISSED_KEY, '1');
-    }
-    setBannerDismissed(true);
-  };
-
-  if (variant === 'banner') {
-    if (bannerDismissed || isSubscribed || supportState === 'checking' || supportState === 'unsupported' || supportState === 'unconfigured') {
-      return null;
-    }
-
-    return (
-      <div className="bg-white border border-slate-200 rounded p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-start gap-3 min-w-0">
-          <BellRing className="w-4 h-4 text-[#1E40AF] shrink-0 mt-0.5" aria-hidden="true" />
-          <div className="min-w-0 space-y-0.5">
-            <p className="text-xs font-semibold text-slate-900">
-              Notifikasi Latar Belakang Perangkat
-            </p>
-            {supportState === 'ios-needs-install' ? (
-              <p className="text-xs text-slate-600 leading-relaxed">
-                Pasang Web App ke Layar Utama Safari terlebih dahulu agar notifikasi pengalihan shift dan kesiapan barang masuk saat layar terkunci.
-              </p>
-            ) : supportState === 'denied' ? (
-              <p className="text-xs text-slate-600 leading-relaxed">
-                Izin notifikasi masih diblokir pada pengaturan browser perangkat ini. Aktifkan izin Notifikasi di setelan situs browser bila diperlukan.
-              </p>
-            ) : (
-              <p className="text-xs text-slate-600 leading-relaxed">
-                Aktifkan agar info barang siap diambil dan oper shift tetap masuk walau aplikasi ditutup.
-              </p>
-            )}
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          {supportState === 'ready' && (
-            <button
-              type="button"
-              onClick={handleEnablePush}
-              disabled={busy}
-              className="min-h-[44px] sm:min-h-0 px-3.5 py-2 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 disabled:bg-slate-300 rounded transition-colors cursor-pointer"
-            >
-              {busy ? 'Menghubungkan...' : 'Aktifkan Notifikasi'}
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={handleDismissBanner}
-            className="min-h-[44px] sm:min-h-0 px-3 py-2 text-xs font-medium text-slate-600 hover:text-slate-900 border border-slate-200 rounded cursor-pointer"
-          >
-            Tutup
-          </button>
-        </div>
-      </div>
-    );
-  }
 
   // Compact footer inside Header Notification Popover
   if (supportState === 'checking' || supportState === 'unsupported' || supportState === 'unconfigured') {

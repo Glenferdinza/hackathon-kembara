@@ -5,6 +5,12 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { Smartphone } from 'lucide-react';
+import {
+  invalidateAuthSessionCache,
+  invalidateDashboardSummaryCache,
+  invalidateOperatorSummaryCache,
+  invalidateWaitingRequestsCountCache,
+} from '@/lib/dashboard-client';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -103,6 +109,10 @@ export default function OperatorLoginPage() {
       if (!res.ok) {
         setError(json.error || 'Autentikasi gagal. Periksa kembali NIK dan kata sandi.');
       } else {
+        invalidateAuthSessionCache();
+        invalidateDashboardSummaryCache();
+        invalidateOperatorSummaryCache();
+        invalidateWaitingRequestsCountCache();
         if (typeof window !== 'undefined' && json.user) {
           sessionStorage.setItem('ypti_erp_active_user', JSON.stringify(json.user));
         }

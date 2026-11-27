@@ -460,12 +460,26 @@ export async function POST(request: Request) {
     }
 
     const result = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${String(id)}))`;
+
       if (itemType === 'TOOL') {
         const tool = await tx.tool.findUnique({ where: { id } });
         if (!tool || tool.repairStock <= 0) {
           throw new Error('Perkakas tidak memiliki antrean servis/regrind aktif.');
         }
         const restoredQty = tool.repairStock;
+
+        const claimed = await tx.tool.updateMany({
+          where: { id, repairStock: restoredQty },
+          data: {
+            availableStock: { increment: restoredQty },
+            repairStock: 0,
+            condition: 'BAIK',
+          },
+        });
+        if (claimed.count !== 1) {
+          throw new Error('Status servis perkakas telah diperbarui oleh permintaan lain.');
+        }
 
         // Sinkronkan ToolUnit yang sedang PERLU_ASAH / RUSAK agar tidak desinkronisasi
         const repairUnits = await tx.toolUnit.findMany({
@@ -498,14 +512,7 @@ export async function POST(request: Request) {
           });
         }
 
-        const updated = await tx.tool.update({
-          where: { id },
-          data: {
-            availableStock: { increment: restoredQty },
-            repairStock: 0,
-            condition: 'BAIK',
-          },
-        });
+        const updated = await tx.tool.findUniqueOrThrow({ where: { id } });
         await tx.auditLog.create({
           data: {
             action: 'SELESAI_SERVIS',
@@ -521,14 +528,18 @@ export async function POST(request: Request) {
           throw new Error('Inventaris tidak memiliki antrean servis aktif.');
         }
         const restoredQty = inv.repairStock;
-        const updated = await tx.inventory.update({
-          where: { id },
+        const claimed = await tx.inventory.updateMany({
+          where: { id, repairStock: restoredQty },
           data: {
             availableStock: { increment: restoredQty },
             repairStock: 0,
             condition: 'BAIK',
           },
         });
+        if (claimed.count !== 1) {
+          throw new Error('Status servis inventaris telah diperbarui oleh permintaan lain.');
+        }
+        const updated = await tx.inventory.findUniqueOrThrow({ where: { id } });
         await tx.auditLog.create({
           data: {
             action: 'SELESAI_SERVIS',

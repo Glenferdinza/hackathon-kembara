@@ -98,6 +98,18 @@ export async function PATCH(
           throw new Error('Request ini sudah diproses atau dibatalkan.');
         }
 
+        // Serialisasi pengecekan stok & reservasi per master tool/inventaris
+        const lockCatalogIds = Array.from(
+          new Set(
+            existingReq.items
+              .map((it) => it.inventoryId || it.toolId || '')
+              .filter(Boolean)
+          )
+        ).sort();
+        for (const catalogId of lockCatalogIds) {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${catalogId}))`;
+        }
+
         // Verifikasi & kunci seluruh ToolUnit yang discan Admin
         for (const item of existingReq.items) {
           if (item.itemType === 'TOOL') {

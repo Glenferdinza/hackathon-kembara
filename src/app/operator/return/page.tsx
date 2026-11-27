@@ -9,6 +9,7 @@ import { useToast } from '@/components/ui/Toast';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { SkeletonTable } from '@/components/ui/SkeletonTable';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { ResponsiveSelect } from '@/components/ui/ResponsiveSelect';
 import { UsageTimeWindowInput } from '@/components/ui/UsageTimeWindowInput';
 import { useBarcodeScanner } from '@/hooks/useBarcodeScanner';
 import {
@@ -287,47 +288,47 @@ export default function OperatorReturnPage() {
                     <button
                       type="button"
                       onClick={() => setIsScannerOpen(true)}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold text-[#1E40AF] bg-white border border-slate-300 hover:bg-slate-50 rounded cursor-pointer"
+                      className="inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-0 px-2.5 py-1.5 sm:py-1 text-xs sm:text-[11px] font-semibold text-[#1E40AF] bg-white border border-slate-300 hover:bg-slate-50 rounded cursor-pointer"
                     >
                       <ScanBarcode className="w-3.5 h-3.5 shrink-0" />
                       <span>Scan Barcode Unit</span>
                     </button>
                   </div>
-                  <select
-                    required
+                  <ResponsiveSelect
+                    ariaLabel="Pilih Barang atau Unit yang Dikembalikan"
                     value={selectedItemId}
-                    onChange={(e) => {
-                      const val = e.target.value;
+                    onChange={(val) => {
                       setSelectedItemId(val);
                       const found = heldItems.find((i) => i.id === val);
                       if (found) {
                         setQuantity(String(Math.max(1, found.quantity - (found.returnedQuantity || 0))));
                       }
                     }}
-                    className="w-full bg-white border border-slate-300 rounded px-3 py-2 font-semibold text-slate-800 focus:outline-none focus:border-[#1E40AF]"
-                  >
-                    <option value="">Pilih barang aktif...</option>
-                    {heldItems.map((hi) => (
-                      <option key={hi.id} value={hi.id}>
-                        {hi.toolUnit ? `[${hi.toolUnit.unitCode}] ` : ''}
-                        {hi.tool?.name || hi.inventory?.name} ({hi.loanTransaction.transactionNumber})
-                      </option>
-                    ))}
-                  </select>
+                    placeholder="Pilih barang aktif..."
+                    searchable={heldItems.length > 6}
+                    searchPlaceholder="Cari nama alat, kode unit, atau nomor pinjam..."
+                    options={heldItems.map((hi) => ({
+                      value: hi.id,
+                      label: hi.tool?.name || hi.inventory?.name || 'Perkakas',
+                      subLabel: `${hi.toolUnit ? `${hi.toolUnit.unitCode} · ` : ''}${hi.loanTransaction.transactionNumber}`,
+                      searchText: `${hi.toolUnit?.unitCode || ''} ${hi.tool?.code || ''} ${hi.inventory?.code || ''}`,
+                    }))}
+                  />
                 </div>
 
-                <div className="md:col-span-3 space-y-1.5">
+                <div className="md:col-span-3 space-y-1.5 min-w-0">
                   <label className="block font-semibold text-slate-700">Kondisi Fisik *</label>
-                  <select
+                  <ResponsiveSelect
+                    ariaLabel="Kondisi Fisik"
                     value={condition}
-                    onChange={(e) => setCondition(e.target.value)}
-                    className="w-full bg-white border border-slate-300 rounded px-3 py-2 font-semibold text-slate-800 focus:outline-none focus:border-[#1E40AF]"
-                  >
-                    <option value="BAIK">Baik (Siap Pakai)</option>
-                    <option value="PERLU_ASAH">Perlu Asah (Aus)</option>
-                    <option value="RUSAK">Rusak / Perlu Servis</option>
-                    <option value="HILANG">Hilang</option>
-                  </select>
+                    onChange={setCondition}
+                    options={[
+                      { value: 'BAIK', label: 'Baik (Siap Pakai)' },
+                      { value: 'PERLU_ASAH', label: 'Perlu Asah (Aus)' },
+                      { value: 'RUSAK', label: 'Rusak / Perlu Servis' },
+                      { value: 'HILANG', label: 'Hilang' },
+                    ]}
+                  />
                 </div>
 
                 <div className="md:col-span-3 space-y-1.5">

@@ -50,21 +50,30 @@ export async function PATCH(
         return NextResponse.json({ error: 'Akses ditolak.' }, { status: 403 });
       }
 
-      const updated = await prisma.returnRequest.update({
-        where: { id },
-        data: {
-          status: 'DIBATALKAN',
-          rejectionReason: 'Dibatalkan oleh Operator sebelum verifikasi fisik',
-        },
-      });
+      const updated = await prisma.$transaction(async (tx) => {
+        const claimed = await tx.returnRequest.updateMany({
+          where: { id, status: 'MENUNGGU_VERIFIKASI_ADMIN' },
+          data: {
+            status: 'DIBATALKAN',
+            rejectionReason: 'Dibatalkan oleh Operator sebelum verifikasi fisik',
+          },
+        });
+        if (claimed.count !== 1) {
+          throw new Error('Pengajuan pengembalian sudah diproses atau diverifikasi sebelumnya.');
+        }
 
-      await prisma.auditLog.create({
-        data: {
-          action: 'BATAL_PENGEMBALIAN_OPERATOR',
-          adminId: session.id,
-          adminName: retReq.employee.name,
-          details: `Operator ${retReq.employee.name} membatalkan pengajuan pengembalian ${retReq.requestNumber}.`,
-        },
+        const res = await tx.returnRequest.findUniqueOrThrow({ where: { id } });
+
+        await tx.auditLog.create({
+          data: {
+            action: 'BATAL_PENGEMBALIAN_OPERATOR',
+            adminId: session.id,
+            adminName: retReq.employee.name,
+            details: `Operator ${retReq.employee.name} membatalkan pengajuan pengembalian ${retReq.requestNumber}.`,
+          },
+        });
+
+        return res;
       });
 
       return NextResponse.json({ success: true, data: updated });
@@ -82,8 +91,8 @@ export async function PATCH(
         rejectionReason?.trim() || 'Fisik barang belum diterima di loket Tool Room.';
 
       const updated = await prisma.$transaction(async (tx) => {
-        const res = await tx.returnRequest.update({
-          where: { id },
+        const claimed = await tx.returnRequest.updateMany({
+          where: { id, status: 'MENUNGGU_VERIFIKASI_ADMIN' },
           data: {
             status: 'DITOLAK_ADMIN',
             verifiedById: session.id,
@@ -91,6 +100,11 @@ export async function PATCH(
             rejectionReason: reasonText,
           },
         });
+        if (claimed.count !== 1) {
+          throw new Error('Pengajuan pengembalian sudah diproses atau dibatalkan sebelumnya.');
+        }
+
+        const res = await tx.returnRequest.findUniqueOrThrow({ where: { id } });
 
         await tx.notification.create({
           data: {

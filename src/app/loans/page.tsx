@@ -341,6 +341,12 @@ export default function LoansPage() {
         const json = await res.json();
         if (json.data) {
           const emp = json.data;
+          if (emp.status === 'NONAKTIF') {
+            setRfidScanStatus('ERROR');
+            setRfidScanMessage(`Karyawan ${emp.name} (${emp.nik}) berstatus NONAKTIF dan tidak diizinkan meminjam.`);
+            showToast(`Karyawan ${emp.name} berstatus NONAKTIF.`, 'error');
+            return;
+          }
           setEmployeesList((prev) => [emp, ...prev.filter((p) => p.id !== emp.id)]);
           setEmployee(emp);
           setEmpSearchQuery('');

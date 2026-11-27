@@ -154,6 +154,7 @@ interface VerifyItemState {
   endTime: string;
   isUnused: boolean;
   returnRequestId?: string;
+  referenceDate?: string;
 }
 
 function toDatetimeLocalValue(iso: string): string {
@@ -234,6 +235,7 @@ function ReturnsContent() {
                 endTime: formatTimeHHMM(prefillQueue.usageEndAt),
                 isUnused: Boolean(prefillQueue.isUnused || prefillQueue.usedMinutes === 0),
                 returnRequestId: prefillQueue.id,
+                referenceDate: prefillQueue.usageStartAt || prefillQueue.createdAt,
               };
             } else {
               initialItems[item.id] = {
@@ -432,7 +434,7 @@ function ReturnsContent() {
       }
       const hasTimeWindow = Boolean(val.startTime || val.endTime);
       const usagePayload = hasTimeWindow || val.isUnused
-        ? buildUsageWindowClientPayload(val.startTime, val.endTime, val.isUnused)
+        ? buildUsageWindowClientPayload(val.startTime, val.endTime, val.isUnused, val.referenceDate)
         : { isUnused: false, startTime: null, endTime: null, usageStartAt: null, usageEndAt: null, usedMinutes: 0 };
       itemsToReturn.push({
         loanItemId,

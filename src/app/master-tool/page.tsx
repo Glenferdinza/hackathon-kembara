@@ -11,6 +11,7 @@ import { SkeletonTable } from '@/components/ui/SkeletonTable';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { RefreshButton } from '@/components/ui/RefreshButton';
 import { ExpandableMetaLine } from '@/components/ui/ExpandableMetaLine';
+import { invalidateDashboardSummaryCache } from '@/lib/dashboard-client';
 import type { PrintableToolUnit } from '@/components/qr/QrStickerModal';
 
 const ImportExcelModal = dynamic(
@@ -324,6 +325,7 @@ export default function MasterToolPage() {
         showToast(json.error || 'Gagal reset umur pakai unit.', 'error');
       } else {
         showToast(`Unit ${unit.unitCode} berhasil diasah ulang & siap dipinjam kembali.`, 'success');
+        invalidateDashboardSummaryCache();
         await handleOpenUnitsModal(unitsModalTool);
         fetchTools();
       }
@@ -386,6 +388,7 @@ export default function MasterToolPage() {
         showToast(json.error || 'Gagal menyimpan data tool.', 'error');
       } else {
         showToast(editingTool ? 'Tool berhasil diperbarui!' : 'Tool baru berhasil ditambahkan!', 'success');
+        invalidateDashboardSummaryCache();
         setIsAddOpen(false);
         fetchTools();
       }
@@ -414,6 +417,7 @@ export default function MasterToolPage() {
         showToast(json.error || 'Gagal menghapus tool.', 'error');
       } else {
         showToast(json.message || 'Tool berhasil diproses.', 'success');
+        invalidateDashboardSummaryCache();
         fetchTools();
       }
     } catch {

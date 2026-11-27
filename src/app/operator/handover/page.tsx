@@ -8,6 +8,7 @@ import { useToast } from '@/components/ui/Toast';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { SkeletonTable } from '@/components/ui/SkeletonTable';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { ResponsiveSelect } from '@/components/ui/ResponsiveSelect';
 import { UsageTimeWindowInput } from '@/components/ui/UsageTimeWindowInput';
 import {
   buildUsageWindowClientPayload,
@@ -289,8 +290,12 @@ export default function OperatorHandoverPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'CANCEL' }),
       });
-      if (res.ok) {
+      const json = await res.json();
+      if (!res.ok) {
+        showToast(json.error || 'Gagal membatalkan pengalihan.', 'error');
+      } else {
         showToast('Pengajuan pengalihan dibatalkan.', 'info');
+        invalidateOperatorSummaryCache();
         loadData();
       }
     } catch {
@@ -338,41 +343,40 @@ export default function OperatorHandoverPage() {
                   <label className="block font-semibold text-slate-700">
                     Pilih Barang / Unit Barcode yang Dialihkan *
                   </label>
-                  <select
-                    required
+                  <ResponsiveSelect
+                    ariaLabel="Pilih Barang atau Unit Barcode yang Dialihkan"
                     value={selectedItemId}
-                    onChange={(e) => setSelectedItemId(e.target.value)}
-                    className="w-full max-w-full bg-white border border-slate-300 rounded px-3 py-2 font-semibold text-slate-800 focus:outline-none focus:border-[#1E40AF]"
-                  >
-                    <option value="">Pilih perkakas aktif Anda...</option>
-                    {heldItems.map((hi) => (
-                      <option key={hi.id} value={hi.id}>
-                        {hi.toolUnit ? `[${hi.toolUnit.unitCode}] ` : ''}
-                        {hi.tool?.name || hi.inventory?.name} ({hi.loanTransaction.transactionNumber})
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setSelectedItemId}
+                    placeholder="Pilih perkakas aktif Anda..."
+                    searchable={heldItems.length > 6}
+                    searchPlaceholder="Cari nama alat, kode unit, atau nomor pinjam..."
+                    options={heldItems.map((hi) => ({
+                      value: hi.id,
+                      label: hi.tool?.name || hi.inventory?.name || 'Perkakas',
+                      subLabel: `${hi.toolUnit ? `${hi.toolUnit.unitCode} · ` : ''}${hi.loanTransaction.transactionNumber}`,
+                      searchText: `${hi.toolUnit?.unitCode || ''} ${hi.tool?.code || ''} ${hi.inventory?.code || ''}`,
+                    }))}
+                  />
                 </div>
 
                 <div className="space-y-1.5 min-w-0">
                   <label className="block font-semibold text-slate-700">
                     Operator Penerima (Shift Berikutnya) *
                   </label>
-                  <select
-                    required
+                  <ResponsiveSelect
+                    ariaLabel="Operator Penerima Shift Berikutnya"
                     value={toEmployeeId}
-                    onChange={(e) => setToEmployeeId(e.target.value)}
-                    className="w-full max-w-full bg-white border border-slate-300 rounded px-3 py-2 font-semibold text-slate-800 focus:outline-none focus:border-[#1E40AF]"
-                  >
-                    <option value="">Pilih operator penerima pengalihan...</option>
-                    {employees.map((emp) => (
-                      <option key={emp.id} value={emp.id}>
-                        {emp.name}
-                        {emp.employeeCode ? ` (${emp.employeeCode})` : emp.nik ? ` (${emp.nik})` : ''} |{' '}
-                        {emp.shift || emp.department}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setToEmployeeId}
+                    placeholder="Pilih operator penerima pengalihan..."
+                    searchable={employees.length > 6}
+                    searchPlaceholder="Cari nama atau departemen operator..."
+                    options={employees.map((emp) => ({
+                      value: emp.id,
+                      label: emp.name,
+                      subLabel: `${emp.employeeCode ? `${emp.employeeCode} · ` : emp.nik ? `${emp.nik} · ` : ''}${emp.shift || emp.department}`,
+                      searchText: `${emp.employeeCode || ''} ${emp.nik || ''} ${emp.department}`,
+                    }))}
+                  />
                 </div>
               </div>
 

@@ -10,6 +10,7 @@ import { SkeletonTable } from '@/components/ui/SkeletonTable';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { RefreshButton } from '@/components/ui/RefreshButton';
 import { ExpandableMetaLine } from '@/components/ui/ExpandableMetaLine';
+import { invalidateDashboardSummaryCache } from '@/lib/dashboard-client';
 
 const ImportExcelModal = dynamic(
   () => import('@/components/modals/ImportExcelModal').then((m) => m.ImportExcelModal),
@@ -254,6 +255,7 @@ export default function MasterInventoryPage() {
         showToast(json.error || 'Gagal menyimpan data inventaris.', 'error');
       } else {
         showToast(editingInv ? 'Inventaris berhasil diperbarui!' : 'Inventaris baru berhasil ditambahkan!', 'success');
+        invalidateDashboardSummaryCache();
         setIsAddOpen(false);
         fetchInventories();
       }
@@ -282,6 +284,7 @@ export default function MasterInventoryPage() {
         showToast(json.error || 'Gagal menghapus inventaris.', 'error');
       } else {
         showToast(json.message || 'Inventaris berhasil diproses.', 'success');
+        invalidateDashboardSummaryCache();
         fetchInventories();
       }
     } catch {

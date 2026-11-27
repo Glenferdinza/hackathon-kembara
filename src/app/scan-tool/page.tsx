@@ -10,6 +10,7 @@ import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { useBarcodeScanner } from '@/hooks/useBarcodeScanner';
 import { formatUsageWindowLabel } from '@/lib/usage-time';
+import { invalidateDashboardSummaryCache } from '@/lib/dashboard-client';
 
 const BarcodeScannerModal = dynamic(
   () => import('@/components/qr/QrScannerModal').then((m) => m.BarcodeScannerModal),
@@ -157,6 +158,7 @@ function ScanToolContent() {
         showToast(json.error || 'Gagal reset umur pakai.', 'error');
       } else {
         showToast('Umur pakai unit berhasil di-reset dan siap dipinjam.', 'success');
+        invalidateDashboardSummaryCache();
         await lookupUnit(unitDetail.unitCode);
       }
     } catch {
@@ -203,6 +205,7 @@ function ScanToolContent() {
         showToast(json.error || 'Gagal menyesuaikan sisa umur pakai.', 'error');
       } else {
         showToast('Penyesuaian sisa umur pakai unit tersimpan.', 'success');
+        invalidateDashboardSummaryCache();
         setIsAdjustOpen(false);
         await lookupUnit(unitDetail.unitCode);
       }

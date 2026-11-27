@@ -163,7 +163,7 @@ echo.
 echo  Akun Default (jika fresh seed):
 echo    Super Admin : 10001 / admin123
 echo    Admin       : 10002 / admin123
-echo    Operator    : NIK Karyawan (contoh EMP-0101) / operator123
+echo    Operator    : 16 digit NIK KTP karyawan / operator123 (wajib ganti saat login)
 echo ===========================================================================
 echo.
 pause

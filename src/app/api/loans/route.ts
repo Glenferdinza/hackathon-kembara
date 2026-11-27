@@ -165,6 +165,12 @@ export async function POST(request: Request) {
       }
 
       const itemCreateData = [];
+      const sortedItemIds = Array.from(
+        new Set(items.map((rawItem: { id?: string }) => String(rawItem.id || '')).filter(Boolean))
+      ).sort();
+      for (const lockId of sortedItemIds) {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockId}))`;
+      }
 
       // 2. Validate and adjust stock for each item
       for (const item of items) {
@@ -222,16 +228,21 @@ export async function POST(request: Request) {
               );
             }
 
-            await tx.toolUnit.updateMany({
-              where: { id: { in: assignedUnits.map((u) => u.id) } },
+            const claimedUnits = await tx.toolUnit.updateMany({
+              where: { id: { in: assignedUnits.map((u) => u.id) }, status: 'TERSEDIA' },
               data: { status: 'DIPINJAM' },
             });
+            if (claimedUnits.count !== assignedUnits.length) {
+              throw new Error(
+                `Sebagian unit "${tool.name}" baru saja dipinjam atau disiapkan oleh transaksi lain.`
+              );
+            }
 
             await tx.tool.update({
               where: { id: tool.id },
               data: {
-                availableStock: tool.availableStock - qty,
-                borrowedStock: tool.borrowedStock + qty,
+                availableStock: { decrement: qty },
+                borrowedStock: { increment: qty },
               },
             });
 
@@ -251,8 +262,8 @@ export async function POST(request: Request) {
             await tx.tool.update({
               where: { id: tool.id },
               data: {
-                availableStock: tool.availableStock - qty,
-                borrowedStock: tool.borrowedStock + qty,
+                availableStock: { decrement: qty },
+                borrowedStock: { increment: qty },
               },
             });
 
@@ -295,8 +306,8 @@ export async function POST(request: Request) {
           await tx.inventory.update({
             where: { id: inv.id },
             data: {
-              availableStock: inv.availableStock - qty,
-              borrowedStock: inv.borrowedStock + qty,
+              availableStock: { decrement: qty },
+              borrowedStock: { increment: qty },
             },
           });
 
