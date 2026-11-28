@@ -313,10 +313,10 @@ export default function OperatorHandoverPage() {
   return (
     <AppShell>
       <div className="space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h1 className="text-base lg:text-lg font-semibold text-slate-900 tracking-tight">
-              3. Pergantian Shift &amp; Catat Jam Pakai
+            <h1 className="text-lg lg:text-xl font-bold font-heading text-slate-900 tracking-tight">
+              Pergantian Shift &amp; Catat Jam Pakai
             </h1>
             <p className="text-xs text-slate-600 mt-0.5">
               Catat jam mulai sampai selesai pemakaian Anda lalu oper tanggung jawab perkakas ke Operator Shift berikutnya.
@@ -324,15 +324,15 @@ export default function OperatorHandoverPage() {
           </div>
           <Link
             href="/operator"
-            className="min-h-[44px] sm:min-h-0 inline-flex items-center px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg self-start sm:self-auto"
+            className="min-h-[40px] sm:min-h-0 inline-flex items-center px-3.5 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-full self-start sm:self-auto transition-colors"
           >
-            &larr; Kembali ke Menu Utama
+            &larr; Kembali ke Beranda
           </Link>
         </div>
 
         {/* Formulir Pengalihan Shift */}
-        <div className="bg-white border border-slate-200 rounded-xl p-3.5 sm:p-5 space-y-4">
-          <h2 className="text-xs font-bold font-heading text-slate-900 uppercase tracking-wider pb-2 border-b border-slate-200">
+        <div className="bg-white border border-slate-200/80 rounded-2xl shadow-xs p-4 sm:p-5 space-y-4">
+          <h2 className="text-sm font-semibold font-heading text-slate-900 pb-2.5 border-b border-slate-100">
             Formulir Serah Terima Shift
           </h2>
 
@@ -387,7 +387,7 @@ export default function OperatorHandoverPage() {
                 </div>
               </div>
 
-              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+              <div className="pt-4 border-t border-slate-100 space-y-2">
                 <UsageTimeWindowInput
                   startTime={startTime}
                   endTime={endTime}
@@ -407,7 +407,7 @@ export default function OperatorHandoverPage() {
                   }
                 />
                 {selectedItem?.toolUnit && (
-                  <div className="text-[11px] text-slate-700 tabular-nums pt-1 border-t border-slate-200">
+                  <div className="text-[11px] text-slate-700 tabular-nums pt-1">
                     Sisa umur saat ini {currentRem.toLocaleString('id-ID')} mnt &rarr; setelah pengurangan{' '}
                     <span
                       className={
@@ -432,7 +432,7 @@ export default function OperatorHandoverPage() {
                     value={conditionNotes}
                     onChange={(e) => setConditionNotes(e.target.value)}
                     placeholder="Contoh: Kondisi mata potong masih tajam, diletakkan di meja mesin Makino V33i"
-                    className="w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:border-[#1E40AF]"
+                    className="w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-200 rounded-xl px-3.5 py-2 focus:outline-none focus:border-[#1E40AF]"
                   />
                 </div>
 
@@ -444,7 +444,7 @@ export default function OperatorHandoverPage() {
                     type="file"
                     accept="image/*"
                     onChange={handleFileChange}
-                    className="w-full min-h-[44px] sm:min-h-0 bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 sm:py-1.5 text-xs text-slate-700"
+                    className="w-full min-h-[44px] sm:min-h-0 bg-[#F4F6FA] border border-slate-200 rounded-xl px-3.5 py-2 sm:py-1.5 text-xs text-slate-700"
                   />
                   {proofImageData && (
                     <div className="flex items-center gap-3 pt-1">
@@ -454,7 +454,7 @@ export default function OperatorHandoverPage() {
                         width={128}
                         height={96}
                         unoptimized
-                        className="h-12 w-16 object-cover rounded-lg border border-slate-300"
+                        className="h-12 w-16 object-cover rounded-xl border border-slate-200"
                       />
                       <button
                         type="button"
@@ -468,11 +468,11 @@ export default function OperatorHandoverPage() {
                 </div>
               </div>
 
-              <div className="pt-2 border-t border-slate-200 flex items-center justify-end">
+              <div className="pt-3 border-t border-slate-100 flex items-center justify-end">
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-5 py-2 font-bold font-heading text-white bg-[#1E40AF] hover:bg-blue-800 rounded-lg transition-colors disabled:opacity-50 cursor-pointer uppercase tracking-wider"
+                  className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-6 py-2.5 font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-full transition-colors disabled:opacity-50 cursor-pointer"
                 >
                   {submitting ? 'Mengirim ke Waiting List...' : 'Kirim Pengalihan ke Shift Berikutnya'}
                 </button>
@@ -482,9 +482,9 @@ export default function OperatorHandoverPage() {
         </div>
 
         {/* Tabel Riwayat Pengalihan Shift */}
-        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-          <div className="px-4 py-3 bg-slate-50 border-b border-slate-200">
-            <h2 className="text-xs font-bold font-heading text-slate-900 uppercase tracking-wider">
+        <div className="bg-white border border-slate-200/80 rounded-2xl shadow-xs overflow-hidden">
+          <div className="px-4 py-3 bg-white border-b border-slate-100">
+            <h2 className="text-sm font-semibold font-heading text-slate-900">
               Riwayat Pengalihan Shift Terkait Anda
             </h2>
           </div>
@@ -534,7 +534,7 @@ export default function OperatorHandoverPage() {
                         <button
                           type="button"
                           onClick={() => handleCancelHandover(h.id)}
-                          className="min-h-[44px] sm:min-h-0 px-3 py-1.5 text-xs font-semibold text-[#991B1B] bg-white border border-slate-300 hover:bg-red-50 rounded-lg cursor-pointer"
+                          className="min-h-[40px] sm:min-h-0 px-4 py-1.5 text-xs font-semibold text-[#991B1B] bg-red-50 hover:bg-red-100 rounded-full cursor-pointer transition-colors"
                         >
                           Batalkan Pengalihan
                         </button>

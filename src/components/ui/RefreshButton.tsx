@@ -45,7 +45,7 @@ export function RefreshButton({
       disabled={activeSpin}
       aria-label={label}
       title={justRefreshed ? 'Data telah diperbarui' : label}
-      className="group relative w-9 h-9 sm:w-8 sm:h-8 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 hover:text-slate-900 hover:border-slate-400 flex items-center justify-center transition-colors cursor-pointer disabled:opacity-60 shrink-0"
+      className="group relative w-10 h-10 sm:w-8 sm:h-8 rounded-full border border-slate-200/90 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900 hover:border-slate-300 shadow-2xs flex items-center justify-center transition-colors cursor-pointer disabled:opacity-60 shrink-0"
     >
       {justRefreshed && !activeSpin ? (
         <svg

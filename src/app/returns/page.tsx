@@ -900,15 +900,15 @@ function ReturnsContent() {
         <RefreshButton onRefresh={fetchAllData} loading={loading} />
       </div>
 
-      {/* Tabs Operasional & Koreksi Admin */}
-      <div className="flex border-b border-slate-200 gap-1 overflow-x-auto text-xs">
+      {/* Tabs Operasional & Koreksi Admin - Pill Segmented Control */}
+      <div className="inline-flex flex-wrap items-center bg-slate-200/60 p-1 rounded-full gap-1 max-w-full overflow-x-auto text-xs">
         <button
           type="button"
           onClick={() => handleSelectTab('verify')}
-          className={`px-3.5 py-2 font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+          className={`px-4 py-1.5 font-semibold rounded-full transition-all whitespace-nowrap cursor-pointer ${
             activeTab === 'verify'
-              ? 'border-[#1E40AF] text-[#1E40AF]'
-              : 'border-transparent text-slate-600 hover:text-slate-900'
+              ? 'bg-white text-[#1E40AF] shadow-xs'
+              : 'text-slate-600 hover:text-slate-900'
           }`}
         >
           Verifikasi Pengembalian ({activeLoans.length})
@@ -917,10 +917,10 @@ function ReturnsContent() {
         <button
           type="button"
           onClick={() => handleSelectTab('edit_returns')}
-          className={`px-3.5 py-2 font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+          className={`px-4 py-1.5 font-semibold rounded-full transition-all whitespace-nowrap cursor-pointer ${
             activeTab === 'edit_returns'
-              ? 'border-[#1E40AF] text-[#1E40AF]'
-              : 'border-transparent text-slate-600 hover:text-slate-900'
+              ? 'bg-white text-[#1E40AF] shadow-xs'
+              : 'text-slate-600 hover:text-slate-900'
           }`}
         >
           Koreksi Pengembalian{correctionLoaded ? ` (${returnHistory.length})` : ''}
@@ -928,10 +928,10 @@ function ReturnsContent() {
         <button
           type="button"
           onClick={() => handleSelectTab('edit_loans')}
-          className={`px-3.5 py-2 font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+          className={`px-4 py-1.5 font-semibold rounded-full transition-all whitespace-nowrap cursor-pointer ${
             activeTab === 'edit_loans'
-              ? 'border-[#1E40AF] text-[#1E40AF]'
-              : 'border-transparent text-slate-600 hover:text-slate-900'
+              ? 'bg-white text-[#1E40AF] shadow-xs'
+              : 'text-slate-600 hover:text-slate-900'
           }`}
         >
           Koreksi Pinjaman Aktif ({activeLoans.length})
@@ -939,10 +939,10 @@ function ReturnsContent() {
         <button
           type="button"
           onClick={() => handleSelectTab('edit_handovers')}
-          className={`px-3.5 py-2 font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+          className={`px-4 py-1.5 font-semibold rounded-full transition-all whitespace-nowrap cursor-pointer ${
             activeTab === 'edit_handovers'
-              ? 'border-[#1E40AF] text-[#1E40AF]'
-              : 'border-transparent text-slate-600 hover:text-slate-900'
+              ? 'bg-white text-[#1E40AF] shadow-xs'
+              : 'text-slate-600 hover:text-slate-900'
           }`}
         >
           Koreksi Pergantian Shift{correctionLoaded ? ` (${handoversList.length})` : ''}
@@ -954,12 +954,12 @@ function ReturnsContent() {
         <div className="space-y-4">
           {/* Antrean Pengajuan Pengembalian dari Operator */}
           {pendingReturnQueue.length > 0 && (
-            <div className="bg-white border border-slate-300 rounded overflow-hidden">
-              <div className="px-4 py-2.5 bg-[#FFFBEB] border-b border-amber-200 flex items-center justify-between gap-2">
-                <span className="text-xs font-bold font-heading text-[#92400E] uppercase tracking-wider">
+            <div className="bg-white border border-slate-200/80 rounded-2xl shadow-xs overflow-hidden">
+              <div className="px-4 py-3 bg-white border-b border-slate-100 flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold font-heading text-slate-900">
                   Antrean Pengembalian dari Operator ({pendingReturnQueue.length})
                 </span>
-                <span className="text-xs font-semibold text-[#92400E]">Menunggu Cek Fisik Loket</span>
+                <span className="px-2.5 py-0.5 rounded-full bg-[#FFFBEB] text-[11px] font-semibold text-[#92400E]">Menunggu Cek Fisik Loket</span>
               </div>
               <div className="divide-y divide-slate-200">
                 {pendingReturnQueue.map((rr) => {

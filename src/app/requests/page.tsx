@@ -493,127 +493,128 @@ export default function AdminRequestsQueuePage() {
           <RefreshButton onRefresh={fetchRequests} loading={loading} />
         </div>
 
-        {/* Filter Status Bar (Single Dropdown) */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-200">
-          <div className="flex items-center gap-2 w-full sm:w-auto sm:min-w-[280px]">
-            <label className="text-xs text-slate-600 font-medium whitespace-nowrap">
-              Filter Status
-            </label>
-            <div className="flex-1 min-w-0">
-              <ResponsiveSelect
-                ariaLabel="Filter Status Request"
-                value={statusFilter}
-                onChange={setStatusFilter}
-                options={[
-                  { value: '', label: 'Semua Status' },
-                  { value: 'MENUNGGU_ADMIN', label: 'Menunggu Diproses' },
-                  { value: 'SIAP_DIAMBIL', label: 'Siap Diambil (Menunggu Operator)' },
-                  { value: 'DITERIMA', label: 'Sudah Diterima' },
-                  { value: 'DITOLAK', label: 'Ditolak' },
-                ]}
-              />
+        {/* Unified Container: Toolbar + Mobile Cards / Desktop Table */}
+        <div className="bg-white border border-slate-200/80 rounded-2xl shadow-xs overflow-hidden">
+          <div className="px-4 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 bg-white">
+            <div className="flex items-center gap-2 w-full sm:w-auto sm:min-w-[280px]">
+              <label className="text-xs text-slate-600 font-medium whitespace-nowrap">
+                Filter Status
+              </label>
+              <div className="flex-1 min-w-0">
+                <ResponsiveSelect
+                  ariaLabel="Filter Status Request"
+                  value={statusFilter}
+                  onChange={setStatusFilter}
+                  options={[
+                    { value: '', label: 'Semua Status' },
+                    { value: 'MENUNGGU_ADMIN', label: 'Menunggu Diproses' },
+                    { value: 'SIAP_DIAMBIL', label: 'Siap Diambil (Menunggu Operator)' },
+                    { value: 'DITERIMA', label: 'Sudah Diterima' },
+                    { value: 'DITOLAK', label: 'Ditolak' },
+                  ]}
+                />
+              </div>
             </div>
+            {!loading && (
+              <span className="text-xs text-slate-600 tabular-nums whitespace-nowrap">
+                {requests.length.toLocaleString('id-ID')} antrean
+              </span>
+            )}
           </div>
-          {!loading && (
-            <span className="text-xs text-slate-600 tabular-nums whitespace-nowrap">
-              {requests.length.toLocaleString('id-ID')} antrean
-            </span>
-          )}
-        </div>
 
-        {loading ? (
-          <SkeletonTable rows={6} cols={6} />
-        ) : requests.length === 0 ? (
-          <EmptyState
-            title="Antrean Kosong"
-            description="Belum ada permintaan pinjaman pada status filter yang dipilih."
-          />
-        ) : (
-          <>
-            {/* Mobile Card View (< 768px) */}
-            <div className="md:hidden space-y-2.5">
-              {requests.map((req) => (
-                <div key={req.id} className="bg-white border border-slate-200 rounded p-3.5 space-y-2.5 text-xs">
-                  <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2">
-                    <div>
-                      <div className="font-mono font-bold text-slate-900">{req.requestNumber}</div>
-                      <div className="text-[11px] text-slate-600 tabular-nums">
-                        {new Date(req.createdAt).toLocaleString('id-ID')}
-                      </div>
-                    </div>
-                    <span
-                      className={`text-xs font-bold uppercase ${
-                        req.status === 'DITERIMA'
-                          ? 'text-emerald-800'
-                          : req.status === 'SIAP_DIAMBIL'
-                          ? 'text-[#1E40AF]'
-                          : req.status === 'MENUNGGU_ADMIN'
-                          ? 'text-[#92400E]'
-                          : 'text-slate-600'
-                      }`}
-                    >
-                      {req.status}
-                    </span>
-                  </div>
-
-                  <div>
-                    <div className="text-[13px] font-bold text-slate-900">{req.employee.name}</div>
-                    <div className="font-mono text-xs text-slate-600">
-                      {req.employee.nik} | {req.employee.shift || req.employee.department}
-                    </div>
-                  </div>
-
-                  <div className="space-y-1 border-t border-slate-100 pt-2">
-                    {req.items.map((it) => (
-                      <div key={it.id} className="text-xs text-slate-800">
-                        <span className="font-semibold">{it.tool?.name || it.inventory?.name}</span>{' '}
-                        <span className="tabular-nums font-bold">
-                          ({it.requestedQty} {it.tool?.unit || it.inventory?.unit})
-                        </span>
-                        <div className="text-[11px] text-slate-600">
-                          Rak {it.tool?.location || it.inventory?.location}
-                          {it.assignedUnits && it.assignedUnits.length > 0 && (
-                            <span className="block font-mono font-semibold text-[#1E40AF] mt-0.5">
-                              Unit {it.assignedUnits.map((u) => u.unitCode).join(', ')}
-                            </span>
-                          )}
+          {loading ? (
+            <SkeletonTable rows={6} cols={6} className="p-2" />
+          ) : requests.length === 0 ? (
+            <EmptyState
+              title="Antrean Kosong"
+              description="Belum ada permintaan pinjaman pada status filter yang dipilih."
+            />
+          ) : (
+            <>
+              {/* Mobile Card View (< 768px) */}
+              <div className="md:hidden divide-y divide-slate-100">
+                {requests.map((req) => (
+                  <div key={req.id} className="p-4 space-y-2.5 text-xs">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="font-mono font-semibold text-slate-900">{req.requestNumber}</div>
+                        <div className="text-[11px] text-slate-600 tabular-nums">
+                          {new Date(req.createdAt).toLocaleString('id-ID')}
                         </div>
                       </div>
-                    ))}
-                  </div>
-
-                  <div className="text-xs text-slate-600 border-t border-slate-100 pt-2">
-                    <div>{req.purpose || '-'}</div>
-                    <div className="tabular-nums mt-0.5">
-                      Tenggat {new Date(req.expectedReturnDate).toLocaleString('id-ID')}
-                    </div>
-                  </div>
-
-                  {req.status === 'MENUNGGU_ADMIN' && (
-                    <div className="flex items-center gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => handleOpenPrepareModal(req)}
-                        className="flex-1 min-h-[44px] px-3 py-2 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded cursor-pointer"
+                      <span
+                        className={`text-xs font-semibold ${
+                          req.status === 'DITERIMA'
+                            ? 'text-emerald-800'
+                            : req.status === 'SIAP_DIAMBIL'
+                            ? 'text-[#1E40AF]'
+                            : req.status === 'MENUNGGU_ADMIN'
+                            ? 'text-[#92400E]'
+                            : 'text-slate-600'
+                        }`}
                       >
-                        Scan Barcode &amp; Siapkan
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busyRejectId === req.id}
-                        onClick={() => handleRejectRequest(req)}
-                        className="min-h-[44px] px-3.5 py-2 text-xs font-semibold text-[#991B1B] bg-white border border-slate-300 hover:bg-red-50 rounded cursor-pointer disabled:opacity-50"
-                      >
-                        {busyRejectId === req.id ? 'Menolak...' : 'Tolak'}
-                      </button>
+                        {req.status}
+                      </span>
                     </div>
-                  )}
-                </div>
-              ))}
-            </div>
 
-            {/* Desktop Table (>= 768px) */}
-            <div className="hidden md:block overflow-x-auto bg-white border border-slate-200 rounded">
+                    <div>
+                      <div className="text-[13px] font-semibold text-slate-900">{req.employee.name}</div>
+                      <div className="font-mono text-xs text-slate-600">
+                        {req.employee.nik} · {req.employee.shift || req.employee.department}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1 border-t border-slate-100 pt-2">
+                      {req.items.map((it) => (
+                        <div key={it.id} className="text-xs text-slate-800">
+                          <span className="font-semibold">{it.tool?.name || it.inventory?.name}</span>{' '}
+                          <span className="tabular-nums font-bold">
+                            ({it.requestedQty} {it.tool?.unit || it.inventory?.unit})
+                          </span>
+                          <div className="text-[11px] text-slate-600">
+                            Rak {it.tool?.location || it.inventory?.location}
+                            {it.assignedUnits && it.assignedUnits.length > 0 && (
+                              <span className="block font-mono font-semibold text-[#1E40AF] mt-0.5">
+                                Unit {it.assignedUnits.map((u) => u.unitCode).join(', ')}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="text-xs text-slate-600 border-t border-slate-100 pt-2">
+                      <div>{req.purpose || '-'}</div>
+                      <div className="tabular-nums mt-0.5">
+                        Tenggat {new Date(req.expectedReturnDate).toLocaleString('id-ID')}
+                      </div>
+                    </div>
+
+                    {req.status === 'MENUNGGU_ADMIN' && (
+                      <div className="flex items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenPrepareModal(req)}
+                          className="flex-1 min-h-[42px] px-4 py-2 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-full cursor-pointer transition-colors"
+                        >
+                          Scan Barcode &amp; Siapkan
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyRejectId === req.id}
+                          onClick={() => handleRejectRequest(req)}
+                          className="min-h-[42px] px-4 py-2 text-xs font-semibold text-[#991B1B] bg-red-50 hover:bg-red-100 rounded-full cursor-pointer disabled:opacity-50 transition-colors"
+                        >
+                          {busyRejectId === req.id ? 'Menolak...' : 'Tolak'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              {/* Desktop Table (>= 768px) */}
+              <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left text-xs min-w-[820px]">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-heading font-bold uppercase tracking-wider">
                   <tr>
@@ -683,7 +684,7 @@ export default function AdminRequestsQueuePage() {
                             <button
                               type="button"
                               onClick={() => handleOpenPrepareModal(req)}
-                              className="px-3 py-1 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded cursor-pointer"
+                              className="px-3.5 py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-full cursor-pointer transition-colors"
                             >
                               Scan Barcode &amp; Siapkan
                             </button>
@@ -707,6 +708,7 @@ export default function AdminRequestsQueuePage() {
             </div>
           </>
         )}
+        </div>
       </div>
 
       {/* Modal Admin Siapkan & Scan Barcode Unit Perkakas */}

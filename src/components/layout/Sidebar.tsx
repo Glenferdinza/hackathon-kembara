@@ -3,7 +3,24 @@
 import React from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { HelpCircle, Download } from 'lucide-react';
+import {
+  ArrowLeftRight,
+  ArrowUpRight,
+  ClipboardList,
+  Download,
+  FilePlus2,
+  HelpCircle,
+  History,
+  Home,
+  Package,
+  RotateCcw,
+  ScanBarcode,
+  ShieldAlert,
+  UserCog,
+  Users,
+  Wrench,
+  type LucideIcon,
+} from 'lucide-react';
 import { usePathname } from 'next/navigation';
 
 interface SidebarProps {
@@ -17,6 +34,7 @@ interface SidebarProps {
 interface NavItem {
   label: string;
   href: string;
+  icon: LucideIcon;
   badge?: string;
   badgeColor?: string;
   allowedRoles: string[];
@@ -33,93 +51,106 @@ export function Sidebar({
 
   const navGroups: { group: string; items: NavItem[] }[] = [
     {
-      group: 'PORTAL OPERATOR',
+      group: 'Portal Operator',
       items: [
         {
           label: 'Beranda Operator',
           href: '/operator',
+          icon: Home,
           badge: operatorPendingCount > 0 ? `${operatorPendingCount}` : undefined,
           allowedRoles: ['OPERATOR'],
         },
         {
-          label: '1. Peminjaman',
+          label: 'Peminjaman Alat',
           href: '/operator/request',
+          icon: FilePlus2,
           allowedRoles: ['OPERATOR'],
         },
         {
-          label: '2. Pengembalian',
+          label: 'Pengembalian Alat',
           href: '/operator/return',
+          icon: RotateCcw,
           allowedRoles: ['OPERATOR'],
         },
         {
-          label: '3. Pergantian Shift',
+          label: 'Pergantian Shift',
           href: '/operator/handover',
+          icon: ArrowLeftRight,
           allowedRoles: ['OPERATOR'],
         },
       ],
     },
     {
-      group: 'MENU UTAMA',
+      group: 'Menu Utama',
       items: [
         {
           label: 'Beranda',
           href: '/',
+          icon: Home,
           allowedRoles: ['SUPER_ADMIN', 'ADMIN'],
         },
         {
           label: 'Cek Barcode & Umur Tool',
           href: '/scan-tool',
+          icon: ScanBarcode,
           allowedRoles: ['SUPER_ADMIN', 'ADMIN'],
         },
       ],
     },
     {
-      group: 'DATA MASTER',
+      group: 'Data Master',
       items: [
         {
           label: 'Data Tool',
           href: '/master-tool',
+          icon: Wrench,
           allowedRoles: ['SUPER_ADMIN', 'ADMIN'],
         },
         {
           label: 'Data Inventaris',
           href: '/master-inventory',
+          icon: Package,
           allowedRoles: ['SUPER_ADMIN', 'ADMIN'],
         },
         {
           label: 'Data Karyawan',
           href: '/employees',
+          icon: Users,
           allowedRoles: ['SUPER_ADMIN', 'ADMIN'],
         },
       ],
     },
     {
-      group: 'TRANSAKSI & OPERASIONAL',
+      group: 'Transaksi & Operasional',
       items: [
         {
           label: 'Antrean Request Pinjam',
           href: '/requests',
+          icon: ClipboardList,
           badge: pendingRequestsCount > 0 ? `${pendingRequestsCount}` : undefined,
           allowedRoles: ['SUPER_ADMIN', 'ADMIN'],
         },
         {
           label: 'Peminjaman',
           href: '/loans',
+          icon: ArrowUpRight,
           allowedRoles: ['SUPER_ADMIN', 'ADMIN'],
         },
         {
           label: 'Pengembalian',
           href: '/returns',
+          icon: RotateCcw,
           allowedRoles: ['SUPER_ADMIN', 'ADMIN'],
         },
       ],
     },
     {
-      group: 'KONTROL & AUDIT',
+      group: 'Kontrol & Audit',
       items: [
         {
           label: 'Monitoring Keterlambatan',
           href: '/monitoring',
+          icon: ShieldAlert,
           badge: overdueCount > 0 ? `${overdueCount}` : undefined,
           badgeColor: 'bg-slate-100 text-slate-800 border border-slate-200',
           allowedRoles: ['SUPER_ADMIN', 'ADMIN'],
@@ -127,11 +158,13 @@ export function Sidebar({
         {
           label: 'Riwayat & Laporan',
           href: '/history',
+          icon: History,
           allowedRoles: ['SUPER_ADMIN', 'ADMIN'],
         },
         {
           label: 'Manajemen Akun',
           href: '/users',
+          icon: UserCog,
           allowedRoles: ['SUPER_ADMIN'],
         },
       ],
@@ -179,26 +212,35 @@ export function Sidebar({
         <div className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
           {visibleGroups.map((grp) => (
             <div key={grp.group} className="space-y-1">
-              <div className="px-3 text-xs font-heading font-bold tracking-wider text-slate-500 uppercase">
+              <div className="px-3 text-[11px] font-heading font-semibold text-slate-500">
                 {grp.group}
               </div>
               <div className="space-y-0.5">
                 {grp.items.map((item) => {
+                  const Icon = item.icon;
                   const isActive = pathname === item.href;
                   return (
                     <Link
                       key={item.href}
                       href={item.href}
                       onClick={closeMobileDrawer}
-                      className={`flex items-center justify-between px-3 py-2 rounded-lg text-xs font-heading transition-colors ${
+                      className={`flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-heading transition-colors ${
                         isActive
-                          ? 'bg-blue-50 text-[#1E40AF] font-bold'
+                          ? 'bg-[#EFF6FF] text-[#1E40AF] font-semibold'
                           : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900 font-medium'
                       }`}
                     >
-                      <span className="truncate">{item.label}</span>
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <Icon
+                          className={`w-4 h-4 shrink-0 ${
+                            isActive ? 'text-[#1E40AF]' : 'text-slate-500'
+                          }`}
+                          aria-hidden="true"
+                        />
+                        <span className="truncate">{item.label}</span>
+                      </span>
                       {item.badge !== undefined && (
-                        <span className="text-xs font-bold text-slate-700 tabular-nums">
+                        <span className="text-xs font-bold text-slate-700 tabular-nums shrink-0">
                           ({item.badge})
                         </span>
                       )}

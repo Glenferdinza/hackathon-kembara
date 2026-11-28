@@ -177,13 +177,9 @@ function LoginPageInner() {
             priority
             className="h-11 w-auto mx-auto object-contain"
           />
-          <h1 className="text-sm font-bold font-heading text-slate-900 tracking-tight uppercase">
+          <h1 className="text-base font-semibold font-heading text-slate-900 tracking-tight">
             Tool Room &amp; Inventory ERP
           </h1>
-          <p className="text-xs text-slate-600 text-balance">
-            Pilih akses masuk sesuai peran Anda di{' '}
-            <span className="whitespace-nowrap font-semibold text-slate-700">PT YPTI</span>
-          </p>
         </div>
 
         {!contextReady ? (

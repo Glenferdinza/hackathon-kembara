@@ -132,22 +132,28 @@ export function QuickBarcodeBar() {
   };
 
   return (
-    <div className="bg-white border border-slate-200 rounded-xl p-3.5 space-y-2.5">
-      {/* Top Header Strip */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-2">
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-heading font-semibold text-slate-900 tracking-tight">
-            Pencarian Cepat Barcode / Manual
-          </span>
-        </div>
-        <span className="text-[11px] text-slate-500">
-          Ketik NIK karyawan atau kode barang untuk verifikasi status dan peminjaman langsung
+    <div className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-2.5 sm:px-4 sm:py-3">
+      {/* Input Field Row - Capsule & Single-Strip */}
+      <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
+        <span className="hidden lg:inline-block text-xs font-heading font-semibold text-slate-700 whitespace-nowrap shrink-0">
+          Cek Cepat
         </span>
-      </div>
 
-      {/* Input Field Row */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-        <div className="relative flex-1 min-w-0">
+        <div className="flex-1 min-w-0 flex items-center gap-1.5 bg-[#F4F6FA] border border-slate-200/80 focus-within:bg-white focus-within:border-[#1E40AF] rounded-full pl-3.5 pr-1.5 py-1 transition-colors">
+          <svg
+            className="w-4 h-4 text-slate-500 shrink-0"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={2}
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M3 7V5a2 2 0 012-2h2M17 3h2a2 2 0 012 2v2M21 17v2a2 2 0 01-2 2h-2M7 21H5a2 2 0 01-2-2v-2M7 12h10"
+            />
+          </svg>
           <input
             type="text"
             value={query}
@@ -158,34 +164,39 @@ export function QuickBarcodeBar() {
                 handleScan();
               }
             }}
-            placeholder="Ketik 7 digit NIK / kode karyawan (EMP-0101), barcode unit (TOL-001-U01), atau kode barang..."
-            className="w-full min-h-[42px] sm:min-h-0 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 sm:py-1.5 text-xs text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#1E40AF] focus:bg-white transition-colors tabular-nums font-medium"
+            placeholder="Scan NIK, unit, atau kode..."
+            className="flex-1 min-w-0 bg-transparent py-1.5 sm:py-1 text-xs text-slate-900 placeholder:text-slate-500 focus:outline-none tabular-nums font-medium"
           />
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            onClick={() => handleScan()}
-            disabled={isScanning || !query.trim()}
-            className="flex-1 sm:flex-initial min-h-[42px] sm:min-h-0 px-3.5 py-2 sm:py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-lg transition-colors disabled:opacity-50 shrink-0 cursor-pointer"
-          >
-            {isScanning ? 'Mencari...' : 'Cari Data'}
-          </button>
-
           {result && (
             <button
+              type="button"
               onClick={handleClear}
-              className="min-h-[42px] sm:min-h-0 px-3 sm:px-2.5 py-2 sm:py-1.5 text-xs font-medium text-slate-600 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors cursor-pointer"
+              className="px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:text-slate-900 rounded-full hover:bg-slate-200/70 transition-colors cursor-pointer shrink-0"
             >
               Reset
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => handleScan()}
+            disabled={isScanning || !query.trim()}
+            className="min-h-[36px] sm:min-h-0 px-4 py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-[#1D4ED8] rounded-full transition-colors disabled:opacity-45 shrink-0 cursor-pointer"
+          >
+            {isScanning ? 'Mencari...' : 'Cari'}
+          </button>
         </div>
+
+        <Link
+          href="/scan-tool"
+          className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100/80 hover:bg-slate-200/70 rounded-full transition-colors whitespace-nowrap shrink-0"
+        >
+          Scan Kamera
+        </Link>
       </div>
 
-      {/* Scanned Result Banner */}
+      {/* Scanned Result Banner - Flat divider instead of nested box */}
       {result && (
-        <div className="mt-2 p-3 bg-slate-50 border border-slate-200 rounded text-xs animate-in fade-in duration-150">
+        <div className="mt-3 pt-3 border-t border-slate-100 text-xs animate-in fade-in duration-150">
           {result.type === 'UNIT' && (
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
               <div>
@@ -233,14 +244,14 @@ export function QuickBarcodeBar() {
                 {result.data.status === 'TERSEDIA' && (
                   <Link
                     href={`/loans?item=${encodeURIComponent(result.data.tool?.code || '')}&unitId=${encodeURIComponent(result.data.id)}`}
-                    className="min-h-[40px] sm:min-h-0 inline-flex items-center px-3 py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-[#1D4ED8] rounded transition-colors"
+                    className="min-h-[40px] sm:min-h-0 inline-flex items-center px-3.5 py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-[#1D4ED8] rounded-full transition-colors"
                   >
                     + Pinjam Unit Ini
                   </Link>
                 )}
                 <Link
                   href={`/scan-tool?code=${encodeURIComponent(result.data.unitCode)}`}
-                  className="min-h-[40px] sm:min-h-0 inline-flex items-center px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded transition-colors"
+                  className="min-h-[40px] sm:min-h-0 inline-flex items-center px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200/80 rounded-full transition-colors"
                 >
                   Detail Umur Unit
                 </Link>
@@ -250,7 +261,7 @@ export function QuickBarcodeBar() {
           {result.type === 'EMPLOYEE' && (
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
               <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded bg-slate-200 text-slate-700 font-bold flex items-center justify-center shrink-0 text-xs">
+                <div className="w-9 h-9 rounded-full bg-slate-100 text-slate-800 font-semibold flex items-center justify-center shrink-0 text-xs">
                   {result.data.name.charAt(0)}
                 </div>
                 <div>
@@ -260,7 +271,7 @@ export function QuickBarcodeBar() {
                       ({result.data.nik}
                       {result.data.employeeCode ? ` · ${result.data.employeeCode}` : ''})
                     </span>
-                    <span className="text-[10px] font-medium text-slate-600">
+                    <span className="text-[11px] font-medium text-slate-600">
                       {result.data.department} | {result.data.shift || 'Shift 1'}
                     </span>
                   </div>
@@ -281,13 +292,13 @@ export function QuickBarcodeBar() {
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <Link
                   href={`/loans?emp=${result.data.nik}`}
-                  className="px-3 py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-[#1D4ED8] rounded transition-colors"
+                  className="min-h-[40px] sm:min-h-0 inline-flex items-center px-3.5 py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-[#1D4ED8] rounded-full transition-colors"
                 >
                   + Proses Peminjaman
                 </Link>
                 <Link
                   href={`/returns?emp=${result.data.nik}`}
-                  className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded transition-colors"
+                  className="min-h-[40px] sm:min-h-0 inline-flex items-center px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200/80 rounded-full transition-colors"
                 >
                   Verifikasi Pengembalian
                 </Link>
@@ -303,7 +314,7 @@ export function QuickBarcodeBar() {
                     {result.data.code}
                   </span>
                   <span className="font-heading font-bold text-slate-900">{result.data.name}</span>
-                  <span className="text-[10px] text-slate-500">
+                  <span className="text-[11px] text-slate-500">
                     ({typeof result.data.category === 'string' ? result.data.category : result.data.category?.name || '-'})
                   </span>
                 </div>
@@ -316,7 +327,7 @@ export function QuickBarcodeBar() {
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <Link
                   href={`/loans?item=${result.data.code}`}
-                  className="px-3 py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-[#1D4ED8] rounded transition-colors"
+                  className="min-h-[40px] sm:min-h-0 inline-flex items-center px-3.5 py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-[#1D4ED8] rounded-full transition-colors"
                 >
                   + Masukkan ke Keranjang
                 </Link>

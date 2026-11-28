@@ -359,57 +359,54 @@ export default function EmployeesPage() {
           </div>
         </div>
 
-        {/* Filters - Flat row without boxed card */}
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 py-2 border-b border-slate-200">
-          <div className="w-full sm:max-w-xs">
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari NIK, kode karyawan, nama, atau departemen..."
-              className="w-full min-h-[42px] sm:min-h-0 bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-xs text-slate-800 placeholder-slate-500 focus:outline-none focus:border-[#1E40AF]"
-            />
-          </div>
+        {/* Unified Table Container: Toolbar + Mobile Cards / Desktop Table */}
+        <div className="border border-slate-200/80 rounded-2xl shadow-xs bg-white overflow-hidden">
+          <div className="px-3.5 sm:px-4 py-3 border-b border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3 bg-white">
+            <div className="w-full sm:max-w-xs">
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Cari NIK, nama, departemen..."
+                className="w-full min-h-[42px] sm:min-h-0 bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-xs text-slate-800 placeholder-slate-500 focus:outline-none focus:border-[#1E40AF]"
+              />
+            </div>
 
-          <div className="flex items-center gap-2 w-full sm:w-auto">
-            <label className="text-xs text-slate-500 font-medium whitespace-nowrap">Filter Status</label>
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="flex-1 sm:flex-initial min-w-0 max-w-full min-h-[42px] sm:min-h-0 bg-white border border-slate-300 rounded-lg px-2.5 py-2 sm:py-1.5 text-xs text-slate-700 focus:outline-none focus:border-[#1E40AF]"
-            >
-              <option value="">Semua Status</option>
-              <option value="AKTIF">Aktif</option>
-              <option value="NONAKTIF">Nonaktif / Diblokir</option>
-            </select>
-            {(search || statusFilter) && (
-              <button
-                onClick={() => { setSearch(''); setStatusFilter(''); }}
-                className="text-xs text-slate-500 hover:text-slate-800 underline px-1"
+            <div className="flex items-center gap-2 w-full sm:w-auto">
+              <label className="text-xs text-slate-500 font-medium whitespace-nowrap">Filter Status</label>
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                className="flex-1 sm:flex-initial min-w-0 max-w-full min-h-[42px] sm:min-h-0 bg-white border border-slate-300 rounded-lg px-2.5 py-2 sm:py-1.5 text-xs text-slate-700 focus:outline-none focus:border-[#1E40AF]"
               >
-                Reset
-              </button>
-            )}
+                <option value="">Semua Status</option>
+                <option value="AKTIF">Aktif</option>
+                <option value="NONAKTIF">Nonaktif / Diblokir</option>
+              </select>
+              {(search || statusFilter) && (
+                <button
+                  onClick={() => { setSearch(''); setStatusFilter(''); }}
+                  className="text-xs text-slate-500 hover:text-slate-800 underline px-1"
+                >
+                  Reset
+                </button>
+              )}
+            </div>
           </div>
-        </div>
 
-        {/* Table View with Skeleton & EmptyState */}
-        {loading ? (
-          <div className="border-t border-slate-200 mt-2">
-            <SkeletonTable rows={7} cols={9} />
-          </div>
-        ) : employees.length === 0 ? (
-          <EmptyState
-            title="Tidak Ada Anggota Ditemukan"
-            description="Tidak ada data karyawan yang cocok dengan kata kunci pencarian atau filter status."
-            actionLabel="Reset Filter"
-            onAction={() => { setSearch(''); setStatusFilter(''); }}
-            className="border-t border-slate-200 mt-2"
-          />
-        ) : (
-          <div className="mt-2">
-            {/* Mobile Card View (< 768px) */}
-            <div className="md:hidden divide-y divide-slate-200 bg-white border border-slate-200 rounded-xl overflow-hidden">
+          {loading ? (
+            <SkeletonTable rows={7} cols={9} className="p-2" />
+          ) : employees.length === 0 ? (
+            <EmptyState
+              title="Tidak Ada Anggota Ditemukan"
+              description="Tidak ada data karyawan yang cocok dengan kata kunci pencarian atau filter status."
+              actionLabel="Reset Filter"
+              onAction={() => { setSearch(''); setStatusFilter(''); }}
+            />
+          ) : (
+            <>
+              {/* Mobile Card View (< 768px) */}
+              <div className="md:hidden divide-y divide-slate-200">
               {employees.map((emp) => (
                 <div key={emp.id} className="p-3.5 space-y-2.5 text-xs">
                   <div className="flex items-start justify-between gap-2">
@@ -471,7 +468,7 @@ export default function EmployeesPage() {
             {/* Desktop Table (>= 768px) */}
             <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left text-xs min-w-[950px]">
-                <thead className="border-b-2 border-slate-200 text-slate-600 font-semibold font-heading uppercase tracking-wider bg-slate-50/50">
+                <thead className="border-b border-slate-200 text-slate-600 font-semibold font-heading uppercase tracking-wider bg-slate-50/70">
                   <tr>
                     <th className="py-2.5 px-3 whitespace-nowrap">NIK</th>
                     <th className="py-2.5 px-3 whitespace-nowrap">NAMA LENGKAP</th>
@@ -583,8 +580,9 @@ export default function EmployeesPage() {
                 </tbody>
               </table>
             </div>
-          </div>
+          </>
         )}
+        </div>
       </div>
 
       {/* MODAL 1 TAMBAH ANGGOTA */}
@@ -734,14 +732,14 @@ export default function EmployeesPage() {
                 <button
                   type="button"
                   onClick={() => setIsAddOpen(false)}
-                  className="px-3 py-1.5 text-xs text-slate-600 bg-white border border-slate-300 rounded hover:bg-slate-50"
+                  className="min-h-[40px] sm:min-h-0 px-3.5 py-1.5 text-xs font-medium text-slate-600 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="px-4 py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-[#1D4ED8] rounded transition-colors disabled:opacity-50"
+                  className="min-h-[40px] sm:min-h-0 px-4 py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-[#1D4ED8] rounded-lg transition-colors disabled:opacity-50 cursor-pointer"
                 >
                   {isSubmitting ? 'Menyimpan...' : 'Simpan Anggota'}
                 </button>
@@ -895,14 +893,14 @@ export default function EmployeesPage() {
                 <button
                   type="button"
                   onClick={() => setIsEditOpen(false)}
-                  className="px-3 py-1.5 text-xs text-slate-600 bg-white border border-slate-300 rounded hover:bg-slate-50"
+                  className="min-h-[40px] sm:min-h-0 px-3.5 py-1.5 text-xs font-medium text-slate-600 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="px-4 py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-[#1D4ED8] rounded transition-colors disabled:opacity-50"
+                  className="min-h-[40px] sm:min-h-0 px-4 py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-[#1D4ED8] rounded-lg transition-colors disabled:opacity-50 cursor-pointer"
                 >
                   {isSubmitting ? 'Menyimpan...' : 'Simpan Perubahan'}
                 </button>
@@ -980,7 +978,7 @@ export default function EmployeesPage() {
                 <button
                   type="button"
                   onClick={() => setIsCardModalOpen(false)}
-                  className="px-3 py-1.5 text-xs font-medium text-slate-600 bg-white border border-slate-300 rounded hover:bg-slate-50 transition-colors cursor-pointer"
+                  className="min-h-[40px] sm:min-h-0 px-3.5 py-1.5 text-xs font-medium text-slate-600 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer"
                 >
                   Tutup
                 </button>
@@ -989,7 +987,7 @@ export default function EmployeesPage() {
                     type="button"
                     disabled={busyEmpActionId === selectedEmp.id}
                     onClick={() => handleReplaceCard(selectedEmp)}
-                    className="px-3 py-1.5 text-xs text-slate-700 bg-slate-100 border border-slate-300 rounded hover:bg-slate-200 transition-colors cursor-pointer disabled:opacity-50"
+                    className="min-h-[40px] sm:min-h-0 px-3.5 py-1.5 text-xs text-slate-700 bg-slate-100 border border-slate-300 rounded-lg hover:bg-slate-200 transition-colors cursor-pointer disabled:opacity-50"
                   >
                     {busyEmpActionId === selectedEmp.id ? 'Menerbitkan...' : 'Ganti Kartu'}
                   </button>

@@ -24,13 +24,10 @@ function OperatorPwaContent() {
 
   return (
     <div className="space-y-6 max-w-2xl mx-auto w-full">
-      <div className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6">
+      <div className="bg-white border border-slate-200/80 rounded-2xl shadow-xs p-5 sm:p-6">
         <div className="space-y-1.5">
-          <div className="text-xs font-semibold uppercase tracking-wider text-[#1E40AF]">
-            Portal Mobile Produksi PT YPTI
-          </div>
           <h1 className="text-lg font-bold font-heading text-slate-900 text-balance">
-            Pasang Web App Portal Operator
+            Pasang Web App Portal Operator PT YPTI
           </h1>
           <p className="text-[13px] text-slate-600 max-w-lg leading-relaxed text-pretty">
             Tambahkan Portal Operator PT YPTI ke layar utama HP atau tablet kerja Anda untuk akses cepat peminjaman perkakas, konfirmasi pengembalian, serta notifikasi pengalihan shift.
@@ -38,8 +35,8 @@ function OperatorPwaContent() {
         </div>
       </div>
 
-      <section className="bg-white border border-slate-200 rounded-xl flex flex-col overflow-hidden">
-        <div className="px-4 sm:px-5 py-3.5 sm:py-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+      <section className="bg-white border border-slate-200/80 rounded-2xl shadow-xs flex flex-col overflow-hidden">
+        <div className="px-4 sm:px-5 py-3.5 sm:py-4 bg-white border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <Smartphone className="w-4 h-4 text-[#1E40AF]" />
             <h2 className="text-sm font-bold font-heading text-slate-900">

@@ -253,10 +253,10 @@ export default function OperatorReturnPage() {
   return (
     <AppShell>
       <div className="space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h1 className="text-base lg:text-lg font-semibold text-slate-900 tracking-tight">
-              2. Pengembalian Alat &amp; Catat Jam Pakai
+            <h1 className="text-lg lg:text-xl font-bold font-heading text-slate-900 tracking-tight">
+              Pengembalian Alat &amp; Catat Jam Pakai
             </h1>
             <p className="text-xs text-slate-600 mt-0.5">
               Catat jam pemakaian riil alat lalu kirim pengajuan pengembalian untuk verifikasi fisik di loket Tool Room.
@@ -264,15 +264,15 @@ export default function OperatorReturnPage() {
           </div>
           <Link
             href="/operator"
-            className="min-h-[44px] sm:min-h-0 inline-flex items-center px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg self-start sm:self-auto"
+            className="min-h-[40px] sm:min-h-0 inline-flex items-center px-3.5 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-full self-start sm:self-auto transition-colors"
           >
-            &larr; Kembali ke Menu Utama
+            &larr; Kembali ke Beranda
           </Link>
         </div>
 
         {/* Form Pengajuan Pengembalian */}
-        <div className="bg-white border border-slate-200 rounded-xl p-3.5 sm:p-5 space-y-4">
-          <h2 className="text-xs font-bold font-heading text-slate-900 uppercase tracking-wider pb-2 border-b border-slate-200">
+        <div className="bg-white border border-slate-200/80 rounded-2xl shadow-xs p-4 sm:p-5 space-y-4">
+          <h2 className="text-sm font-semibold font-heading text-slate-900 pb-2.5 border-b border-slate-100">
             Formulir Pengembalian Alat ke Tool Room
           </h2>
 
@@ -294,10 +294,10 @@ export default function OperatorReturnPage() {
                     <button
                       type="button"
                       onClick={() => setIsScannerOpen(true)}
-                      className="inline-flex items-center gap-1.5 min-h-[38px] sm:min-h-0 px-2.5 py-1.5 sm:py-1 text-xs sm:text-[11px] font-semibold text-[#1E40AF] bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer"
+                      className="inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-0 px-3 py-1 text-xs sm:text-[11px] font-semibold text-[#1E40AF] bg-[#EFF6FF] hover:bg-blue-100 rounded-full cursor-pointer transition-colors"
                     >
                       <ScanBarcode className="w-3.5 h-3.5 shrink-0" />
-                      <span>Scan Barcode Unit</span>
+                      <span>Scan Barcode</span>
                     </button>
                   </div>
                   <ResponsiveSelect
@@ -346,12 +346,12 @@ export default function OperatorReturnPage() {
                     disabled={maxReturnQty <= 1}
                     value={quantity}
                     onChange={(e) => setQuantity(e.target.value)}
-                    className="w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-300 rounded-lg px-3 py-2 font-mono font-bold tabular-nums text-slate-900 disabled:bg-slate-100"
+                    className="w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-200 rounded-xl px-3.5 py-2 font-mono font-bold tabular-nums text-slate-900 disabled:bg-slate-100"
                   />
                 </div>
               </div>
 
-              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl">
+              <div className="pt-4 border-t border-slate-100">
                 <UsageTimeWindowInput
                   startTime={startTime}
                   endTime={endTime}
@@ -381,15 +381,15 @@ export default function OperatorReturnPage() {
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder="Contoh: Digunakan pada mesin CNC Makino, kondisi mata potong baik"
-                  className="w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#1E40AF]"
+                  className="w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-200 rounded-xl px-3.5 py-2 text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#1E40AF]"
                 />
               </div>
 
-              <div className="pt-2 border-t border-slate-200 flex items-center justify-end">
+              <div className="pt-3 border-t border-slate-100 flex items-center justify-end">
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-5 py-2 font-bold font-heading text-white bg-[#1E40AF] hover:bg-blue-800 rounded-lg transition-colors disabled:opacity-50 cursor-pointer uppercase tracking-wider"
+                  className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-6 py-2.5 font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-full transition-colors disabled:opacity-50 cursor-pointer"
                 >
                   {submitting ? 'Mengirim ke Loket...' : 'Kirim Pengajuan Pengembalian'}
                 </button>
@@ -399,9 +399,9 @@ export default function OperatorReturnPage() {
         </div>
 
         {/* Antrean & Riwayat Pengembalian Operator */}
-        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-          <div className="px-4 py-3 bg-slate-50 border-b border-slate-200">
-            <h2 className="text-xs font-bold font-heading text-slate-900 uppercase tracking-wider">
+        <div className="bg-white border border-slate-200/80 rounded-2xl shadow-xs overflow-hidden">
+          <div className="px-4 py-3 bg-white border-b border-slate-100">
+            <h2 className="text-sm font-semibold font-heading text-slate-900">
               Status Pengembalian Anda ke Tool Room
             </h2>
           </div>
@@ -412,7 +412,7 @@ export default function OperatorReturnPage() {
               description="Pengembalian yang Anda ajukan akan tampil di sini sambil menunggu pemeriksaan fisik Admin."
             />
           ) : (
-            <div className="divide-y divide-slate-200">
+            <div className="divide-y divide-slate-100">
               {returnHistory.map((rr) => (
                 <div
                   key={rr.id}
@@ -420,7 +420,7 @@ export default function OperatorReturnPage() {
                 >
                   <div className="space-y-0.5 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono font-bold text-slate-900">{rr.requestNumber}</span>
+                      <span className="font-mono font-semibold text-slate-900">{rr.requestNumber}</span>
                       <span className="font-semibold text-slate-800">
                         {rr.loanItem.tool?.name || rr.loanItem.inventory?.name}
                       </span>
@@ -431,19 +431,19 @@ export default function OperatorReturnPage() {
                       )}
                     </div>
                     <div className="text-xs sm:text-[11px] text-slate-600 tabular-nums">
-                      Kondisi: <strong>{rr.condition}</strong> |{' '}
+                      Kondisi: <strong>{rr.condition}</strong> ·{' '}
                       {formatUsageWindowLabel(
                         rr.usageStartAt,
                         rr.usageEndAt,
                         rr.usedMinutes,
                         rr.isUnused
                       )}
-                      {rr.rejectionReason ? ` | Alasan: ${rr.rejectionReason}` : ''}
+                      {rr.rejectionReason ? ` · Alasan: ${rr.rejectionReason}` : ''}
                     </div>
                   </div>
                   <div className="flex items-center gap-3 shrink-0">
                     <span
-                      className={`text-xs font-bold uppercase ${
+                      className={`text-xs font-semibold ${
                         rr.status === 'DITERIMA_ADMIN'
                           ? 'text-emerald-800'
                           : rr.status === 'MENUNGGU_VERIFIKASI_ADMIN'
@@ -457,7 +457,7 @@ export default function OperatorReturnPage() {
                       <button
                         type="button"
                         onClick={() => handleCancelReturn(rr.id, rr.requestNumber)}
-                        className="min-h-[44px] sm:min-h-0 px-3 py-1.5 text-xs font-semibold text-[#991B1B] bg-white border border-slate-300 hover:bg-red-50 rounded-lg cursor-pointer"
+                        className="min-h-[40px] sm:min-h-0 px-3.5 py-1.5 text-xs font-semibold text-[#991B1B] bg-red-50 hover:bg-red-100 rounded-full cursor-pointer transition-colors"
                       >
                         Batalkan
                       </button>

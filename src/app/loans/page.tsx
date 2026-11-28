@@ -646,7 +646,7 @@ export default function LoansPage() {
           <div className="flex items-center gap-2 shrink-0">
             <Link
               href="/returns"
-              className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50 transition-colors whitespace-nowrap"
+              className="px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-full hover:bg-slate-50 transition-colors whitespace-nowrap"
             >
               Menu Pengembalian
             </Link>
@@ -655,22 +655,22 @@ export default function LoansPage() {
 
         {/* JIKA TRANSAKSI BARU SAJA SELESAI: Tampilkan Bukti Transaksi Saja (Tanpa Form di Bawahnya) */}
         {completedTx ? (
-          <div className="bg-white border border-slate-200 rounded p-5 space-y-4 text-xs">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-200">
+          <div className="bg-white border border-slate-200/80 rounded-2xl shadow-xs p-5 space-y-4 text-xs">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
               <div>
-                <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block">
+                <span className="text-[11px] font-semibold text-slate-500 block">
                   Bukti Pencatatan Peminjaman
                 </span>
                 <h2 className="text-sm font-bold font-heading text-slate-900 mt-0.5 tabular-nums">
                   No. Transaksi {completedTx.transactionNumber}
                 </h2>
               </div>
-              <span className="text-xs font-bold text-[#1E40AF]">
+              <span className="px-2.5 py-0.5 rounded-full bg-[#EFF6FF] text-xs font-semibold text-[#1E40AF]">
                 Tercatat di Database
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-slate-50 border border-slate-200 rounded">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 bg-[#F4F6FA] rounded-xl">
               <div>
                 <span className="text-[11px] text-slate-500 block">Penanggung Jawab Peminjaman</span>
                 <span className="font-bold text-slate-900 text-xs">
@@ -693,12 +693,12 @@ export default function LoansPage() {
 
             <div className="space-y-1.5">
               <span className="font-semibold text-slate-800 block">Rincian Alat yang Dipinjam</span>
-              <div className="border border-slate-200 rounded divide-y divide-slate-100">
+              <div className="divide-y divide-slate-100 border-y border-slate-100">
                 {completedTx.items.map((item: SelectedItem) => (
-                  <div key={`${item.itemType}-${item.id}`} className="px-3 py-2 flex items-center justify-between">
+                  <div key={`${item.itemType}-${item.id}`} className="py-2 flex items-center justify-between">
                     <div>
                       <span className="font-bold text-slate-900 tabular-nums">{item.code}</span>
-                      <span className="text-slate-600 mx-1.5">|</span>
+                      <span className="text-slate-400 mx-1.5">·</span>
                       <span className="font-medium text-slate-800">{item.name}</span>
                     </div>
                     <span className="font-bold text-slate-900 tabular-nums">
@@ -709,17 +709,17 @@ export default function LoansPage() {
               </div>
             </div>
 
-            <div className="pt-3 border-t border-slate-200 flex items-center justify-end gap-2">
+            <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
               <Link
                 href="/returns"
-                className="px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50 transition-colors"
+                className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200/80 rounded-full transition-colors"
               >
                 Lihat Daftar Pengembalian
               </Link>
               <button
                 type="button"
                 onClick={handleStartNewTransaction}
-                className="px-4 py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded transition-colors cursor-pointer"
+                className="px-5 py-2 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-full transition-colors cursor-pointer"
               >
                 + Buat Peminjaman Baru
               </button>
@@ -727,7 +727,7 @@ export default function LoansPage() {
           </div>
         ) : (
           /* SATU KARTU FORMULIR FOKUS (Berpindah Layar dengan Lanjut / Kembali) */
-          <div className="bg-white border border-slate-200 rounded p-3.5 sm:p-5 space-y-4">
+          <div className="bg-white border border-slate-200/80 rounded-2xl shadow-xs p-4 sm:p-5 space-y-4">
             {/* LAYAR 1: PENANGGUNG JAWAB PEMINJAMAN (1 ORANG) */}
             {currentView === 'PIC' && (
               <div className="space-y-4">
@@ -957,7 +957,7 @@ export default function LoansPage() {
                                     type="button"
                                     onClick={() => handleAddItem(item, activeCatalogTab)}
                                     disabled={selectedQty >= item.availableStock}
-                                    className="min-h-[44px] min-w-[92px] px-3 py-2 text-xs font-semibold rounded border border-[#1E40AF] bg-blue-50 text-[#1E40AF] hover:bg-blue-100 disabled:opacity-60 disabled:cursor-not-allowed transition-colors cursor-pointer tabular-nums"
+                                    className="min-h-[42px] min-w-[96px] px-3.5 py-2 text-xs font-semibold rounded-full border border-[#1E40AF] bg-blue-50 text-[#1E40AF] hover:bg-blue-100 disabled:opacity-60 disabled:cursor-not-allowed transition-colors cursor-pointer tabular-nums"
                                   >
                                     Terpilih ({selectedQty}) +
                                   </button>
@@ -966,7 +966,7 @@ export default function LoansPage() {
                                     type="button"
                                     onClick={() => handleAddItem(item, activeCatalogTab)}
                                     disabled={item.availableStock <= 0}
-                                    className={`min-h-[44px] min-w-[76px] px-3 py-2 text-xs font-semibold rounded transition-colors cursor-pointer ${
+                                    className={`min-h-[42px] min-w-[80px] px-3.5 py-2 text-xs font-semibold rounded-full transition-colors cursor-pointer ${
                                       item.availableStock <= 0
                                         ? 'bg-slate-100 text-slate-500 cursor-not-allowed'
                                         : 'text-white bg-[#1E40AF] hover:bg-blue-800'
@@ -1021,7 +1021,7 @@ export default function LoansPage() {
                                         type="button"
                                         onClick={() => handleAddItem(item, activeCatalogTab)}
                                         disabled={selectedQty >= item.availableStock}
-                                        className="px-2.5 py-1 text-xs font-semibold rounded border border-[#1E40AF] bg-blue-50 text-[#1E40AF] hover:bg-blue-100 disabled:opacity-60 disabled:cursor-not-allowed transition-colors cursor-pointer tabular-nums"
+                                        className="px-3 py-1.5 text-xs font-semibold rounded-full border border-[#1E40AF] bg-blue-50 text-[#1E40AF] hover:bg-blue-100 disabled:opacity-60 disabled:cursor-not-allowed transition-colors cursor-pointer tabular-nums"
                                       >
                                         Terpilih ({selectedQty}) +
                                       </button>
@@ -1030,7 +1030,7 @@ export default function LoansPage() {
                                         type="button"
                                         onClick={() => handleAddItem(item, activeCatalogTab)}
                                         disabled={item.availableStock <= 0}
-                                        className={`px-2.5 py-1 text-xs font-semibold rounded transition-colors cursor-pointer ${
+                                        className={`px-3.5 py-1.5 text-xs font-semibold rounded-full transition-colors cursor-pointer ${
                                           item.availableStock <= 0
                                             ? 'bg-slate-100 text-slate-500 cursor-not-allowed'
                                             : 'text-white bg-[#1E40AF] hover:bg-blue-800'

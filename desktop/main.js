@@ -98,6 +98,7 @@ function createWindow() {
     height: 820,
     minWidth: 1024,
     minHeight: 700,
+    show: false,
     title: 'PT YPTI Tool Room & Inventory ERP',
     backgroundColor: '#F8FAFC',
     autoHideMenuBar: true,
@@ -107,6 +108,12 @@ function createWindow() {
       nodeIntegration: false,
       sandbox: true,
     },
+  });
+
+  mainWindow.once('ready-to-show', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.show();
+    }
   });
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {

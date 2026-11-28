@@ -190,7 +190,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   if (!authChecked) {
     return (
-      <div className="min-h-screen bg-[#F8FAFC] flex flex-col items-center justify-center p-4 gap-3">
+      <div className="min-h-screen bg-[#F4F6FA] flex flex-col items-center justify-center p-4 gap-3">
         <svg
           className="animate-spin h-6 w-6 text-[#1E40AF]"
           xmlns="http://www.w3.org/2000/svg"
@@ -220,7 +220,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] flex flex-col overflow-x-clip">
+    <div className="min-h-screen bg-[#F4F6FA] flex flex-col overflow-x-clip">
       <Sidebar
         isOpen={desktopSidebarOpen}
         overdueCount={overdueCount}
@@ -253,7 +253,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             }
           }}
         />
-        <main className="flex-1 min-w-0 px-4 sm:px-6 lg:px-8 pt-4 sm:pt-5 max-w-7xl w-full mx-auto pb-[calc(5.25rem+env(safe-area-inset-bottom))] lg:pb-8">
+        <main className="flex-1 min-w-0 px-4 sm:px-6 lg:px-8 pt-4 sm:pt-5 max-w-7xl w-full mx-auto pb-[calc(6.5rem+env(safe-area-inset-bottom))] lg:pb-8">
           <PushNotificationControl variant="banner" />
           {children}
         </main>

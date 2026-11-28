@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
+import { MoreHorizontal } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
 import { QuickBarcodeBar } from '@/components/dashboard/QuickBarcodeBar';
 import { OperationalStatsStrip } from '@/components/dashboard/OperationalStatsStrip';
@@ -91,6 +92,26 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isExportOpen, setIsExportOpen] = useState(false);
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+  const mobileMoreRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!mobileMoreOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (mobileMoreRef.current && !mobileMoreRef.current.contains(e.target as Node)) {
+        setMobileMoreOpen(false);
+      }
+    };
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileMoreOpen(false);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    window.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      window.removeEventListener('keydown', handleEscape);
+    };
+  }, [mobileMoreOpen]);
 
   // Tabs: STOK, PINJAMAN AKTIF, NOTIFIKASI
   const [activeTab, setActiveTab] = useState<'STOCK' | 'LOANS' | 'NOTIF'>('STOCK');
@@ -272,7 +293,7 @@ export default function DashboardPage() {
         {/* Top Header Bar */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
           <div>
-            <h1 className="text-sm lg:text-base font-semibold text-slate-900 tracking-tight uppercase">
+            <h1 className="text-base lg:text-lg font-semibold font-heading text-slate-900 tracking-tight">
               Beranda Operasional Tool Room
             </h1>
             <p className="text-xs text-slate-500">
@@ -280,32 +301,68 @@ export default function DashboardPage() {
             </p>
           </div>
 
-          <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto shrink-0">
+          <div className="flex items-center gap-2 w-full sm:w-auto shrink-0">
             <Link
               href="/loans"
-              className="w-full sm:w-auto min-h-[42px] sm:min-h-0 px-3.5 py-2 sm:py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-[#1D4ED8] rounded-lg transition-colors inline-flex items-center justify-center sm:order-last whitespace-nowrap"
+              className="flex-1 sm:flex-initial min-h-[42px] sm:min-h-0 px-4 py-2 sm:py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-[#1D4ED8] rounded-full sm:rounded-xl transition-colors inline-flex items-center justify-center sm:order-last whitespace-nowrap"
             >
               + Peminjaman Baru
             </Link>
 
-            <div className="flex items-center gap-2 w-full sm:w-auto">
-              <RefreshButton onRefresh={fetchDashboardData} loading={loading} />
+            <RefreshButton onRefresh={fetchDashboardData} loading={loading} />
 
+            {/* Desktop Export / Import buttons */}
+            <button
+              type="button"
+              onClick={() => setIsImportOpen(true)}
+              className="hidden sm:inline-flex items-center px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              Impor XLSX
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsExportOpen(true)}
+              className="hidden sm:inline-flex items-center px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              Ekspor XLSX
+            </button>
+
+            {/* Mobile Overflow (...) Menu for XLSX */}
+            <div ref={mobileMoreRef} className="relative sm:hidden">
               <button
                 type="button"
-                onClick={() => setIsImportOpen(true)}
-                className="flex-1 sm:flex-initial min-h-[40px] sm:min-h-0 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
+                onClick={() => setMobileMoreOpen((prev) => !prev)}
+                aria-expanded={mobileMoreOpen}
+                aria-label="Menu Impor dan Ekspor XLSX"
+                className="min-w-[42px] min-h-[42px] inline-flex items-center justify-center bg-white border border-slate-200/90 text-slate-700 hover:bg-slate-50 rounded-full transition-colors cursor-pointer"
               >
-                Impor XLSX
+                <MoreHorizontal className="w-5 h-5" aria-hidden="true" />
               </button>
-
-              <button
-                type="button"
-                onClick={() => setIsExportOpen(true)}
-                className="flex-1 sm:flex-initial min-h-[40px] sm:min-h-0 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                Ekspor XLSX
-              </button>
+              {mobileMoreOpen && (
+                <div className="absolute right-0 top-full mt-2 w-44 bg-white border border-slate-200 rounded-2xl shadow-lg py-1.5 z-40 overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMoreOpen(false);
+                      setIsImportOpen(true);
+                    }}
+                    className="w-full text-left px-4 py-2.5 text-xs font-medium text-slate-800 hover:bg-slate-50 cursor-pointer"
+                  >
+                    Impor XLSX
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMoreOpen(false);
+                      setIsExportOpen(true);
+                    }}
+                    className="w-full text-left px-4 py-2.5 text-xs font-medium text-slate-800 hover:bg-slate-50 cursor-pointer"
+                  >
+                    Ekspor XLSX
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -317,17 +374,34 @@ export default function DashboardPage() {
         <OperationalStatsStrip kpi={kpi} loading={loading && !data} />
 
         {/* 3. Visualisasi Grafik Komposisi & Stok */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          <div className="lg:col-span-7 min-w-0 bg-white border border-slate-200 rounded-xl p-3.5 sm:p-4">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 sm:gap-4">
+          <div className="lg:col-span-7 min-w-0 bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-4 sm:p-5">
             {loading && !data ? (
-              <div className="py-12 text-center text-xs text-slate-600">Memuat grafik stok kategori...</div>
+              <div className="space-y-4 py-2" aria-busy="true" aria-label="Memuat grafik stok kategori">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                  <div className="h-4 w-44 bg-slate-100 rounded-md" />
+                  <div className="h-7 w-32 bg-slate-100 rounded-md" />
+                </div>
+                <div className="space-y-3 pt-2">
+                  <div className="h-5 w-11/12 bg-slate-100 rounded-md" />
+                  <div className="h-5 w-4/5 bg-slate-100 rounded-md" />
+                  <div className="h-5 w-3/4 bg-slate-100 rounded-md" />
+                  <div className="h-5 w-2/3 bg-slate-100 rounded-md" />
+                  <div className="h-5 w-1/2 bg-slate-100 rounded-md" />
+                </div>
+              </div>
             ) : (
               <BarChartSection data={barChartData} />
             )}
           </div>
-          <div className="lg:col-span-5 min-w-0 bg-white border border-slate-200 rounded-xl p-3.5 sm:p-4">
+          <div className="lg:col-span-5 min-w-0 bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-4 sm:p-5">
             {loading && !data ? (
-              <div className="py-12 text-center text-xs text-slate-600">Memuat grafik komposisi fisik...</div>
+              <div className="space-y-4 py-2" aria-busy="true" aria-label="Memuat grafik komposisi fisik">
+                <div className="h-4 w-40 bg-slate-100 rounded-md" />
+                <div className="flex items-center justify-center py-6">
+                  <div className="w-36 h-36 rounded-full border-[18px] border-slate-100" />
+                </div>
+              </div>
             ) : (
               <DonutChartSection data={donutChartData} />
             )}
@@ -336,9 +410,9 @@ export default function DashboardPage() {
 
         {/* 4. Antrean Tindakan Prioritas Admin */}
         {actionItems.length > 0 && (
-          <div className="border-t border-slate-200 pt-4 space-y-2">
+          <div className="pt-2 space-y-2.5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-              <span className="text-xs font-bold text-slate-800 uppercase tracking-wider">
+              <span className="text-xs font-semibold font-heading text-slate-900">
                 Menunggu Tindakan Prioritas Petugas ({actionItems.length})
               </span>
               <span className="text-xs text-slate-600">
@@ -347,7 +421,7 @@ export default function DashboardPage() {
             </div>
 
             {/* Mobile Card View (< 768px) */}
-            <div className="md:hidden space-y-2">
+            <div className="md:hidden space-y-2.5">
               {actionItems.map((act) => {
                 const priorityLabel =
                   act.urgent || act.type === 'DANGER'
@@ -356,7 +430,7 @@ export default function DashboardPage() {
                     ? 'PERHATIAN'
                     : 'INFO';
                 return (
-                  <div key={act.id} className="bg-white border border-slate-200 rounded-xl p-3.5 space-y-2 text-xs">
+                  <div key={act.id} className="bg-white border border-slate-200/80 rounded-2xl shadow-xs p-4 space-y-2 text-xs">
                     <div className="flex items-center justify-between gap-2">
                       <span
                         className={`text-[11px] font-bold uppercase ${
@@ -371,7 +445,7 @@ export default function DashboardPage() {
                       </span>
                       <Link
                         href={act.link}
-                        className="min-h-[38px] inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-[#1E40AF] border border-[#1E40AF]/40 rounded-lg hover:bg-[#1E40AF] hover:text-white transition-colors"
+                        className="min-h-[36px] inline-flex items-center gap-1 px-3.5 py-1.5 text-xs font-semibold text-[#1E40AF] bg-[#EFF6FF] hover:bg-[#1E40AF] hover:text-white rounded-full transition-colors"
                       >
                         <span>Tindak Lanjuti</span>
                         <span aria-hidden="true">&rarr;</span>
@@ -385,7 +459,7 @@ export default function DashboardPage() {
             </div>
 
             {/* Desktop Table (>= 768px) */}
-            <div className="hidden md:block overflow-x-auto border border-slate-200 rounded-xl bg-white">
+            <div className="hidden md:block overflow-x-auto border border-slate-200/80 rounded-2xl shadow-xs bg-white">
               <table className="w-full text-left text-xs min-w-[760px]">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50 text-slate-600 font-semibold font-heading">
@@ -444,15 +518,15 @@ export default function DashboardPage() {
         )}
 
         {/* 5. Tab Operasional: Stok, Pinjaman Aktif, dan Log Notifikasi */}
-        <div className="border-t border-slate-200 pt-4 space-y-3">
-          <div className="border-b border-slate-200 flex flex-wrap items-center gap-1">
+        <div className="pt-2 space-y-3">
+          <div className="inline-flex flex-wrap items-center bg-slate-200/60 p-1 rounded-full gap-1">
             <button
               type="button"
               onClick={() => setActiveTab('STOCK')}
-              className={`px-4 py-2.5 text-xs font-bold uppercase tracking-tight border-b-2 transition-colors cursor-pointer flex items-center gap-2 ${
+              className={`px-4 py-2 text-xs font-semibold rounded-full transition-all cursor-pointer flex items-center gap-2 ${
                 activeTab === 'STOCK'
-                  ? 'text-[#1E40AF] border-[#1E40AF] bg-blue-50/40'
-                  : 'text-slate-600 border-transparent hover:text-slate-900 hover:bg-slate-50'
+                  ? 'bg-white text-[#1E40AF] shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               <span>Katalog Stok &amp; Ambang Batas</span>
@@ -464,10 +538,10 @@ export default function DashboardPage() {
             <button
               type="button"
               onClick={() => setActiveTab('LOANS')}
-              className={`px-4 py-2.5 text-xs font-bold uppercase tracking-tight border-b-2 transition-colors cursor-pointer flex items-center gap-1.5 ${
+              className={`px-4 py-2 text-xs font-semibold rounded-full transition-all cursor-pointer flex items-center gap-1.5 ${
                 activeTab === 'LOANS'
-                  ? 'text-[#1E40AF] border-[#1E40AF] bg-blue-50/40'
-                  : 'text-slate-600 border-transparent hover:text-slate-900 hover:bg-slate-50'
+                  ? 'bg-white text-[#1E40AF] shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               <span>Sedang Dipinjam</span>
@@ -479,10 +553,10 @@ export default function DashboardPage() {
             <button
               type="button"
               onClick={() => setActiveTab('NOTIF')}
-              className={`px-4 py-2.5 text-xs font-bold uppercase tracking-tight border-b-2 transition-colors cursor-pointer flex items-center gap-1.5 ${
+              className={`px-4 py-2 text-xs font-semibold rounded-full transition-all cursor-pointer flex items-center gap-1.5 ${
                 activeTab === 'NOTIF'
-                  ? 'text-[#1E40AF] border-[#1E40AF] bg-blue-50/40'
-                  : 'text-slate-600 border-transparent hover:text-slate-900 hover:bg-slate-50'
+                  ? 'bg-white text-[#1E40AF] shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               <span>Log Notifikasi Server</span>
@@ -497,7 +571,8 @@ export default function DashboardPage() {
           {/* TAB 1: STOK BARANG */}
           {activeTab === 'STOCK' && (
             <div className="space-y-3">
-              <div className="flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
+              <div className="border border-slate-200/80 rounded-2xl shadow-xs bg-white overflow-hidden">
+              <div className="px-3.5 sm:px-4 py-3 border-b border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs bg-white">
                 <div className="w-full sm:max-w-xs">
                   <input
                     type="text"
@@ -506,7 +581,7 @@ export default function DashboardPage() {
                       setStockSearch(e.target.value);
                       setStockPage(1);
                     }}
-                    placeholder="Cari kode, nama barang, kategori..."
+                    placeholder="Cari kode, nama barang..."
                     className="w-full min-h-[42px] sm:min-h-0 bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-xs text-slate-800 placeholder-slate-500 focus:outline-none focus:border-[#1E40AF]"
                   />
                 </div>
@@ -534,23 +609,21 @@ export default function DashboardPage() {
                 </div>
               </div>
 
-              {/* Container Stok: Mobile Cards (<768px) + Desktop Table (>=768px) */}
-              <div className="border border-slate-200 rounded-xl bg-white overflow-hidden">
-                {loading ? (
-                  <SkeletonTable rows={6} cols={11} className="p-2" />
-                ) : paginatedStock.length === 0 ? (
-                  <EmptyState
-                    title="Tidak Ada Barang Sesuai Filter"
-                    description="Tidak ditemukan perkakas atau aset inventaris yang cocok dengan kriteria pencarian Anda."
-                    actionLabel="Reset Pencarian"
-                    onAction={() => {
-                      setStockSearch('');
-                      setStockFilterType('ALL');
-                    }}
-                  />
-                ) : (
-                  <>
-                    {/* Mobile Cards (< 768px) */}
+              {loading ? (
+                <SkeletonTable rows={6} cols={11} className="p-2" />
+              ) : paginatedStock.length === 0 ? (
+                <EmptyState
+                  title="Tidak Ada Barang Sesuai Filter"
+                  description="Tidak ditemukan perkakas atau aset inventaris yang cocok dengan kriteria pencarian Anda."
+                  actionLabel="Reset Pencarian"
+                  onAction={() => {
+                    setStockSearch('');
+                    setStockFilterType('ALL');
+                  }}
+                />
+              ) : (
+                <>
+                  {/* Mobile Cards (< 768px) */}
                     <div className="md:hidden divide-y divide-slate-200">
                       {paginatedStock.map((item) => (
                         <div key={item.id} className="p-3.5 space-y-2 text-xs">
@@ -687,7 +760,7 @@ export default function DashboardPage() {
           {/* TAB 2: SEDANG DIPINJAM & PERPANJANG */}
           {activeTab === 'LOANS' && (
             <div className="space-y-3">
-              <div className="border border-slate-200 rounded bg-white overflow-hidden">
+              <div className="border border-slate-200/80 rounded-2xl shadow-xs bg-white overflow-hidden">
                 {upcomingLoans.length === 0 ? (
                   <EmptyState
                     title="Tidak Ada Pinjaman Berjalan"
@@ -759,7 +832,7 @@ export default function DashboardPage() {
                               <button
                                 type="button"
                                 onClick={() => handleOpenExtend(loan)}
-                                className="flex-1 min-h-[42px] px-3 py-2 text-xs font-semibold text-[#1E40AF] bg-white border border-slate-300 hover:bg-slate-50 rounded cursor-pointer"
+                                className="flex-1 min-h-[42px] px-3.5 py-2 text-xs font-semibold text-[#1E40AF] bg-[#EFF6FF] hover:bg-blue-100 rounded-full cursor-pointer transition-colors"
                               >
                                 Perpanjang Tenggat
                               </button>
@@ -772,7 +845,7 @@ export default function DashboardPage() {
                                   rel="noreferrer"
                                   aria-label="Kirim Pengingat WhatsApp"
                                   title="Kirim Pengingat WhatsApp"
-                                  className="min-h-[42px] px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded inline-flex items-center justify-center gap-1.5 shrink-0"
+                                  className="min-h-[42px] px-4 py-2 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200/70 rounded-full inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors"
                                 >
                                   <WhatsAppIcon className="w-4 h-4 text-[#15803D] shrink-0" />
                                   <span>WA</span>
@@ -859,7 +932,7 @@ export default function DashboardPage() {
                                       rel="noreferrer"
                                       aria-label="Kirim Pengingat WhatsApp"
                                       title="Kirim Pengingat WhatsApp"
-                                      className="inline-flex items-center gap-1.5 px-2 py-1 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 hover:text-slate-900 font-semibold text-[11px] transition-colors"
+                                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 hover:text-slate-900 font-semibold text-[11px] transition-colors"
                                     >
                                       <WhatsAppIcon className="w-3.5 h-3.5 text-[#15803D] shrink-0" />
                                       <span>WA</span>
@@ -896,7 +969,7 @@ export default function DashboardPage() {
           {/* TAB 3: LOG NOTIFIKASI SISTEM */}
           {activeTab === 'NOTIF' && (
             <div className="space-y-3">
-              <div className="border border-slate-200 rounded bg-white overflow-hidden">
+              <div className="border border-slate-200/80 rounded-2xl shadow-xs bg-white overflow-hidden">
                 {notifications.length === 0 ? (
                   <EmptyState
                     title="Tidak Ada Catatan Notifikasi"
@@ -935,7 +1008,7 @@ export default function DashboardPage() {
                             <div className="pt-1">
                               <Link
                                 href={notif.link}
-                                className="inline-flex items-center min-h-[38px] px-3 py-1.5 text-xs font-semibold text-[#1E40AF] border border-slate-300 rounded hover:bg-slate-50"
+                                className="inline-flex items-center min-h-[38px] px-3 py-1.5 text-xs font-semibold text-[#1E40AF] border border-slate-300 rounded-lg hover:bg-slate-50"
                               >
                                 Buka Menu &rarr;
                               </Link>

@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { AlertCircle, ChevronDown, Clock, Info, KeyRound, LogOut, ShieldCheck } from 'lucide-react';
+import { AlertCircle, ChevronDown, Clock, Info, KeyRound, LogOut, Search, ShieldCheck, X } from 'lucide-react';
 import {
   SUMMARY_REFRESH_EVENT,
   fetchHeaderSummary,
@@ -329,6 +329,7 @@ export function Header({
   // Global search state + live autocomplete recommendations
   const [globalSearch, setGlobalSearch] = useState('');
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [isSearchingApi, setIsSearchingApi] = useState(false);
   const [activeIndex, setActiveIndex] = useState<number>(-1);
   const [apiResults, setApiResults] = useState<{
@@ -374,6 +375,7 @@ export function Header({
         !searchContainerRef.current.contains(e.target as Node)
       ) {
         setIsSearchOpen(false);
+        setMobileSearchOpen(false);
       }
       if (
         notificationsContainerRef.current &&
@@ -390,6 +392,8 @@ export function Header({
     };
     const handleEscapeKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        setIsSearchOpen(false);
+        setMobileSearchOpen(false);
         setShowNotifications(false);
         setShowAccountMenu(false);
       }
@@ -631,6 +635,7 @@ export function Header({
 
   const navigateToSuggestion = (item: FlatSuggestion) => {
     setIsSearchOpen(false);
+    setMobileSearchOpen(false);
     if (item.searchQuery) {
       window.dispatchEvent(
         new CustomEvent('ypti-global-search', {
@@ -657,6 +662,7 @@ export function Header({
     }
 
     setIsSearchOpen(false);
+    setMobileSearchOpen(false);
     if (effectiveRole === 'OPERATOR') {
       router.push(`/operator/request?search=${encodeURIComponent(q)}`);
       return;
@@ -699,6 +705,7 @@ export function Header({
       );
     } else if (e.key === 'Escape') {
       setIsSearchOpen(false);
+    setMobileSearchOpen(false);
       setActiveIndex(-1);
     }
   };
@@ -982,131 +989,166 @@ export function Header({
 
       {/* Responsive Global Search with Live Recommendations Dropdown (Admin / Super Admin) */}
       {effectiveRole !== 'OPERATOR' ? (
-      <div ref={searchContainerRef} className="relative flex-1 min-w-0 max-w-lg mx-1 sm:mx-4">
-        <form onSubmit={handleGlobalSearchSubmit} className="relative flex items-center w-full">
-          <svg
-            className="w-3.5 h-3.5 text-slate-600 absolute left-3 pointer-events-none"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={2}
-            viewBox="0 0 24 24"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 103.5 10.5a7.5 7.5 0 0013.15 6.15z"
+        <div
+          ref={searchContainerRef}
+          className={
+            mobileSearchOpen
+              ? 'fixed sm:static top-0 inset-x-0 z-30 h-14 sm:h-auto px-3 sm:px-0 bg-white sm:bg-transparent border-b sm:border-b-0 border-slate-200 flex items-center gap-2 sm:block sm:relative sm:flex-1 sm:min-w-0 sm:max-w-lg sm:mx-4'
+              : 'hidden sm:block relative flex-1 min-w-0 max-w-lg sm:mx-4'
+          }
+        >
+          <form onSubmit={handleGlobalSearchSubmit} className="relative flex items-center flex-1 w-full">
+            <Search className="w-4 h-4 text-slate-500 absolute left-3 pointer-events-none" aria-hidden="true" />
+            <input
+              ref={searchInputRef}
+              type="text"
+              value={globalSearch}
+              onFocus={() => setIsSearchOpen(true)}
+              onChange={(e) => {
+                setGlobalSearch(e.target.value);
+                setIsSearchOpen(true);
+                setActiveIndex(0);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  setMobileSearchOpen(false);
+                }
+                handleSearchKeyDown(e);
+              }}
+              placeholder="Cari kode, NIK, menu..."
+              aria-label="Pencarian cepat global"
+              className="w-full min-h-[40px] sm:min-h-0 bg-slate-50 border border-slate-200 rounded-lg pl-9 pr-9 py-1.5 text-xs text-slate-900 placeholder-slate-500 focus:outline-none focus:border-[#1E40AF] focus:bg-white transition-colors"
             />
-          </svg>
-          <input
-            ref={searchInputRef}
-            type="text"
-            value={globalSearch}
-            onFocus={() => setIsSearchOpen(true)}
-            onChange={(e) => {
-              setGlobalSearch(e.target.value);
-              setIsSearchOpen(true);
-              setActiveIndex(0);
-            }}
-            onKeyDown={handleSearchKeyDown}
-            placeholder="Cari kode, NIK, menu..."
-            aria-label="Pencarian cepat global"
-            className="w-full bg-slate-50 border border-slate-200 rounded-lg pl-8 pr-9 py-1.5 text-xs text-slate-900 placeholder-slate-500 focus:outline-none focus:border-[#1E40AF] focus:bg-white transition-colors"
-          />
-          {globalSearch && (
+            {globalSearch && (
+              <button
+                type="button"
+                onClick={() => {
+                  setGlobalSearch('');
+                  setActiveIndex(-1);
+                  searchInputRef.current?.focus();
+                }}
+                aria-label="Bersihkan kata kunci"
+                className="absolute right-0.5 min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-600 hover:text-slate-900 text-sm font-semibold cursor-pointer"
+              >
+                &times;
+              </button>
+            )}
+          </form>
+
+          {mobileSearchOpen && (
             <button
               type="button"
               onClick={() => {
-                setGlobalSearch('');
-                setActiveIndex(-1);
-                searchInputRef.current?.focus();
+                setMobileSearchOpen(false);
+                setIsSearchOpen(false);
+    setMobileSearchOpen(false);
               }}
-              aria-label="Bersihkan kata kunci"
-              className="absolute right-0.5 min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-600 hover:text-slate-900 text-sm font-semibold cursor-pointer"
+              aria-label="Tutup pencarian"
+              className="sm:hidden min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 cursor-pointer shrink-0"
             >
-              &times;
+              <X className="w-5 h-5" aria-hidden="true" />
             </button>
           )}
-        </form>
 
-        {/* Live Recommendation Dropdown Panel */}
-        {isSearchOpen && (
-          <div className="fixed sm:absolute left-3 right-3 sm:left-0 sm:right-0 top-14 sm:top-full sm:mt-1.5 bg-white border border-slate-200 rounded-xl shadow-lg z-50 max-h-[70vh] overflow-y-auto divide-y divide-slate-100">
-            <div className="px-3.5 py-2 bg-slate-50/80 flex items-center justify-between text-[11px] text-slate-500">
-              <span className="font-medium text-slate-700">
-                {globalSearch.trim()
-                  ? `Hasil pencarian "${globalSearch.trim()}"`
-                  : 'Akses Cepat & Rekomendasi'}
-              </span>
-              <span className="text-[11px] text-slate-600 tabular-nums">
-                {isSearchingApi ? 'Memuat...' : `${flatSuggestions.length} saran`}
-              </span>
-            </div>
-
-            {flatSuggestions.length === 0 ? (
-              <div className="p-4 text-center text-xs text-slate-500">
-                Tidak ada saran untuk <span className="font-medium text-slate-800">&ldquo;{globalSearch}&rdquo;</span>. Tekan Enter untuk mencari di katalog.
+          {/* Live Recommendation Dropdown Panel */}
+          {isSearchOpen && (
+            <div className="fixed sm:absolute left-3 right-3 sm:left-0 sm:right-0 top-14 sm:top-full sm:mt-1.5 bg-white border border-slate-200 rounded-xl shadow-lg z-50 max-h-[70vh] overflow-y-auto divide-y divide-slate-100">
+              <div className="px-3.5 py-2 bg-slate-50/80 flex items-center justify-between text-[11px] text-slate-500">
+                <span className="font-medium text-slate-700">
+                  {globalSearch.trim()
+                    ? `Hasil pencarian "${globalSearch.trim()}"`
+                    : 'Akses Cepat & Rekomendasi'}
+                </span>
+                <span className="text-[11px] text-slate-600 tabular-nums">
+                  {isSearchingApi ? 'Memuat...' : `${flatSuggestions.length} saran`}
+                </span>
               </div>
-            ) : (
-              <div className="py-1">
-                {flatSuggestions.map((item, idx) => {
-                  const prevCategory = idx > 0 ? flatSuggestions[idx - 1].category : null;
-                  const showCategoryHeader = item.category !== prevCategory;
-                  const isHighlighted = idx === activeIndex;
 
-                  return (
-                    <React.Fragment key={item.id}>
-                      {showCategoryHeader && (
-                        <div className="px-3.5 pt-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-600 bg-white">
-                          {getCategoryHeading(item.category)}
-                        </div>
-                      )}
-                      <button
-                        type="button"
-                        onMouseEnter={() => setActiveIndex(idx)}
-                        onClick={() => navigateToSuggestion(item)}
-                        className={`w-full text-left px-3.5 py-2 flex items-center justify-between gap-3 transition-colors cursor-pointer ${
-                          isHighlighted ? 'bg-slate-100/80' : 'hover:bg-slate-50'
-                        }`}
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2 text-xs truncate">
-                            {item.code && (
-                              <span className="font-semibold text-[#1E40AF] tabular-nums shrink-0">
-                                {item.code}
+              {flatSuggestions.length === 0 ? (
+                <div className="p-4 text-center text-xs text-slate-500">
+                  Tidak ada saran untuk <span className="font-medium text-slate-800">&ldquo;{globalSearch}&rdquo;</span>. Tekan Enter untuk mencari di katalog.
+                </div>
+              ) : (
+                <div className="py-1">
+                  {flatSuggestions.map((item, idx) => {
+                    const prevCategory = idx > 0 ? flatSuggestions[idx - 1].category : null;
+                    const showCategoryHeader = item.category !== prevCategory;
+                    const isHighlighted = idx === activeIndex;
+
+                    return (
+                      <React.Fragment key={item.id}>
+                        {showCategoryHeader && (
+                          <div className="px-3.5 pt-2.5 pb-1 text-[11px] font-semibold text-slate-600 bg-white">
+                            {getCategoryHeading(item.category)}
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          onMouseEnter={() => setActiveIndex(idx)}
+                          onClick={() => {
+                            setMobileSearchOpen(false);
+                            navigateToSuggestion(item);
+                          }}
+                          className={`w-full text-left px-3.5 py-2 flex items-center justify-between gap-3 transition-colors cursor-pointer ${
+                            isHighlighted ? 'bg-slate-100/80' : 'hover:bg-slate-50'
+                          }`}
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2 text-xs truncate">
+                              {item.code && (
+                                <span className="font-semibold text-[#1E40AF] tabular-nums shrink-0">
+                                  {item.code}
+                                </span>
+                              )}
+                              <span className="font-medium text-slate-800 truncate">
+                                {item.title}
                               </span>
-                            )}
-                            <span className="font-medium text-slate-800 truncate">
-                              {item.title}
-                            </span>
+                            </div>
+                            <div className="text-[11px] text-slate-500 truncate mt-0.5 font-normal">
+                              {item.subtitle}
+                            </div>
                           </div>
-                          <div className="text-[11px] text-slate-500 truncate mt-0.5 font-normal">
-                            {item.subtitle}
-                          </div>
-                        </div>
-                        <span className="text-[11px] font-medium text-slate-500 whitespace-nowrap shrink-0 tabular-nums">
-                          {item.meta} &rarr;
-                        </span>
-                      </button>
-                    </React.Fragment>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
-      </div>
+                          <span className="text-[11px] font-medium text-slate-500 whitespace-nowrap shrink-0 tabular-nums">
+                            {item.meta} &rarr;
+                          </span>
+                        </button>
+                      </React.Fragment>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       ) : (
         <div className="flex-1" />
       )}
 
-      <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
+      <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+        {effectiveRole !== 'OPERATOR' && (
+          <button
+            type="button"
+            onClick={() => {
+              setShowNotifications(false);
+              setShowAccountMenu(false);
+              setMobileSearchOpen(true);
+              setIsSearchOpen(true);
+              window.setTimeout(() => searchInputRef.current?.focus(), 20);
+            }}
+            aria-label="Cari cepat"
+            title="Cari cepat"
+            className="sm:hidden min-w-[40px] min-h-[40px] flex items-center justify-center p-2 text-slate-600 hover:text-slate-900 bg-slate-100/90 hover:bg-slate-200/80 rounded-full transition-colors cursor-pointer"
+          >
+            <Search className="w-5 h-5" aria-hidden="true" />
+          </button>
+        )}
         <div ref={notificationsContainerRef} className="relative">
           <button
             onClick={() => {
               setShowAccountMenu(false);
               setShowNotifications((prev) => !prev);
             }}
-            className="relative min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+            className="relative min-w-[40px] min-h-[40px] sm:min-w-[36px] sm:min-h-[36px] flex items-center justify-center p-2 text-slate-600 hover:text-slate-900 bg-slate-100/90 hover:bg-slate-200/80 rounded-full transition-colors cursor-pointer"
             aria-label="Lihat notifikasi"
             title="Pemberitahuan Sistem"
           >
@@ -1266,7 +1308,7 @@ export function Header({
             title={`${displayName} (${displayRole})`}
             className="flex items-center gap-2 py-1 px-1.5 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
           >
-            <div className="w-8 h-8 sm:w-7 sm:h-7 rounded-lg bg-slate-200 text-slate-800 font-semibold text-[11px] flex items-center justify-center border border-slate-300 shrink-0">
+            <div className="w-8 h-8 sm:w-8 sm:h-8 rounded-full bg-slate-100 text-slate-800 font-semibold text-[11px] flex items-center justify-center border border-slate-200/90 shrink-0">
               {initials || 'AD'}
             </div>
             <div className="hidden sm:flex flex-col text-left">

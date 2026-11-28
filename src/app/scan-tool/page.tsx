@@ -262,7 +262,7 @@ function ScanToolContent() {
             e.preventDefault();
             lookupUnit();
           }}
-          className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5"
+          className="bg-white border border-slate-200/80 rounded-2xl shadow-xs p-3 sm:p-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5"
         >
           <input
             ref={queryInputRef}
@@ -270,20 +270,20 @@ function ScanToolContent() {
             autoFocus
             value={queryCode}
             onChange={(e) => setQueryCode(e.target.value.toUpperCase())}
-            placeholder="Scan barcode unit wadah tool (contoh TOL-001-U01) lalu tekan Enter..."
-            className="flex-1 min-h-[44px] sm:min-h-0 bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-mono font-bold text-slate-900 focus:outline-none focus:bg-white focus:border-[#1E40AF]"
+            placeholder="Scan barcode unit wadah tool (contoh TOL-001-U01) lalu Enter..."
+            className="flex-1 min-h-[42px] sm:min-h-0 bg-[#F4F6FA] border border-slate-200 rounded-full px-4 py-2 text-xs font-mono font-bold text-slate-900 focus:outline-none focus:bg-white focus:border-[#1E40AF]"
           />
           <button
             type="submit"
             disabled={loading || !queryCode.trim()}
-            className="min-h-[44px] sm:min-h-0 px-4 py-2 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-lg transition-colors disabled:opacity-50 cursor-pointer"
+            className="min-h-[42px] sm:min-h-0 px-5 py-2 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-full transition-colors disabled:opacity-50 cursor-pointer"
           >
             {loading ? 'Memeriksa...' : 'Cek Status Unit'}
           </button>
         </form>
 
         {!unitDetail ? (
-          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+          <div className="bg-white border border-slate-200/80 rounded-2xl shadow-xs overflow-hidden">
             <EmptyState
               title="Siap Memindai Barcode Wadah Tool"
               description="Tembakkan scanner barcode USB langsung ke stiker wadah tool atau tekan tombol Pindai via Kamera di atas."
@@ -291,8 +291,8 @@ function ScanToolContent() {
           </div>
         ) : (
           <div className="space-y-4">
-            <div className="bg-white border border-slate-200 rounded-xl p-3.5 sm:p-5 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 pb-3 border-b border-slate-200">
+            <div className="bg-white border border-slate-200/80 rounded-2xl shadow-xs p-4 sm:p-5 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 pb-3 border-b border-slate-100">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
                     <span className="font-mono text-sm font-bold text-slate-900">
@@ -316,7 +316,7 @@ function ScanToolContent() {
                     {unitDetail.tool.name} ({unitDetail.tool.code})
                   </h2>
                   <p className="text-xs text-slate-500">
-                    {unitDetail.tool.category?.name || '-'} | Rak {unitDetail.tool.location} | Harga Satuan Rp
+                    {unitDetail.tool.category?.name || '-'} · Rak {unitDetail.tool.location} · Harga Satuan Rp
                     {(unitDetail.tool.price || 0).toLocaleString('id-ID')}
                   </p>
                 </div>
@@ -325,7 +325,7 @@ function ScanToolContent() {
                   <button
                     type="button"
                     onClick={handleOpenAdjust}
-                    className="px-3 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded cursor-pointer"
+                    className="px-3.5 py-2 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200/80 rounded-full cursor-pointer transition-colors"
                   >
                     Sesuaikan Umur Manual
                   </button>
@@ -334,7 +334,7 @@ function ScanToolContent() {
                       type="button"
                       disabled={busyResharpen}
                       onClick={handleResharpen}
-                      className="px-3.5 py-2 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      className="px-4 py-2 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-full flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
                       <span>{busyResharpen ? 'Mereset...' : 'Selesai Asah & Reset Umur'}</span>
@@ -343,9 +343,9 @@ function ScanToolContent() {
                 </div>
               </div>
 
-              {/* Indikator Sisa Umur Pakai */}
+              {/* Indikator Sisa Umur Pakai - Flat without inner bordered box */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-                <div className="md:col-span-2 p-3.5 bg-slate-50 border border-slate-200 rounded space-y-2">
+                <div className="md:col-span-2 p-4 bg-[#F4F6FA] rounded-xl space-y-2">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
                     <span className="font-semibold text-slate-700">Sisa Umur Pakai Unit (Tool Life)</span>
                     <span className={`font-bold tabular-nums ${pct <= (unitDetail.tool.lifeAlertPercent || 15) ? 'text-red-800' : 'text-[#1E40AF]'}`}>
@@ -367,7 +367,7 @@ function ScanToolContent() {
                   </div>
                 </div>
 
-                <div className="p-3.5 bg-slate-50 border border-slate-200 rounded space-y-1">
+                <div className="p-4 bg-[#F4F6FA] rounded-xl space-y-1">
                   <div className="text-[11px] text-slate-500 font-medium">Pemegang Aktif Saat Ini</div>
                   {currentHolder ? (
                     <>
@@ -391,11 +391,11 @@ function ScanToolContent() {
               </div>
 
               {/* Log Pemakaian Menit per Operator */}
-              <div className="space-y-2">
-                <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
+              <div className="pt-2 border-t border-slate-100 space-y-2.5">
+                <h3 className="text-xs font-semibold text-slate-900">
                   Riwayat Pemakaian Menit &amp; Serah Terima Unit
                 </h3>
-                <div className="overflow-x-auto border border-slate-200 rounded">
+                <div className="overflow-x-auto -mx-4 sm:-mx-5">
                   <table className="w-full text-left text-xs min-w-[600px]">
                     <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-heading font-bold">
                       <tr>

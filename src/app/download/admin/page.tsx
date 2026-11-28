@@ -173,13 +173,10 @@ function AdminDistributionContent({
 
   return (
     <div className="space-y-6">
-      <div className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6">
+      <div className="bg-white border border-slate-200/80 rounded-2xl shadow-xs p-5 sm:p-6">
         <div className="space-y-1.5">
-          <div className="text-xs font-semibold uppercase tracking-wider text-[#1E40AF]">
-            Distribusi Internal Admin PT YPTI
-          </div>
           <h1 className="text-lg font-bold font-heading text-slate-900 text-balance">
-            Instalasi Aplikasi Admin (.exe &amp; PWA Mobile)
+            Instalasi Aplikasi Admin PT YPTI (.exe &amp; PWA Mobile)
           </h1>
           <p className="text-[13px] text-slate-600 max-w-[65ch] leading-relaxed text-pretty">
             Saluran distribusi tertutup khusus Admin dan Super Admin Tool Room. Unduh installer desktop Windows untuk PC loket barcode atau pasang Web App Admin ke HP dan tablet untuk pemantauan real-time.
@@ -188,8 +185,8 @@ function AdminDistributionContent({
       </div>
 
       {!isUnlockedForAdmin ? (
-        <section className="max-w-md mx-auto bg-white border border-slate-200 rounded-xl overflow-hidden">
-          <div className="px-5 py-4 bg-slate-50 border-b border-slate-200 flex items-center gap-2.5">
+        <section className="max-w-md mx-auto bg-white border border-slate-200/80 rounded-2xl shadow-xs overflow-hidden">
+          <div className="px-5 py-4 bg-white border-b border-slate-100 flex items-center gap-2.5">
             <KeyRound className="w-4 h-4 text-[#1E40AF]" />
             <h2 className="text-sm font-bold font-heading text-slate-900">
               Verifikasi Kredensial Admin Tool Room
@@ -245,8 +242,8 @@ function AdminDistributionContent({
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
           {/* Panel 1: Installer Desktop Windows (.exe) */}
-          <section className="bg-white border border-slate-200 rounded-xl flex flex-col overflow-hidden">
-            <div className="px-5 py-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+          <section className="bg-white border border-slate-200/80 rounded-2xl shadow-xs flex flex-col overflow-hidden">
+            <div className="px-5 py-4 bg-white border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
                 <Monitor className="w-4 h-4 text-[#1E40AF]" />
                 <h2 className="text-sm font-bold font-heading text-slate-900">

@@ -224,7 +224,7 @@ export function BottomNavbar({
                   <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-600">
                     {group.title}
                   </div>
-                  <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden bg-white">
+                  <div className="space-y-0.5">
                     {filteredItems.map((item) => {
                       const Icon = item.icon;
                       const isActive = isRouteMatch(pathname, item.href);
@@ -237,23 +237,24 @@ export function BottomNavbar({
                           href={item.href}
                           onClick={() => setIsMenuSheetOpen(false)}
                           aria-current={isActive ? 'page' : undefined}
-                          className={`min-h-[48px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs transition-colors ${
+                          className={`min-h-[48px] px-2.5 py-2 rounded-xl flex items-center justify-between gap-3 text-xs transition-colors ${
                             isActive
                               ? 'bg-[#EFF6FF] text-[#1E40AF] font-semibold'
                               : 'text-slate-800 hover:bg-slate-50 font-medium'
                           }`}
                         >
                           <span className="flex items-center gap-3 min-w-0">
-                            <Icon
-                              className={`w-4 h-4 shrink-0 ${
-                                isActive ? 'text-[#1E40AF]' : 'text-slate-500'
+                            <span
+                              className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                                isActive ? 'bg-white text-[#1E40AF]' : 'bg-slate-100 text-slate-600'
                               }`}
-                              aria-hidden="true"
-                            />
+                            >
+                              <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                            </span>
                             <span className="truncate">{item.label}</span>
                           </span>
                           {typeof countBadge === 'number' && countBadge > 0 && (
-                            <span className="text-xs font-semibold text-[#991B1B] tabular-nums shrink-0">
+                            <span className="px-2 py-0.5 rounded-full bg-red-50 text-[11px] font-semibold text-[#991B1B] tabular-nums shrink-0">
                               {countBadge} terlambat
                             </span>
                           )}
@@ -268,20 +269,24 @@ export function BottomNavbar({
         </section>
       )}
 
-      <nav
-        aria-label="Navigasi Utama Mobile"
-        className="fixed bottom-0 left-0 right-0 z-30 lg:hidden print:hidden bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-2px_10px_rgba(15,23,42,0.04)]"
-        style={{ paddingBottom: 'max(6px, env(safe-area-inset-bottom))' }}
+      <div
+        className="fixed inset-x-3 bottom-3 z-30 lg:hidden print:hidden pointer-events-none"
+        style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
       >
-        <div className="max-w-[760px] mx-auto w-full flex items-stretch min-h-[58px] px-1.5">
+        <nav
+          aria-label="Navigasi Utama Mobile"
+          className="pointer-events-auto max-w-md mx-auto w-full bg-white/92 backdrop-blur-md border border-slate-200/85 rounded-full shadow-[0_10px_28px_-6px_rgba(15,23,42,0.14)] px-1.5 py-1.5 flex items-stretch gap-1"
+        >
           {tabs.map((tab) => {
             const Icon = tab.icon;
             const isActive = isRouteMatch(pathname, tab.href) && !isMenuSheetOpen;
 
-            const countSuffix =
+            const badgeValue =
               typeof tab.count === 'number' && tab.count > 0
-                ? ` (${tab.count > 99 ? '99+' : tab.count})`
-                : '';
+                ? tab.count > 99
+                  ? '99+'
+                  : String(tab.count)
+                : null;
 
             const accessibleLabel =
               typeof tab.count === 'number' && tab.count > 0
@@ -295,28 +300,30 @@ export function BottomNavbar({
                 onClick={() => setIsMenuSheetOpen(false)}
                 aria-label={accessibleLabel}
                 aria-current={isActive ? 'page' : undefined}
-                className="relative flex-1 min-w-0 flex flex-col items-center justify-center pt-1.5 pb-1 gap-0.5 transition-opacity active:opacity-75 cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1E40AF] rounded-lg"
+                className={`relative flex-1 min-w-0 flex flex-col items-center justify-center py-1.5 px-1 rounded-full transition-colors active:opacity-80 cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E40AF] ${
+                  isActive
+                    ? 'bg-[#EFF6FF] text-[#1E40AF]'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/70'
+                }`}
               >
-                <span
-                  className={`px-3 py-1 rounded-lg transition-colors ${
-                    isActive ? 'bg-[#1E40AF]/10 text-[#1E40AF]' : 'text-slate-600'
-                  }`}
-                >
+                <span className="relative inline-flex items-center justify-center">
                   <Icon
                     aria-hidden="true"
-                    strokeWidth={isActive ? 2.2 : 1.8}
-                    className="w-[20px] h-[20px] shrink-0"
+                    strokeWidth={isActive ? 2.2 : 1.85}
+                    className="w-[19px] h-[19px] shrink-0"
                   />
+                  {badgeValue && (
+                    <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-[#1E40AF] text-white text-[10px] font-semibold leading-4 text-center tabular-nums ring-2 ring-white">
+                      {badgeValue}
+                    </span>
+                  )}
                 </span>
                 <span
-                  className={`text-[11px] leading-[14px] whitespace-nowrap truncate max-w-full text-center tabular-nums ${
-                    isActive
-                      ? 'text-[#1E40AF] font-semibold'
-                      : 'text-slate-600 font-medium'
+                  className={`text-[10.5px] leading-[13px] mt-0.5 whitespace-nowrap truncate max-w-full text-center ${
+                    isActive ? 'text-[#1E40AF] font-semibold' : 'text-slate-600 font-medium'
                   }`}
                 >
                   {tab.label}
-                  {countSuffix}
                 </span>
               </Link>
             );
@@ -332,34 +339,37 @@ export function BottomNavbar({
                   ? `Menu lainnya, ${overdueCount} keterlambatan`
                   : 'Menu lainnya'
               }
-              className="relative flex-1 min-w-0 flex flex-col items-center justify-center pt-1.5 pb-1 gap-0.5 transition-opacity active:opacity-75 cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1E40AF] rounded-lg"
+              className={`relative flex-1 min-w-0 flex flex-col items-center justify-center py-1.5 px-1 rounded-full transition-colors active:opacity-80 cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E40AF] ${
+                isMenuSheetOpen || isSecondaryAdminRoute
+                  ? 'bg-[#EFF6FF] text-[#1E40AF]'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/70'
+              }`}
             >
-              <span
-                className={`px-3 py-1 rounded-lg transition-colors ${
-                  isMenuSheetOpen || isSecondaryAdminRoute
-                    ? 'bg-[#1E40AF]/10 text-[#1E40AF]'
-                    : 'text-slate-600'
-                }`}
-              >
+              <span className="relative inline-flex items-center justify-center">
                 <LayoutGrid
                   aria-hidden="true"
-                  strokeWidth={isMenuSheetOpen || isSecondaryAdminRoute ? 2.2 : 1.8}
-                  className="w-[20px] h-[20px] shrink-0"
+                  strokeWidth={isMenuSheetOpen || isSecondaryAdminRoute ? 2.2 : 1.85}
+                  className="w-[19px] h-[19px] shrink-0"
                 />
+                {overdueCount > 0 && (
+                  <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-[#991B1B] text-white text-[10px] font-semibold leading-4 text-center tabular-nums ring-2 ring-white">
+                    {overdueCount > 99 ? '99+' : overdueCount}
+                  </span>
+                )}
               </span>
               <span
-                className={`text-[11px] leading-[14px] whitespace-nowrap truncate max-w-full text-center tabular-nums ${
+                className={`text-[10.5px] leading-[13px] mt-0.5 whitespace-nowrap truncate max-w-full text-center ${
                   isMenuSheetOpen || isSecondaryAdminRoute
                     ? 'text-[#1E40AF] font-semibold'
                     : 'text-slate-600 font-medium'
                 }`}
               >
-                Menu{overdueCount > 0 ? ` (${overdueCount > 99 ? '99+' : overdueCount})` : ''}
+                Menu
               </span>
             </button>
           )}
-        </div>
-      </nav>
+        </nav>
+      </div>
     </>
   );
 }

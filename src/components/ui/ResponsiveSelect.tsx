@@ -213,8 +213,8 @@ export function ResponsiveSelect({
         aria-controls={open ? listboxId : undefined}
         aria-activedescendant={activeDescendantId}
         onClick={handleToggle}
-        className={`w-full min-w-0 min-h-[44px] sm:min-h-0 px-3 py-2 bg-white border rounded-lg text-left flex items-center justify-between gap-2 text-[13px] sm:text-xs font-semibold transition-colors cursor-pointer disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed ${
-          open ? 'border-[#1E40AF]' : 'border-slate-300 hover:border-slate-400'
+        className={`w-full min-w-0 min-h-[42px] sm:min-h-0 px-3.5 py-2 bg-white border rounded-xl text-left flex items-center justify-between gap-2 text-[13px] sm:text-xs font-semibold transition-colors cursor-pointer disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed ${
+          open ? 'border-[#1E40AF]' : 'border-slate-200/90 hover:border-slate-300'
         }`}
       >
         <span
@@ -240,12 +240,12 @@ export function ResponsiveSelect({
         <div
           id={listboxId}
           role="listbox"
-          className={`absolute z-40 left-0 right-0 w-full bg-white border border-slate-300 rounded-xl shadow-lg overflow-hidden ${
-            openUpward ? 'bottom-full mb-1' : 'top-full mt-1'
+          className={`absolute z-40 left-0 right-0 w-full bg-white border border-slate-200 rounded-2xl shadow-lg overflow-hidden ${
+            openUpward ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
           }`}
         >
           {searchable && (
-            <div className="p-2 border-b border-slate-200 bg-slate-50">
+            <div className="p-2 border-b border-slate-100 bg-white">
               <input
                 ref={searchInputRef}
                 type="text"
@@ -256,7 +256,7 @@ export function ResponsiveSelect({
                 }}
                 placeholder={searchPlaceholder}
                 aria-label={searchPlaceholder}
-                className="w-full min-h-[40px] sm:min-h-0 px-2.5 py-2 sm:py-1.5 text-[13px] sm:text-xs bg-white border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#1E40AF]"
+                className="w-full min-h-[40px] sm:min-h-0 px-3.5 py-2 sm:py-1.5 text-[13px] sm:text-xs bg-[#F4F6FA] border border-slate-200/80 rounded-full text-slate-900 placeholder:text-slate-500 focus:outline-none focus:bg-white focus:border-[#1E40AF]"
               />
             </div>
           )}

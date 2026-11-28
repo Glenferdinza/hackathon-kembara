@@ -88,17 +88,17 @@ export function ConfirmDialogProvider({ children }: { children: React.ReactNode 
 
   const badgeConfig = {
     danger: {
-      badge: 'KONFIRMASI PENGHAPUSAN / TINDAKAN KRUSIAL',
+      badge: 'Tindakan Krusial',
       badgeClass: 'text-[#991B1B]',
       btnClass: 'bg-[#991B1B] hover:bg-[#7F1D1D] text-white',
     },
     warning: {
-      badge: 'PERINGATAN OPERASIONAL',
-      badgeClass: 'text-slate-600',
+      badge: 'Perhatian',
+      badgeClass: 'text-[#92400E]',
       btnClass: 'bg-[#1E40AF] hover:bg-[#1D4ED8] text-white',
     },
     primary: {
-      badge: 'KONFIRMASI SISTEM OPERASIONAL',
+      badge: '',
       badgeClass: 'text-[#1E40AF]',
       btnClass: 'bg-[#1E40AF] hover:bg-[#1D4ED8] text-white',
     },
@@ -116,18 +116,18 @@ export function ConfirmDialogProvider({ children }: { children: React.ReactNode 
           <div
             ref={dialogRef}
             tabIndex={-1}
-            className="bg-white rounded-xl border border-slate-200 shadow-2xl max-w-md w-full overflow-hidden animate-in zoom-in-95 duration-150 focus:outline-none"
+            className="bg-white rounded-2xl border border-slate-200/80 shadow-2xl max-w-md w-full overflow-hidden animate-in zoom-in-95 duration-150 focus:outline-none"
             onClick={(e) => e.stopPropagation()}
             role="dialog"
             aria-modal="true"
           >
             {/* Header */}
             <div className="px-5 pt-4 pb-3 border-b border-slate-100 space-y-0.5">
-              <span
-                className={`block text-[10px] font-bold uppercase tracking-wider ${badgeConfig.badgeClass}`}
-              >
-                {badgeConfig.badge}
-              </span>
+              {badgeConfig.badge && (
+                <span className={`block text-[11px] font-semibold ${badgeConfig.badgeClass}`}>
+                  {badgeConfig.badge}
+                </span>
+              )}
               <h3 className="text-sm font-heading font-bold text-slate-900">
                 {options.title}
               </h3>
@@ -141,18 +141,18 @@ export function ConfirmDialogProvider({ children }: { children: React.ReactNode 
             </div>
 
             {/* Footer Buttons */}
-            <div className="px-5 py-3 bg-slate-50 border-t border-slate-100 flex items-center justify-end gap-2.5">
+            <div className="px-5 py-3.5 bg-white border-t border-slate-100 flex items-center justify-end gap-2.5">
               <button
                 type="button"
                 onClick={handleCancel}
-                className="min-h-[42px] sm:min-h-0 px-3.5 py-2 sm:py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors cursor-pointer"
+                className="min-h-[42px] sm:min-h-0 px-4 py-2 sm:py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 rounded-full sm:rounded-xl transition-colors cursor-pointer"
               >
                 {options.cancelText}
               </button>
               <button
                 type="button"
                 onClick={handleConfirm}
-                className={`min-h-[42px] sm:min-h-0 px-4 py-2 sm:py-1.5 text-xs font-semibold rounded-lg transition-colors shadow-xs cursor-pointer ${badgeConfig.btnClass}`}
+                className={`min-h-[42px] sm:min-h-0 px-5 py-2 sm:py-1.5 text-xs font-semibold rounded-full sm:rounded-xl transition-colors shadow-xs cursor-pointer ${badgeConfig.btnClass}`}
               >
                 {options.confirmText}
               </button>

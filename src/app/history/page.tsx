@@ -295,60 +295,60 @@ export default function HistoryPage() {
               href={getExportUrl()}
               target="_blank"
               rel="noreferrer"
-              className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50 transition-colors"
+              className="px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-full sm:rounded-xl hover:bg-slate-50 transition-colors"
             >
               Ekspor Excel (.xlsx)
             </a>
           </div>
         </div>
 
-        {/* 4 Official Tabs - Flowchart Hal. 8 (Flat style) */}
-        <div className="flex border-b border-slate-200 gap-1 overflow-x-auto text-xs">
+        {/* 4 Official Tabs - Pill Segmented Control */}
+        <div className="inline-flex flex-wrap items-center bg-slate-200/60 p-1 rounded-full gap-1 max-w-full overflow-x-auto text-xs">
           <button
             onClick={() => handleTabChange('riwayat')}
-            className={`px-4 py-2 font-semibold border-b-2 transition-colors whitespace-nowrap ${
+            className={`px-4 py-1.5 font-semibold rounded-full transition-all whitespace-nowrap cursor-pointer ${
               activeTab === 'riwayat'
-                ? 'border-[#1E40AF] text-[#1E40AF]'
-                : 'border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300'
+                ? 'bg-white text-[#1E40AF] shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             Riwayat Transaksi {totalTransactions > 0 && `(${totalTransactions})`}
           </button>
           <button
             onClick={() => handleTabChange('pemakaian')}
-            className={`px-4 py-2 font-semibold border-b-2 transition-colors whitespace-nowrap ${
+            className={`px-4 py-1.5 font-semibold rounded-full transition-all whitespace-nowrap cursor-pointer ${
               activeTab === 'pemakaian'
-                ? 'border-[#1E40AF] text-[#1E40AF]'
-                : 'border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300'
+                ? 'bg-white text-[#1E40AF] shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             Frekuensi Pemakaian Tool
           </button>
           <button
             onClick={() => handleTabChange('keterlambatan')}
-            className={`px-4 py-2 font-semibold border-b-2 transition-colors whitespace-nowrap ${
+            className={`px-4 py-1.5 font-semibold rounded-full transition-all whitespace-nowrap cursor-pointer ${
               activeTab === 'keterlambatan'
-                ? 'border-[#1E40AF] text-[#1E40AF]'
-                : 'border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300'
+                ? 'bg-white text-[#1E40AF] shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             Keterlambatan per Pekerja
           </button>
           <button
             onClick={() => handleTabChange('umur_pakai')}
-            className={`px-4 py-2 font-semibold border-b-2 transition-colors whitespace-nowrap ${
+            className={`px-4 py-1.5 font-semibold rounded-full transition-all whitespace-nowrap cursor-pointer ${
               activeTab === 'umur_pakai'
-                ? 'border-[#1E40AF] text-[#1E40AF]'
-                : 'border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300'
+                ? 'bg-white text-[#1E40AF] shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             Umur Pakai &amp; Kondisi Tool
           </button>
         </div>
 
-        {/* Filters - Flat row without boxed card */}
+        {/* Filters */}
         {activeTab !== 'umur_pakai' && (
-          <div className="flex items-center justify-between gap-3 py-2 border-b border-slate-200">
+          <div className="flex items-center justify-between gap-3 py-1">
             <div className="w-full sm:max-w-xs">
               <input
                 type="text"
@@ -366,7 +366,7 @@ export default function HistoryPage() {
                     ? 'Cari kode barang, nama, jenis...'
                     : 'Cari NIK atau nama pekerja...'
                 }
-                className="w-full bg-white border border-slate-300 rounded px-3 py-1.5 text-xs text-slate-800 placeholder:text-slate-500 focus:outline-none focus:border-[#1E40AF]"
+                className="w-full min-h-[40px] sm:min-h-0 bg-white border border-slate-200 rounded-full px-4 py-1.5 text-xs text-slate-800 placeholder:text-slate-500 focus:outline-none focus:border-[#1E40AF]"
               />
             </div>
             {search && (

@@ -512,7 +512,7 @@ export default function MasterToolPage() {
             <button
               type="button"
               onClick={handleOpenAdd}
-              className="w-full sm:w-auto min-h-[42px] sm:min-h-0 px-3.5 py-2 sm:py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-[#1D4ED8] rounded-lg transition-colors inline-flex items-center justify-center sm:order-last whitespace-nowrap cursor-pointer"
+              className="w-full sm:w-auto min-h-[42px] sm:min-h-0 px-4 py-2 sm:py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-[#1D4ED8] rounded-full sm:rounded-xl transition-colors inline-flex items-center justify-center sm:order-last whitespace-nowrap cursor-pointer"
             >
               + Tambah Tool
             </button>
@@ -522,7 +522,7 @@ export default function MasterToolPage() {
               <button
                 type="button"
                 onClick={() => setIsImportOpen(true)}
-                className="flex-1 sm:flex-initial min-h-[42px] sm:min-h-0 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
+                className="flex-1 sm:flex-initial min-h-[40px] sm:min-h-0 px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-full sm:rounded-xl hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
               >
                 Impor Excel
               </button>
@@ -530,7 +530,7 @@ export default function MasterToolPage() {
               <button
                 type="button"
                 onClick={() => window.open('/api/excel/export?type=tools', '_blank')}
-                className="flex-1 sm:flex-initial min-h-[42px] sm:min-h-0 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
+                className="flex-1 sm:flex-initial min-h-[40px] sm:min-h-0 px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-full sm:rounded-xl hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
               >
                 Ekspor Excel
               </button>
@@ -538,59 +538,56 @@ export default function MasterToolPage() {
           </div>
         </div>
 
-        {/* Filter & Search Bar - Flat inline layout */}
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-1">
-          <div className="w-full sm:max-w-xs relative">
-            <input
-              type="text"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Cari kode, nama perkakas, spesifikasi..."
-              className="w-full min-h-[42px] sm:min-h-0 bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs text-slate-800 placeholder-slate-500 focus:outline-none focus:border-[#1E40AF] focus:bg-white transition-colors"
-            />
-            {isFetching && (
-              <span className="absolute right-2.5 top-2 text-[11px] text-slate-600 font-semibold">
-                Memuat...
-              </span>
-            )}
+        {/* Unified Card: Search/Filter Toolbar + Mobile Cards / Desktop Table */}
+        <div className="bg-white border border-slate-200/80 rounded-2xl shadow-xs overflow-hidden">
+          <div className="px-4 py-3 border-b border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3 bg-white">
+            <div className="w-full sm:max-w-xs relative">
+              <input
+                type="text"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder="Cari kode, nama perkakas..."
+                className="w-full min-h-[40px] sm:min-h-0 bg-[#F4F6FA] border border-slate-200/80 rounded-full px-3.5 py-1.5 text-xs text-slate-800 placeholder-slate-500 focus:outline-none focus:border-[#1E40AF] focus:bg-white transition-colors"
+              />
+              {isFetching && (
+                <span className="absolute right-3 top-2 text-[11px] text-slate-600 font-semibold">
+                  Memuat...
+                </span>
+              )}
+            </div>
+
+            <div className="w-full sm:w-56 min-w-0">
+              <ResponsiveSelect
+                ariaLabel="Filter Kategori Tool"
+                value={categoryFilter}
+                onChange={(val) => {
+                  setCategoryFilter(val);
+                  setPage(1);
+                }}
+                placeholder="Semua Kategori"
+                searchable={categories.length > 6}
+                searchPlaceholder="Cari kategori..."
+                options={[
+                  { value: '', label: 'Semua Kategori' },
+                  ...categories.map((c) => ({ value: c.id, label: c.name })),
+                ]}
+              />
+            </div>
           </div>
 
-          <div className="w-full sm:w-56 min-w-0">
-            <ResponsiveSelect
-              ariaLabel="Filter Kategori Tool"
-              value={categoryFilter}
-              onChange={(val) => {
-                setCategoryFilter(val);
-                setPage(1);
-              }}
-              placeholder="Semua Kategori"
-              searchable={categories.length > 6}
-              searchPlaceholder="Cari kategori..."
-              options={[
-                { value: '', label: 'Semua Kategori' },
-                ...categories.map((c) => ({ value: c.id, label: c.name })),
-              ]}
+          {loading && tools.length === 0 ? (
+            <SkeletonTable rows={8} cols={12} className="p-2" />
+          ) : tools.length === 0 ? (
+            <EmptyState
+              title="Perkakas Tidak Ditemukan"
+              description="Tidak ada data perkakas yang cocok dengan kriteria pencarian atau kategori ini."
+              actionLabel="Reset Filter"
+              onAction={() => { setSearchInput(''); setSearch(''); setCategoryFilter(''); setPage(1); }}
             />
-          </div>
-        </div>
-
-        {/* High-density Enterprise Table with persistent rows during background fetch */}
-        {loading && tools.length === 0 ? (
-          <div className="border-t border-slate-200 mt-2">
-            <SkeletonTable rows={8} cols={12} />
-          </div>
-        ) : tools.length === 0 ? (
-          <EmptyState
-            title="Perkakas Tidak Ditemukan"
-            description="Tidak ada data perkakas yang cocok dengan kriteria pencarian atau kategori ini."
-            actionLabel="Reset Filter"
-            onAction={() => { setSearchInput(''); setSearch(''); setCategoryFilter(''); setPage(1); }}
-            className="border-t border-slate-200 mt-2"
-          />
-        ) : (
-          <div className={`border-t border-slate-200 mt-2 transition-opacity duration-150 ${isFetching ? 'opacity-60' : 'opacity-100'}`}>
-            {/* Mobile Card View (< 768px) */}
-            <div className="md:hidden divide-y divide-slate-200 bg-white border-x border-b border-slate-200 rounded-b">
+          ) : (
+            <div className={`transition-opacity duration-150 ${isFetching ? 'opacity-60' : 'opacity-100'}`}>
+              {/* Mobile Card View (< 768px) */}
+              <div className="md:hidden divide-y divide-slate-100 bg-white">
               {tools.map((t) => (
                 <div key={t.id} className="p-3.5 space-y-2.5 text-xs">
                   <div className="space-y-1">
@@ -736,7 +733,7 @@ export default function MasterToolPage() {
                             onClick={() => handleOpenUnitsModal(t)}
                             aria-label="Kelola Unit & Stiker Barcode"
                             title="Kelola Unit & Stiker Barcode"
-                            className="w-8 h-8 rounded border border-slate-300 bg-white text-[#1E40AF] hover:bg-blue-50 hover:border-[#1E40AF] flex items-center justify-center transition-colors cursor-pointer"
+                            className="w-8 h-8 rounded-lg border border-slate-200 bg-white text-[#1E40AF] hover:bg-blue-50 hover:border-[#1E40AF] flex items-center justify-center transition-colors cursor-pointer"
                           >
                             <Barcode className="w-4 h-4" />
                           </button>
@@ -745,7 +742,7 @@ export default function MasterToolPage() {
                             onClick={() => handleOpenDetail(t.id)}
                             aria-label="Detail Perkakas"
                             title="Detail Perkakas"
-                            className="w-8 h-8 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 hover:text-slate-900 hover:border-slate-400 flex items-center justify-center transition-colors cursor-pointer"
+                            className="w-8 h-8 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 hover:text-slate-900 hover:border-slate-300 flex items-center justify-center transition-colors cursor-pointer"
                           >
                             <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24">
                               <path
@@ -761,7 +758,7 @@ export default function MasterToolPage() {
                             onClick={() => handleOpenEdit(t)}
                             aria-label="Edit Data Perkakas"
                             title="Edit Data Perkakas"
-                            className="w-8 h-8 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 hover:text-slate-900 hover:border-slate-400 flex items-center justify-center transition-colors cursor-pointer"
+                            className="w-8 h-8 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 hover:text-slate-900 hover:border-slate-300 flex items-center justify-center transition-colors cursor-pointer"
                           >
                             <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24">
                               <path
@@ -777,7 +774,7 @@ export default function MasterToolPage() {
                             disabled={isDeleting === t.id}
                             aria-label="Hapus Perkakas"
                             title="Hapus Perkakas"
-                            className="w-8 h-8 rounded border border-slate-300 bg-white text-[#991B1B] hover:bg-red-50 hover:border-[#991B1B] flex items-center justify-center transition-colors cursor-pointer disabled:opacity-40"
+                            className="w-8 h-8 rounded-lg border border-slate-200 bg-white text-[#991B1B] hover:bg-red-50 hover:border-[#991B1B] flex items-center justify-center transition-colors cursor-pointer disabled:opacity-40"
                           >
                             <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24">
                               <path
@@ -796,6 +793,7 @@ export default function MasterToolPage() {
             </div>
           </div>
         )}
+        </div>
 
           {/* Reusable Enterprise Pagination */}
           <Pagination
