@@ -253,7 +253,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             }
           }}
         />
-        <main className="flex-1 min-w-0 px-4 sm:px-6 lg:px-8 pt-4 sm:pt-5 max-w-7xl w-full mx-auto pb-[calc(6.5rem+env(safe-area-inset-bottom))] lg:pb-8">
+        <main className="flex-1 min-w-0 px-4 sm:px-6 lg:px-8 pt-4 sm:pt-5 max-w-7xl w-full mx-auto pb-[calc(4.75rem+env(safe-area-inset-bottom))] lg:pb-8">
           <PushNotificationControl variant="banner" />
           {children}
         </main>

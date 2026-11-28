@@ -262,7 +262,7 @@ function ScanToolContent() {
             e.preventDefault();
             lookupUnit();
           }}
-          className="bg-white border border-slate-200/80 rounded-2xl shadow-xs p-3 sm:p-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5"
+          className="bg-white border border-slate-200 rounded-lg p-3 sm:p-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5"
         >
           <input
             ref={queryInputRef}
@@ -271,19 +271,19 @@ function ScanToolContent() {
             value={queryCode}
             onChange={(e) => setQueryCode(e.target.value.toUpperCase())}
             placeholder="Scan barcode unit wadah tool (contoh TOL-001-U01) lalu Enter..."
-            className="flex-1 min-h-[42px] sm:min-h-0 bg-[#F4F6FA] border border-slate-200 rounded-full px-4 py-2 text-xs font-mono font-bold text-slate-900 focus:outline-none focus:bg-white focus:border-[#1E40AF]"
+            className="flex-1 min-h-[44px] sm:min-h-[38px] bg-white border border-slate-300 rounded-md px-3.5 py-2 text-xs font-mono font-bold text-slate-900 focus:outline-none focus:border-[#1E40AF]"
           />
           <button
             type="submit"
             disabled={loading || !queryCode.trim()}
-            className="min-h-[42px] sm:min-h-0 px-5 py-2 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-full transition-colors disabled:opacity-50 cursor-pointer"
+            className="min-h-[44px] sm:min-h-[38px] px-5 py-2 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-md transition-colors disabled:opacity-50 cursor-pointer"
           >
             {loading ? 'Memeriksa...' : 'Cek Status Unit'}
           </button>
         </form>
 
         {!unitDetail ? (
-          <div className="bg-white border border-slate-200/80 rounded-2xl shadow-xs overflow-hidden">
+          <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
             <EmptyState
               title="Siap Memindai Barcode Wadah Tool"
               description="Tembakkan scanner barcode USB langsung ke stiker wadah tool atau tekan tombol Pindai via Kamera di atas."
@@ -291,7 +291,7 @@ function ScanToolContent() {
           </div>
         ) : (
           <div className="space-y-4">
-            <div className="bg-white border border-slate-200/80 rounded-2xl shadow-xs p-4 sm:p-5 space-y-4">
+            <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 pb-3 border-b border-slate-100">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
@@ -325,7 +325,7 @@ function ScanToolContent() {
                   <button
                     type="button"
                     onClick={handleOpenAdjust}
-                    className="px-3.5 py-2 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200/80 rounded-full cursor-pointer transition-colors"
+                    className="min-h-[40px] sm:min-h-[34px] px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-md cursor-pointer transition-colors"
                   >
                     Sesuaikan Umur Manual
                   </button>
@@ -334,7 +334,7 @@ function ScanToolContent() {
                       type="button"
                       disabled={busyResharpen}
                       onClick={handleResharpen}
-                      className="px-4 py-2 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-full flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors"
+                      className="min-h-[40px] sm:min-h-[34px] px-4 py-2 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-md flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
                       <span>{busyResharpen ? 'Mereset...' : 'Selesai Asah & Reset Umur'}</span>

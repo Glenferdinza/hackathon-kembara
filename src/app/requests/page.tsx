@@ -494,7 +494,7 @@ export default function AdminRequestsQueuePage() {
         </div>
 
         {/* Unified Container: Toolbar + Mobile Cards / Desktop Table */}
-        <div className="bg-white border border-slate-200/80 rounded-2xl shadow-xs overflow-hidden">
+        <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
           <div className="px-4 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 bg-white">
             <div className="flex items-center gap-2 w-full sm:w-auto sm:min-w-[280px]">
               <label className="text-xs text-slate-600 font-medium whitespace-nowrap">
@@ -595,7 +595,7 @@ export default function AdminRequestsQueuePage() {
                         <button
                           type="button"
                           onClick={() => handleOpenPrepareModal(req)}
-                          className="flex-1 min-h-[42px] px-4 py-2 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-full cursor-pointer transition-colors"
+                          className="flex-1 min-h-[44px] px-4 py-2 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-md cursor-pointer transition-colors"
                         >
                           Scan Barcode &amp; Siapkan
                         </button>
@@ -603,7 +603,7 @@ export default function AdminRequestsQueuePage() {
                           type="button"
                           disabled={busyRejectId === req.id}
                           onClick={() => handleRejectRequest(req)}
-                          className="min-h-[42px] px-4 py-2 text-xs font-semibold text-[#991B1B] bg-red-50 hover:bg-red-100 rounded-full cursor-pointer disabled:opacity-50 transition-colors"
+                          className="min-h-[44px] px-4 py-2 text-xs font-semibold text-[#991B1B] bg-white border border-red-200 hover:bg-red-50 rounded-md cursor-pointer disabled:opacity-50 transition-colors"
                         >
                           {busyRejectId === req.id ? 'Menolak...' : 'Tolak'}
                         </button>
@@ -684,7 +684,7 @@ export default function AdminRequestsQueuePage() {
                             <button
                               type="button"
                               onClick={() => handleOpenPrepareModal(req)}
-                              className="px-3.5 py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-full cursor-pointer transition-colors"
+                              className="px-3.5 py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-md cursor-pointer transition-colors"
                             >
                               Scan Barcode &amp; Siapkan
                             </button>

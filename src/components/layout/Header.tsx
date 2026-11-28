@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { AlertCircle, ChevronDown, Clock, Info, KeyRound, LogOut, Search, ShieldCheck, X } from 'lucide-react';
+import { AlertCircle, ChevronDown, Clock, Info, KeyRound, LogOut, Search, X } from 'lucide-react';
 import {
   SUMMARY_REFRESH_EVENT,
   fetchHeaderSummary,
@@ -1323,7 +1323,7 @@ export function Header({
           </button>
 
           {showAccountMenu && (
-            <div className="fixed sm:absolute right-3 sm:right-0 top-14 sm:top-full sm:mt-2 w-64 bg-white border border-slate-200 rounded-xl shadow-lg py-1.5 z-50 overflow-hidden">
+            <div className="fixed sm:absolute right-3 sm:right-0 top-14 sm:top-full sm:mt-2 w-64 bg-white border border-slate-200 rounded-lg shadow-lg py-1 z-50 overflow-hidden">
               <div className="px-3.5 py-2.5 bg-slate-50 border-b border-slate-200 space-y-1">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-slate-900 truncate">
@@ -1343,7 +1343,7 @@ export function Header({
                 <button
                   type="button"
                   onClick={openProfileModal}
-                  className="w-full min-h-[42px] sm:min-h-0 px-3.5 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 flex items-center gap-2.5 cursor-pointer"
+                  className="w-full min-h-[44px] sm:min-h-[38px] px-3.5 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 flex items-center gap-2.5 cursor-pointer"
                 >
                   <KeyRound className="w-4 h-4 text-slate-500 shrink-0" aria-hidden="true" />
                   <span>Pengaturan Akun &amp; Notifikasi</span>
@@ -1351,7 +1351,7 @@ export function Header({
                 <button
                   type="button"
                   onClick={handleHeaderLogout}
-                  className="w-full min-h-[42px] sm:min-h-0 px-3.5 py-2 text-left text-xs font-semibold text-[#991B1B] hover:bg-[#FEF2F2] flex items-center gap-2.5 cursor-pointer"
+                  className="w-full min-h-[44px] sm:min-h-[38px] px-3.5 py-2 text-left text-xs font-semibold text-[#991B1B] hover:bg-[#FEF2F2] flex items-center gap-2.5 cursor-pointer"
                 >
                   <LogOut className="w-4 h-4 shrink-0" aria-hidden="true" />
                   <span>Keluar dari Sistem</span>
@@ -1369,126 +1369,129 @@ export function Header({
         preventClose={savingProfile}
         maxWidthClass="max-w-md"
       >
-        <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-[#1E40AF]" aria-hidden="true" />
-            <h2 className="text-xs font-heading font-semibold text-slate-900 uppercase tracking-wider">
-              Pengaturan Akun Pengguna
-            </h2>
-          </div>
+        <div className="px-4 py-3 bg-white border-b border-slate-200 flex items-center justify-between shrink-0">
+          <h2 className="text-sm font-heading font-semibold text-slate-900">
+            Pengaturan Akun
+          </h2>
           <button
             type="button"
             disabled={savingProfile}
             onClick={() => setShowProfileModal(false)}
-            className="text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
+            aria-label="Tutup pengaturan akun"
+            className="min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] -mr-2 inline-flex items-center justify-center rounded-md text-slate-600 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
           >
-            Tutup
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
-        <form onSubmit={handleSaveProfile} className="p-4 space-y-3.5 text-xs">
-              <div className="pb-2.5 border-b border-slate-100 flex items-center justify-between gap-2 text-slate-600">
-                <div>
-                  <div className="font-semibold text-slate-900">{displayRole}</div>
-                  <div className="text-[11px] text-slate-600 tabular-nums">
-                    ID Pengguna {employeeNik || userIdCode || '-'}
-                  </div>
-                </div>
-                <div className="w-9 h-9 rounded bg-slate-100 text-slate-800 font-semibold text-xs flex items-center justify-center border border-slate-200">
-                  {initials || 'AD'}
-                </div>
-              </div>
-
+        <form onSubmit={handleSaveProfile} className="flex flex-col flex-1 min-h-0 text-xs">
+          <div className="flex-1 overflow-y-auto p-4 space-y-4">
+            <div className="pb-3 border-b border-slate-100 flex items-center justify-between gap-2 text-slate-600">
               <div>
-                <label
-                  htmlFor="account-display-name"
-                  className="block font-semibold text-slate-700 mb-1"
-                >
-                  Nama Tampilan
-                </label>
-                <input
-                  id="account-display-name"
-                  type="text"
-                  value={profileName}
-                  onChange={(e) => setProfileName(e.target.value)}
-                  disabled={effectiveRole === 'OPERATOR'}
-                  className={`w-full px-3 py-2 border rounded text-xs ${
-                    effectiveRole === 'OPERATOR'
-                      ? 'bg-slate-50 border-slate-200 text-slate-600 cursor-not-allowed'
-                      : 'bg-white border-slate-300 text-slate-900 focus:outline-none focus:border-[#1E40AF]'
-                  }`}
-                />
-                {effectiveRole === 'OPERATOR' && (
-                  <p className="text-[11px] text-slate-500 mt-1">
-                    Nama operator mengikuti Data Master Karyawan. Anda tetap dapat memperbarui kata sandi di bawah ini.
-                  </p>
-                )}
+                <div className="font-semibold text-slate-900">{displayRole}</div>
+                <div className="text-[11px] text-slate-600 tabular-nums">
+                  ID Pengguna {employeeNik || userIdCode || '-'}
+                </div>
               </div>
+              <div className="w-9 h-9 rounded-md bg-slate-100 text-slate-800 font-semibold text-xs flex items-center justify-center border border-slate-200 shrink-0">
+                {initials || 'AD'}
+              </div>
+            </div>
 
-              <PushNotificationControl variant="settings" />
+            <div>
+              <label
+                htmlFor="account-display-name"
+                className="block font-semibold text-slate-700 mb-1"
+              >
+                Nama Tampilan
+              </label>
+              <input
+                id="account-display-name"
+                type="text"
+                value={profileName}
+                onChange={(e) => setProfileName(e.target.value)}
+                disabled={effectiveRole === 'OPERATOR'}
+                className={`w-full min-h-[44px] sm:min-h-[38px] px-3 py-2 border rounded-md text-xs ${
+                  effectiveRole === 'OPERATOR'
+                    ? 'bg-slate-50 border-slate-200 text-slate-600 cursor-not-allowed'
+                    : 'bg-white border-slate-300 text-slate-900 focus:outline-none focus:border-[#1E40AF]'
+                }`}
+              />
+              {effectiveRole === 'OPERATOR' && (
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Nama operator mengikuti Data Master Karyawan.
+                </p>
+              )}
+            </div>
 
-              <div className="pt-2 border-t border-slate-100 space-y-2.5">
-                <div className="font-semibold text-slate-800">Ubah Kata Sandi (Opsional)</div>
+            <PushNotificationControl variant="settings" />
+
+            <div className="pt-3 border-t border-slate-100 space-y-3">
+              <div className="font-semibold text-slate-900">Ubah Kata Sandi</div>
+              <PasswordInput
+                id="account-current-pw"
+                label="Kata Sandi Saat Ini"
+                value={currentPassword}
+                onChange={setCurrentPassword}
+                placeholder="Masukkan kata sandi lama..."
+                autoComplete="current-password"
+                className="w-full min-h-[44px] sm:min-h-[38px] px-3 py-2 bg-white border border-slate-300 rounded-md text-xs text-slate-900 focus:outline-none focus:border-[#1E40AF]"
+                labelClassName="text-[11px] font-medium text-slate-700"
+              />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <PasswordInput
-                  id="account-current-pw"
-                  label="Kata Sandi Saat Ini"
-                  value={currentPassword}
-                  onChange={setCurrentPassword}
-                  placeholder="Masukkan kata sandi lama..."
-                  autoComplete="current-password"
-                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded text-xs text-slate-900 focus:outline-none focus:border-[#1E40AF]"
+                  id="account-new-pw"
+                  label="Kata Sandi Baru"
+                  value={newPassword}
+                  onChange={setNewPassword}
+                  placeholder="Minimal 6 karakter"
+                  minLength={6}
+                  autoComplete="new-password"
+                  className="w-full min-h-[44px] sm:min-h-[38px] px-3 py-2 bg-white border border-slate-300 rounded-md text-xs text-slate-900 focus:outline-none focus:border-[#1E40AF]"
                   labelClassName="text-[11px] font-medium text-slate-700"
                 />
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <PasswordInput
-                    id="account-new-pw"
-                    label="Kata Sandi Baru"
-                    value={newPassword}
-                    onChange={setNewPassword}
-                    placeholder="Minimal 6 karakter"
-                    minLength={6}
-                    autoComplete="new-password"
-                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded text-xs text-slate-900 focus:outline-none focus:border-[#1E40AF]"
-                    labelClassName="text-[11px] font-medium text-slate-700"
-                  />
-                  <PasswordInput
-                    id="account-confirm-pw"
-                    label="Konfirmasi Sandi Baru"
-                    value={confirmPassword}
-                    onChange={setConfirmPassword}
-                    placeholder="Ulangi sandi baru"
-                    minLength={6}
-                    autoComplete="new-password"
-                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded text-xs text-slate-900 focus:outline-none focus:border-[#1E40AF]"
-                    labelClassName="text-[11px] font-medium text-slate-700"
-                  />
-                </div>
+                <PasswordInput
+                  id="account-confirm-pw"
+                  label="Konfirmasi Sandi Baru"
+                  value={confirmPassword}
+                  onChange={setConfirmPassword}
+                  placeholder="Ulangi sandi baru"
+                  minLength={6}
+                  autoComplete="new-password"
+                  className="w-full min-h-[44px] sm:min-h-[38px] px-3 py-2 bg-white border border-slate-300 rounded-md text-xs text-slate-900 focus:outline-none focus:border-[#1E40AF]"
+                  labelClassName="text-[11px] font-medium text-slate-700"
+                />
               </div>
+            </div>
 
-              {profileError && (
-                <div className="p-2.5 bg-[#FEF2F2] border border-red-200 rounded text-xs font-medium text-[#991B1B]">
-                  {profileError}
-                </div>
-              )}
-
-              <div className="pt-2 border-t border-slate-100 flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  disabled={savingProfile}
-                  onClick={() => setShowProfileModal(false)}
-                  className="min-h-[40px] px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50 cursor-pointer"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingProfile}
-                  className="min-h-[40px] px-4 py-2 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-[#1D4ED8] rounded disabled:opacity-60 cursor-pointer"
-                >
-                  {savingProfile ? 'Menyimpan...' : 'Simpan Perubahan'}
-                </button>
+            {profileError && (
+              <div className="p-2.5 bg-[#FEF2F2] border border-red-200 rounded-md text-xs font-medium text-[#991B1B]">
+                {profileError}
               </div>
-            </form>
+            )}
+          </div>
+
+          <div
+            className="shrink-0 px-4 py-3 bg-white border-t border-slate-200 flex items-center justify-end gap-2"
+            style={{ paddingBottom: 'max(12px, env(safe-area-inset-bottom))' }}
+          >
+            <button
+              type="button"
+              disabled={savingProfile}
+              onClick={() => setShowProfileModal(false)}
+              className="min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={savingProfile}
+              className="min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-[#1D4ED8] rounded-md disabled:opacity-60 cursor-pointer"
+            >
+              {savingProfile ? 'Menyimpan...' : 'Simpan Perubahan'}
+            </button>
+          </div>
+        </form>
       </ModalDialog>
     </header>
   );

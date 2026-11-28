@@ -41,7 +41,7 @@ export function OperationalStatsStrip({ kpi, loading = false }: OperationalStats
   return (
     <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3">
       {/* 1. Total Fisik */}
-      <div className="bg-white border border-slate-200/80 rounded-2xl p-3.5 sm:p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] min-w-0 flex flex-col justify-between">
+      <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-4 min-w-0 flex flex-col justify-between">
         <div className="text-xs font-heading font-medium text-slate-600 whitespace-nowrap truncate">
           Total Fisik
         </div>
@@ -59,7 +59,7 @@ export function OperationalStatsStrip({ kpi, loading = false }: OperationalStats
       </div>
 
       {/* 2. Stok Tersedia */}
-      <div className="bg-white border border-slate-200/80 rounded-2xl p-3.5 sm:p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] min-w-0 flex flex-col justify-between">
+      <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-4 min-w-0 flex flex-col justify-between">
         <div className="text-xs font-heading font-medium text-slate-600 whitespace-nowrap truncate">
           Stok Tersedia
         </div>
@@ -68,7 +68,7 @@ export function OperationalStatsStrip({ kpi, loading = false }: OperationalStats
             {loading ? '—' : kpi.totalAvailable.toLocaleString('id-ID')}
           </span>
           {!loading && (
-            <span className="px-2 py-0.5 rounded-full bg-[#EFF6FF] text-[11px] font-semibold text-[#1E40AF] tabular-nums whitespace-nowrap">
+            <span className="px-1.5 py-0.5 rounded bg-[#EFF6FF] text-[11px] font-semibold text-[#1E40AF] tabular-nums whitespace-nowrap">
               {availablePct}
             </span>
           )}
@@ -79,7 +79,7 @@ export function OperationalStatsStrip({ kpi, loading = false }: OperationalStats
       </div>
 
       {/* 3. Sedang Dipinjam */}
-      <div className="bg-white border border-slate-200/80 rounded-2xl p-3.5 sm:p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] min-w-0 flex flex-col justify-between">
+      <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-4 min-w-0 flex flex-col justify-between">
         <div className="text-xs font-heading font-medium text-slate-600 whitespace-nowrap truncate">
           Sedang Dipinjam
         </div>
@@ -88,7 +88,7 @@ export function OperationalStatsStrip({ kpi, loading = false }: OperationalStats
             {loading ? '—' : kpi.totalBorrowed.toLocaleString('id-ID')}
           </span>
           {!loading && (
-            <span className="px-2 py-0.5 rounded-full bg-slate-100 text-[11px] font-semibold text-slate-700 tabular-nums whitespace-nowrap">
+            <span className="px-1.5 py-0.5 rounded bg-slate-100 text-[11px] font-semibold text-slate-700 tabular-nums whitespace-nowrap">
               {borrowedPct}
             </span>
           )}
@@ -99,7 +99,7 @@ export function OperationalStatsStrip({ kpi, loading = false }: OperationalStats
       </div>
 
       {/* 4. Jatuh Tempo */}
-      <div className="bg-white border border-slate-200/80 rounded-2xl p-3.5 sm:p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] min-w-0 flex flex-col justify-between">
+      <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-4 min-w-0 flex flex-col justify-between">
         <div className="text-xs font-heading font-medium text-slate-600 whitespace-nowrap truncate">
           Jatuh Tempo
         </div>
@@ -108,7 +108,7 @@ export function OperationalStatsStrip({ kpi, loading = false }: OperationalStats
             {loading ? '—' : kpi.dueSoonCount}
           </span>
           {!loading && kpi.dueSoonCount > 0 && (
-            <span className="px-2 py-0.5 rounded-full bg-[#FFFBEB] text-[11px] font-semibold text-[#92400E] whitespace-nowrap">
+            <span className="px-1.5 py-0.5 rounded bg-[#FFFBEB] text-[11px] font-semibold text-[#92400E] whitespace-nowrap">
               Hari Ini
             </span>
           )}
@@ -119,7 +119,7 @@ export function OperationalStatsStrip({ kpi, loading = false }: OperationalStats
       </div>
 
       {/* 5. Terlambat */}
-      <div className="bg-white border border-slate-200/80 rounded-2xl p-3.5 sm:p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] min-w-0 flex flex-col justify-between">
+      <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-4 min-w-0 flex flex-col justify-between">
         <div className="text-xs font-heading font-medium text-slate-600 whitespace-nowrap truncate">
           Terlambat
         </div>
@@ -128,7 +128,7 @@ export function OperationalStatsStrip({ kpi, loading = false }: OperationalStats
             {loading ? '—' : kpi.overdueLoansCount}
           </span>
           {!loading && kpi.overdueLoansCount > 0 && (
-            <span className="px-2 py-0.5 rounded-full bg-[#FEF2F2] text-[11px] font-semibold text-[#991B1B] whitespace-nowrap">
+            <span className="px-1.5 py-0.5 rounded bg-[#FEF2F2] text-[11px] font-semibold text-[#991B1B] whitespace-nowrap">
               Overdue
             </span>
           )}
@@ -139,7 +139,7 @@ export function OperationalStatsStrip({ kpi, loading = false }: OperationalStats
       </div>
 
       {/* 6. Stok Menipis */}
-      <div className="bg-white border border-slate-200/80 rounded-2xl p-3.5 sm:p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] min-w-0 flex flex-col justify-between">
+      <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-4 min-w-0 flex flex-col justify-between">
         <div className="text-xs font-heading font-medium text-slate-600 whitespace-nowrap truncate">
           Stok Menipis
         </div>
@@ -148,7 +148,7 @@ export function OperationalStatsStrip({ kpi, loading = false }: OperationalStats
             {loading ? '—' : kpi.lowStockCount}
           </span>
           {!loading && kpi.lowStockCount > 0 && (
-            <span className="px-2 py-0.5 rounded-full bg-[#FFFBEB] text-[11px] font-semibold text-[#92400E] tabular-nums whitespace-nowrap">
+            <span className="px-1.5 py-0.5 rounded bg-[#FFFBEB] text-[11px] font-semibold text-[#92400E] tabular-nums whitespace-nowrap">
               &le; Min
             </span>
           )}

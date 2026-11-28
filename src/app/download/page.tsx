@@ -24,7 +24,7 @@ function OperatorPwaContent() {
 
   return (
     <div className="space-y-6 max-w-2xl mx-auto w-full">
-      <div className="bg-white border border-slate-200/80 rounded-2xl shadow-xs p-5 sm:p-6">
+      <div className="bg-white border border-slate-200 rounded-lg p-5 sm:p-6">
         <div className="space-y-1.5">
           <h1 className="text-lg font-bold font-heading text-slate-900 text-balance">
             Pasang Web App Portal Operator PT YPTI
@@ -35,7 +35,7 @@ function OperatorPwaContent() {
         </div>
       </div>
 
-      <section className="bg-white border border-slate-200/80 rounded-2xl shadow-xs flex flex-col overflow-hidden">
+      <section className="bg-white border border-slate-200 rounded-lg flex flex-col overflow-hidden">
         <div className="px-4 sm:px-5 py-3.5 sm:py-4 bg-white border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <Smartphone className="w-4 h-4 text-[#1E40AF]" />

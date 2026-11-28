@@ -295,20 +295,20 @@ export default function HistoryPage() {
               href={getExportUrl()}
               target="_blank"
               rel="noreferrer"
-              className="px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-full sm:rounded-xl hover:bg-slate-50 transition-colors"
+              className="px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors"
             >
               Ekspor Excel (.xlsx)
             </a>
           </div>
         </div>
 
-        {/* 4 Official Tabs - Pill Segmented Control */}
-        <div className="inline-flex flex-wrap items-center bg-slate-200/60 p-1 rounded-full gap-1 max-w-full overflow-x-auto text-xs">
+        {/* 4 Official Tabs */}
+        <div className="inline-flex flex-wrap items-center bg-slate-100 border border-slate-200 p-0.5 rounded-md gap-0.5 max-w-full overflow-x-auto text-xs">
           <button
             onClick={() => handleTabChange('riwayat')}
-            className={`px-4 py-1.5 font-semibold rounded-full transition-all whitespace-nowrap cursor-pointer ${
+            className={`min-h-[40px] sm:min-h-[34px] px-3.5 py-1.5 font-semibold rounded transition-colors whitespace-nowrap cursor-pointer ${
               activeTab === 'riwayat'
-                ? 'bg-white text-[#1E40AF] shadow-xs'
+                ? 'bg-white text-[#1E40AF] shadow-2xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -316,9 +316,9 @@ export default function HistoryPage() {
           </button>
           <button
             onClick={() => handleTabChange('pemakaian')}
-            className={`px-4 py-1.5 font-semibold rounded-full transition-all whitespace-nowrap cursor-pointer ${
+            className={`min-h-[40px] sm:min-h-[34px] px-3.5 py-1.5 font-semibold rounded transition-colors whitespace-nowrap cursor-pointer ${
               activeTab === 'pemakaian'
-                ? 'bg-white text-[#1E40AF] shadow-xs'
+                ? 'bg-white text-[#1E40AF] shadow-2xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -326,9 +326,9 @@ export default function HistoryPage() {
           </button>
           <button
             onClick={() => handleTabChange('keterlambatan')}
-            className={`px-4 py-1.5 font-semibold rounded-full transition-all whitespace-nowrap cursor-pointer ${
+            className={`min-h-[40px] sm:min-h-[34px] px-3.5 py-1.5 font-semibold rounded transition-colors whitespace-nowrap cursor-pointer ${
               activeTab === 'keterlambatan'
-                ? 'bg-white text-[#1E40AF] shadow-xs'
+                ? 'bg-white text-[#1E40AF] shadow-2xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -336,9 +336,9 @@ export default function HistoryPage() {
           </button>
           <button
             onClick={() => handleTabChange('umur_pakai')}
-            className={`px-4 py-1.5 font-semibold rounded-full transition-all whitespace-nowrap cursor-pointer ${
+            className={`min-h-[40px] sm:min-h-[34px] px-3.5 py-1.5 font-semibold rounded transition-colors whitespace-nowrap cursor-pointer ${
               activeTab === 'umur_pakai'
-                ? 'bg-white text-[#1E40AF] shadow-xs'
+                ? 'bg-white text-[#1E40AF] shadow-2xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -366,7 +366,7 @@ export default function HistoryPage() {
                     ? 'Cari kode barang, nama, jenis...'
                     : 'Cari NIK atau nama pekerja...'
                 }
-                className="w-full min-h-[40px] sm:min-h-0 bg-white border border-slate-200 rounded-full px-4 py-1.5 text-xs text-slate-800 placeholder:text-slate-500 focus:outline-none focus:border-[#1E40AF]"
+                className="w-full min-h-[44px] sm:min-h-[36px] bg-white border border-slate-300 rounded-md px-3.5 py-1.5 text-xs text-slate-800 placeholder:text-slate-500 focus:outline-none focus:border-[#1E40AF]"
               />
             </div>
             {search && (

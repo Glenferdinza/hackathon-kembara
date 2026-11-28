@@ -13,7 +13,7 @@ const BarChartSection = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="bg-white border border-slate-200 rounded-xl p-4 h-[340px]" aria-hidden="true" />
+      <div className="bg-white border border-slate-200 rounded-lg p-4 h-[340px]" aria-hidden="true" />
     ),
   }
 );
@@ -22,7 +22,7 @@ const DonutChartSection = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="bg-white border border-slate-200 rounded-xl p-4 h-[340px]" aria-hidden="true" />
+      <div className="bg-white border border-slate-200 rounded-lg p-4 h-[340px]" aria-hidden="true" />
     ),
   }
 );
@@ -304,7 +304,7 @@ export default function DashboardPage() {
           <div className="flex items-center gap-2 w-full sm:w-auto shrink-0">
             <Link
               href="/loans"
-              className="flex-1 sm:flex-initial min-h-[42px] sm:min-h-0 px-4 py-2 sm:py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-[#1D4ED8] rounded-full sm:rounded-xl transition-colors inline-flex items-center justify-center sm:order-last whitespace-nowrap"
+              className="flex-1 sm:flex-initial min-h-[44px] sm:min-h-[36px] px-4 py-2 sm:py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-[#1D4ED8] rounded-md transition-colors inline-flex items-center justify-center sm:order-last whitespace-nowrap"
             >
               + Peminjaman Baru
             </Link>
@@ -315,7 +315,7 @@ export default function DashboardPage() {
             <button
               type="button"
               onClick={() => setIsImportOpen(true)}
-              className="hidden sm:inline-flex items-center px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
+              className="hidden sm:inline-flex items-center px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
             >
               Impor XLSX
             </button>
@@ -323,7 +323,7 @@ export default function DashboardPage() {
             <button
               type="button"
               onClick={() => setIsExportOpen(true)}
-              className="hidden sm:inline-flex items-center px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
+              className="hidden sm:inline-flex items-center px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
             >
               Ekspor XLSX
             </button>
@@ -335,19 +335,19 @@ export default function DashboardPage() {
                 onClick={() => setMobileMoreOpen((prev) => !prev)}
                 aria-expanded={mobileMoreOpen}
                 aria-label="Menu Impor dan Ekspor XLSX"
-                className="min-w-[42px] min-h-[42px] inline-flex items-center justify-center bg-white border border-slate-200/90 text-slate-700 hover:bg-slate-50 rounded-full transition-colors cursor-pointer"
+                className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 rounded-md transition-colors cursor-pointer"
               >
                 <MoreHorizontal className="w-5 h-5" aria-hidden="true" />
               </button>
               {mobileMoreOpen && (
-                <div className="absolute right-0 top-full mt-2 w-44 bg-white border border-slate-200 rounded-2xl shadow-lg py-1.5 z-40 overflow-hidden">
+                <div className="absolute right-0 top-full mt-2 w-44 bg-white border border-slate-200 rounded-lg shadow-lg py-1 z-40 overflow-hidden">
                   <button
                     type="button"
                     onClick={() => {
                       setMobileMoreOpen(false);
                       setIsImportOpen(true);
                     }}
-                    className="w-full text-left px-4 py-2.5 text-xs font-medium text-slate-800 hover:bg-slate-50 cursor-pointer"
+                    className="w-full min-h-[44px] text-left px-4 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 cursor-pointer"
                   >
                     Impor XLSX
                   </button>
@@ -357,7 +357,7 @@ export default function DashboardPage() {
                       setMobileMoreOpen(false);
                       setIsExportOpen(true);
                     }}
-                    className="w-full text-left px-4 py-2.5 text-xs font-medium text-slate-800 hover:bg-slate-50 cursor-pointer"
+                    className="w-full min-h-[44px] text-left px-4 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 cursor-pointer"
                   >
                     Ekspor XLSX
                   </button>
@@ -375,7 +375,7 @@ export default function DashboardPage() {
 
         {/* 3. Visualisasi Grafik Komposisi & Stok */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 sm:gap-4">
-          <div className="lg:col-span-7 min-w-0 bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-4 sm:p-5">
+          <div className="lg:col-span-7 min-w-0 bg-white border border-slate-200 rounded-lg p-4 sm:p-5">
             {loading && !data ? (
               <div className="space-y-4 py-2" aria-busy="true" aria-label="Memuat grafik stok kategori">
                 <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
@@ -394,7 +394,7 @@ export default function DashboardPage() {
               <BarChartSection data={barChartData} />
             )}
           </div>
-          <div className="lg:col-span-5 min-w-0 bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-4 sm:p-5">
+          <div className="lg:col-span-5 min-w-0 bg-white border border-slate-200 rounded-lg p-4 sm:p-5">
             {loading && !data ? (
               <div className="space-y-4 py-2" aria-busy="true" aria-label="Memuat grafik komposisi fisik">
                 <div className="h-4 w-40 bg-slate-100 rounded-md" />
@@ -430,7 +430,7 @@ export default function DashboardPage() {
                     ? 'PERHATIAN'
                     : 'INFO';
                 return (
-                  <div key={act.id} className="bg-white border border-slate-200/80 rounded-2xl shadow-xs p-4 space-y-2 text-xs">
+                  <div key={act.id} className="bg-white border border-slate-200 rounded-lg p-4 space-y-2 text-xs">
                     <div className="flex items-center justify-between gap-2">
                       <span
                         className={`text-[11px] font-bold uppercase ${
@@ -445,7 +445,7 @@ export default function DashboardPage() {
                       </span>
                       <Link
                         href={act.link}
-                        className="min-h-[36px] inline-flex items-center gap-1 px-3.5 py-1.5 text-xs font-semibold text-[#1E40AF] bg-[#EFF6FF] hover:bg-[#1E40AF] hover:text-white rounded-full transition-colors"
+                        className="min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-[#1E40AF] bg-white border border-slate-200 hover:border-[#1E40AF] rounded-md transition-colors"
                       >
                         <span>Tindak Lanjuti</span>
                         <span aria-hidden="true">&rarr;</span>
@@ -459,7 +459,7 @@ export default function DashboardPage() {
             </div>
 
             {/* Desktop Table (>= 768px) */}
-            <div className="hidden md:block overflow-x-auto border border-slate-200/80 rounded-2xl shadow-xs bg-white">
+            <div className="hidden md:block overflow-x-auto border border-slate-200 rounded-lg bg-white">
               <table className="w-full text-left text-xs min-w-[760px]">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50 text-slate-600 font-semibold font-heading">
@@ -519,13 +519,13 @@ export default function DashboardPage() {
 
         {/* 5. Tab Operasional: Stok, Pinjaman Aktif, dan Log Notifikasi */}
         <div className="pt-2 space-y-3">
-          <div className="inline-flex flex-wrap items-center bg-slate-200/60 p-1 rounded-full gap-1">
+          <div className="inline-flex flex-wrap items-center bg-slate-100 border border-slate-200 p-0.5 rounded-md gap-0.5">
             <button
               type="button"
               onClick={() => setActiveTab('STOCK')}
-              className={`px-4 py-2 text-xs font-semibold rounded-full transition-all cursor-pointer flex items-center gap-2 ${
+              className={`min-h-[40px] sm:min-h-[34px] px-3.5 py-1.5 text-xs font-semibold rounded transition-colors cursor-pointer flex items-center gap-2 ${
                 activeTab === 'STOCK'
-                  ? 'bg-white text-[#1E40AF] shadow-xs'
+                  ? 'bg-white text-[#1E40AF] shadow-2xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -538,9 +538,9 @@ export default function DashboardPage() {
             <button
               type="button"
               onClick={() => setActiveTab('LOANS')}
-              className={`px-4 py-2 text-xs font-semibold rounded-full transition-all cursor-pointer flex items-center gap-1.5 ${
+              className={`min-h-[40px] sm:min-h-[34px] px-3.5 py-1.5 text-xs font-semibold rounded transition-colors cursor-pointer flex items-center gap-1.5 ${
                 activeTab === 'LOANS'
-                  ? 'bg-white text-[#1E40AF] shadow-xs'
+                  ? 'bg-white text-[#1E40AF] shadow-2xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -553,9 +553,9 @@ export default function DashboardPage() {
             <button
               type="button"
               onClick={() => setActiveTab('NOTIF')}
-              className={`px-4 py-2 text-xs font-semibold rounded-full transition-all cursor-pointer flex items-center gap-1.5 ${
+              className={`min-h-[40px] sm:min-h-[34px] px-3.5 py-1.5 text-xs font-semibold rounded transition-colors cursor-pointer flex items-center gap-1.5 ${
                 activeTab === 'NOTIF'
-                  ? 'bg-white text-[#1E40AF] shadow-xs'
+                  ? 'bg-white text-[#1E40AF] shadow-2xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -571,7 +571,7 @@ export default function DashboardPage() {
           {/* TAB 1: STOK BARANG */}
           {activeTab === 'STOCK' && (
             <div className="space-y-3">
-              <div className="border border-slate-200/80 rounded-2xl shadow-xs bg-white overflow-hidden">
+              <div className="border border-slate-200 rounded-lg bg-white overflow-hidden">
               <div className="px-3.5 sm:px-4 py-3 border-b border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs bg-white">
                 <div className="w-full sm:max-w-xs">
                   <input
@@ -760,7 +760,7 @@ export default function DashboardPage() {
           {/* TAB 2: SEDANG DIPINJAM & PERPANJANG */}
           {activeTab === 'LOANS' && (
             <div className="space-y-3">
-              <div className="border border-slate-200/80 rounded-2xl shadow-xs bg-white overflow-hidden">
+              <div className="border border-slate-200 rounded-lg bg-white overflow-hidden">
                 {upcomingLoans.length === 0 ? (
                   <EmptyState
                     title="Tidak Ada Pinjaman Berjalan"
@@ -969,7 +969,7 @@ export default function DashboardPage() {
           {/* TAB 3: LOG NOTIFIKASI SISTEM */}
           {activeTab === 'NOTIF' && (
             <div className="space-y-3">
-              <div className="border border-slate-200/80 rounded-2xl shadow-xs bg-white overflow-hidden">
+              <div className="border border-slate-200 rounded-lg bg-white overflow-hidden">
                 {notifications.length === 0 ? (
                   <EmptyState
                     title="Tidak Ada Catatan Notifikasi"
@@ -1101,7 +1101,7 @@ export default function DashboardPage() {
       {/* Modal Perpanjang Tenggat (Clean Enterprise Design, No thick accent clash) */}
       {extendingLoan && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50"
           onClick={() => setExtendingLoan(null)}
         >
           <div

@@ -337,7 +337,7 @@ export default function MasterInventoryPage() {
             <button
               type="button"
               onClick={handleOpenAdd}
-              className="w-full sm:w-auto min-h-[42px] sm:min-h-0 px-4 py-2 sm:py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-[#1D4ED8] rounded-full sm:rounded-xl transition-colors inline-flex items-center justify-center sm:order-last whitespace-nowrap cursor-pointer"
+              className="w-full sm:w-auto min-h-[44px] sm:min-h-[36px] px-4 py-2 sm:py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-[#1D4ED8] rounded-md transition-colors inline-flex items-center justify-center sm:order-last whitespace-nowrap cursor-pointer"
             >
               + Tambah Inventaris
             </button>
@@ -347,7 +347,7 @@ export default function MasterInventoryPage() {
               <button
                 type="button"
                 onClick={() => setIsImportOpen(true)}
-                className="flex-1 sm:flex-initial min-h-[40px] sm:min-h-0 px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-full sm:rounded-xl hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
+                className="flex-1 sm:flex-initial min-h-[44px] sm:min-h-[36px] px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
               >
                 Impor Excel
               </button>
@@ -355,7 +355,7 @@ export default function MasterInventoryPage() {
               <button
                 type="button"
                 onClick={() => window.open('/api/excel/export?type=inventories', '_blank')}
-                className="flex-1 sm:flex-initial min-h-[40px] sm:min-h-0 px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-full sm:rounded-xl hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
+                className="flex-1 sm:flex-initial min-h-[44px] sm:min-h-[36px] px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
               >
                 Ekspor Excel
               </button>
@@ -364,7 +364,7 @@ export default function MasterInventoryPage() {
         </div>
 
         {/* Unified Card: Filter Toolbar + Mobile Cards / Desktop Table */}
-        <div className="bg-white border border-slate-200/80 rounded-2xl shadow-xs overflow-hidden">
+        <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
           <div className="px-4 py-3 border-b border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3 bg-white">
             <div className="w-full sm:max-w-xs relative">
               <input
@@ -372,7 +372,7 @@ export default function MasterInventoryPage() {
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
                 placeholder="Cari kode, nama, serial number..."
-                className="w-full min-h-[40px] sm:min-h-0 bg-[#F4F6FA] border border-slate-200/80 rounded-full px-3.5 py-1.5 text-xs text-slate-800 placeholder-slate-500 focus:outline-none focus:border-[#1E40AF] focus:bg-white transition-colors"
+                className="w-full min-h-[44px] sm:min-h-[36px] bg-white border border-slate-300 rounded-md px-3.5 py-1.5 text-xs text-slate-800 placeholder-slate-500 focus:outline-none focus:border-[#1E40AF] transition-colors"
               />
               {isFetching && (
                 <span className="absolute right-3 top-2 text-[11px] text-slate-600 font-semibold">
@@ -633,7 +633,7 @@ export default function MasterInventoryPage() {
       {/* Modal Add / Edit Inventaris - Clean Enterprise Precision Form */}
       {isAddOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs animate-in fade-in duration-150"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50"
           onClick={() => setIsAddOpen(false)}
         >
           <div
@@ -840,7 +840,7 @@ export default function MasterInventoryPage() {
       {/* Modal Detail & Histori Inventaris */}
       {detailInv && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs animate-in fade-in duration-150"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50"
           onClick={() => setDetailInv(null)}
         >
           <div

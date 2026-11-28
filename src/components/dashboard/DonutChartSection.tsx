@@ -80,7 +80,7 @@ export function DonutChartSection({ data }: DonutChartSectionProps) {
     <div className="w-full flex flex-col justify-between">
       <div className="pb-2.5 border-b border-slate-200 flex items-start justify-between gap-2">
         <div>
-          <h2 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
+          <h2 className="text-xs font-semibold font-heading text-slate-900">
             Komposisi Fisik Barang
           </h2>
           <p className="text-[11px] text-slate-500">

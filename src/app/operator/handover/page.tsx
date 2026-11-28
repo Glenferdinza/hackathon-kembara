@@ -324,14 +324,14 @@ export default function OperatorHandoverPage() {
           </div>
           <Link
             href="/operator"
-            className="min-h-[40px] sm:min-h-0 inline-flex items-center px-3.5 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-full self-start sm:self-auto transition-colors"
+            className="min-h-[44px] sm:min-h-[36px] inline-flex items-center px-3.5 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md self-start sm:self-auto transition-colors"
           >
             &larr; Kembali ke Beranda
           </Link>
         </div>
 
         {/* Formulir Pengalihan Shift */}
-        <div className="bg-white border border-slate-200/80 rounded-2xl shadow-xs p-4 sm:p-5 space-y-4">
+        <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 space-y-4">
           <h2 className="text-sm font-semibold font-heading text-slate-900 pb-2.5 border-b border-slate-100">
             Formulir Serah Terima Shift
           </h2>
@@ -472,7 +472,7 @@ export default function OperatorHandoverPage() {
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-6 py-2.5 font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-full transition-colors disabled:opacity-50 cursor-pointer"
+                  className="w-full sm:w-auto min-h-[44px] sm:min-h-[38px] px-5 py-2 font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-md transition-colors disabled:opacity-50 cursor-pointer"
                 >
                   {submitting ? 'Mengirim ke Waiting List...' : 'Kirim Pengalihan ke Shift Berikutnya'}
                 </button>
@@ -482,7 +482,7 @@ export default function OperatorHandoverPage() {
         </div>
 
         {/* Tabel Riwayat Pengalihan Shift */}
-        <div className="bg-white border border-slate-200/80 rounded-2xl shadow-xs overflow-hidden">
+        <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
           <div className="px-4 py-3 bg-white border-b border-slate-100">
             <h2 className="text-sm font-semibold font-heading text-slate-900">
               Riwayat Pengalihan Shift Terkait Anda
@@ -534,7 +534,7 @@ export default function OperatorHandoverPage() {
                         <button
                           type="button"
                           onClick={() => handleCancelHandover(h.id)}
-                          className="min-h-[40px] sm:min-h-0 px-4 py-1.5 text-xs font-semibold text-[#991B1B] bg-red-50 hover:bg-red-100 rounded-full cursor-pointer transition-colors"
+                          className="min-h-[44px] sm:min-h-[36px] px-4 py-1.5 text-xs font-semibold text-[#991B1B] bg-white border border-red-200 hover:bg-red-50 rounded-md cursor-pointer transition-colors"
                         >
                           Batalkan Pengalihan
                         </button>

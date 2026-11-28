@@ -243,7 +243,7 @@ export default function OperatorDashboardPage() {
             disabled={loading}
             aria-label="Muat ulang ringkasan status"
             title="Muat ulang status"
-            className="min-w-[44px] min-h-[44px] sm:min-w-[38px] sm:min-h-[38px] inline-flex items-center justify-center bg-white border border-slate-200/90 hover:bg-slate-50 text-slate-700 rounded-full transition-colors cursor-pointer disabled:opacity-50 shrink-0 shadow-xs"
+            className="min-w-[44px] min-h-[44px] sm:min-w-[38px] sm:min-h-[38px] inline-flex items-center justify-center bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-md transition-colors cursor-pointer disabled:opacity-50 shrink-0"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
@@ -251,19 +251,19 @@ export default function OperatorDashboardPage() {
 
         {/* Ringkasan Status Terpisah (Desktop terintegrasi, Mobile rapi 3 kartu ringan) */}
         <div className="grid grid-cols-3 gap-2.5 sm:gap-3.5">
-          <div className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3.5 sm:p-4">
+          <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-4">
             <div className="text-[11px] sm:text-xs font-medium text-slate-600 truncate">Alat Dipegang</div>
             <div className="text-xl sm:text-2xl font-semibold font-heading text-slate-900 tabular-nums mt-1 leading-none">
               {loading ? '—' : heldItemsCount}
             </div>
           </div>
-          <div className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3.5 sm:p-4">
+          <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-4">
             <div className="text-[11px] sm:text-xs font-medium text-slate-600 truncate">Menunggu Loket</div>
             <div className="text-xl sm:text-2xl font-semibold font-heading text-[#1E40AF] tabular-nums mt-1 leading-none">
               {loading ? '—' : waitingAdminCount}
             </div>
           </div>
-          <div className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3.5 sm:p-4">
+          <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-4">
             <div className="text-[11px] sm:text-xs font-medium text-slate-600 truncate">Proses Kembali</div>
             <div className="text-xl sm:text-2xl font-semibold font-heading text-slate-900 tabular-nums mt-1 leading-none">
               {loading ? '—' : pendingReturnCount}
@@ -278,7 +278,7 @@ export default function OperatorDashboardPage() {
               <h2 className="text-sm font-semibold font-heading text-slate-900">
                 Perlu Konfirmasi Anda
               </h2>
-              <span className="px-2.5 py-0.5 rounded-full bg-[#FFFBEB] text-[11px] font-semibold text-[#92400E] tabular-nums">
+              <span className="px-2 py-0.5 rounded bg-[#FFFBEB] border border-amber-200 text-[11px] font-semibold text-[#92400E] tabular-nums">
                 {urgentActionCount} menunggu
               </span>
             </div>
@@ -287,11 +287,11 @@ export default function OperatorDashboardPage() {
               {readyRequests.map((req) => (
                 <div
                   key={req.id}
-                  className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 text-xs"
+                  className="bg-white border border-slate-200 rounded-lg p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 text-xs"
                 >
                   <div className="space-y-1.5 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="px-2.5 py-0.5 rounded-full bg-[#EFF6FF] text-[11px] font-semibold text-[#1E40AF]">
+                      <span className="text-[11px] font-semibold text-[#1E40AF]">
                         Siap Diambil
                       </span>
                       <span className="font-mono font-semibold text-slate-700">{req.requestNumber}</span>
@@ -315,7 +315,7 @@ export default function OperatorDashboardPage() {
                       type="button"
                       disabled={processingId === req.id}
                       onClick={() => handleRequestAction(req.id, 'OPERATOR_REJECT')}
-                      className="flex-1 lg:flex-initial min-h-[42px] sm:min-h-0 px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200/80 rounded-full cursor-pointer disabled:opacity-50 transition-colors"
+                      className="flex-1 lg:flex-initial min-h-[44px] sm:min-h-[36px] px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md cursor-pointer disabled:opacity-50 transition-colors"
                     >
                       Tolak
                     </button>
@@ -323,7 +323,7 @@ export default function OperatorDashboardPage() {
                       type="button"
                       disabled={processingId === req.id}
                       onClick={() => handleRequestAction(req.id, 'OPERATOR_ACCEPT')}
-                      className="flex-1 lg:flex-initial min-h-[42px] sm:min-h-0 px-5 py-2 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-full cursor-pointer disabled:opacity-50 transition-colors"
+                      className="flex-1 lg:flex-initial min-h-[44px] sm:min-h-[36px] px-5 py-2 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-md cursor-pointer disabled:opacity-50 transition-colors"
                     >
                       {processingId === req.id ? 'Memproses...' : 'Terima Barang'}
                     </button>
@@ -334,11 +334,11 @@ export default function OperatorDashboardPage() {
               {incomingHandovers.map((hov) => (
                 <div
                   key={hov.id}
-                  className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 text-xs"
+                  className="bg-white border border-slate-200 rounded-lg p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 text-xs"
                 >
                   <div className="space-y-1.5 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="px-2.5 py-0.5 rounded-full bg-[#FFFBEB] text-[11px] font-semibold text-[#92400E]">
+                      <span className="text-[11px] font-semibold text-[#92400E]">
                         Oper Shift Masuk
                       </span>
                       <span className="font-mono font-semibold text-slate-700">{hov.handoverNumber}</span>
@@ -368,7 +368,7 @@ export default function OperatorDashboardPage() {
                       <button
                         type="button"
                         onClick={() => setPreviewProofImage(hov.proofImageData || null)}
-                        className="min-h-[42px] sm:min-h-0 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200/80 rounded-full cursor-pointer transition-colors"
+                        className="min-h-[44px] sm:min-h-[36px] px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md cursor-pointer transition-colors"
                       >
                         Lihat Foto
                       </button>
@@ -377,7 +377,7 @@ export default function OperatorDashboardPage() {
                       type="button"
                       disabled={processingId === hov.id}
                       onClick={() => handleHandoverAction(hov.id, 'REJECT')}
-                      className="flex-1 sm:flex-initial min-h-[42px] sm:min-h-0 px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200/80 rounded-full cursor-pointer disabled:opacity-50 transition-colors"
+                      className="flex-1 sm:flex-initial min-h-[44px] sm:min-h-[36px] px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md cursor-pointer disabled:opacity-50 transition-colors"
                     >
                       Tolak
                     </button>
@@ -385,7 +385,7 @@ export default function OperatorDashboardPage() {
                       type="button"
                       disabled={processingId === hov.id}
                       onClick={() => handleHandoverAction(hov.id, 'ACCEPT')}
-                      className="flex-1 sm:flex-initial min-h-[42px] sm:min-h-0 px-5 py-2 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-full cursor-pointer disabled:opacity-50 transition-colors"
+                      className="flex-1 sm:flex-initial min-h-[44px] sm:min-h-[36px] px-5 py-2 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-md cursor-pointer disabled:opacity-50 transition-colors"
                     >
                       {processingId === hov.id ? 'Memproses...' : 'Terima Hak Pinjam'}
                     </button>
@@ -404,19 +404,19 @@ export default function OperatorDashboardPage() {
             </h2>
             <Link
               href="/operator/request"
-              className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#EFF6FF] hover:bg-blue-100 text-xs font-semibold text-[#1E40AF] transition-colors"
+              className="inline-flex items-center gap-1 min-h-[36px] px-3 py-1 rounded-md bg-white border border-slate-200 hover:border-[#1E40AF] text-xs font-semibold text-[#1E40AF] transition-colors"
             >
               + Pinjam Alat
             </Link>
           </div>
 
           {loading ? (
-            <div className="bg-white border border-slate-200/80 rounded-2xl p-4 space-y-3" aria-busy="true">
-              <div className="h-4 w-48 bg-slate-100 rounded-md" />
-              <div className="h-10 w-full bg-slate-100 rounded-xl" />
+            <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-3" aria-busy="true">
+              <div className="h-4 w-48 bg-slate-100 rounded" />
+              <div className="h-10 w-full bg-slate-100 rounded" />
             </div>
           ) : heldItems.length === 0 ? (
-            <div className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-5 text-center space-y-3">
+            <div className="bg-white border border-slate-200 rounded-lg p-5 text-center space-y-3">
               <div className="space-y-1">
                 <div className="text-sm font-semibold text-slate-900">
                   Belum Ada Perkakas Aktif di Tangan Anda
@@ -427,7 +427,7 @@ export default function OperatorDashboardPage() {
               </div>
               <Link
                 href="/operator/request"
-                className="inline-flex items-center justify-center min-h-[42px] px-5 py-2 rounded-full bg-[#1E40AF] hover:bg-blue-800 text-xs font-semibold text-white transition-colors"
+                className="inline-flex items-center justify-center min-h-[44px] px-5 py-2 rounded-md bg-[#1E40AF] hover:bg-blue-800 text-xs font-semibold text-white transition-colors"
               >
                 + Ajukan Peminjaman
               </Link>
@@ -444,13 +444,13 @@ export default function OperatorDashboardPage() {
                 return (
                   <div
                     key={item.id}
-                    className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                    className="bg-white border border-slate-200 rounded-lg p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
                   >
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-[13px] font-semibold text-slate-900">{itemName}</span>
                         {itemCode && (
-                          <span className="font-mono text-[11px] font-semibold text-[#1E40AF] bg-[#EFF6FF] px-2 py-0.5 rounded-full">
+                          <span className="font-mono text-[11px] font-semibold text-[#1E40AF] bg-[#EFF6FF] px-1.5 py-0.5 rounded">
                             {itemCode}
                           </span>
                         )}
@@ -483,13 +483,13 @@ export default function OperatorDashboardPage() {
                         <>
                           <Link
                             href={`/operator/handover?itemId=${encodeURIComponent(item.id)}`}
-                            className="flex-1 sm:flex-initial min-h-[40px] sm:min-h-0 inline-flex items-center justify-center px-3.5 py-2 sm:py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200/80 rounded-full transition-colors"
+                            className="flex-1 sm:flex-initial min-h-[44px] sm:min-h-[36px] inline-flex items-center justify-center px-3.5 py-2 sm:py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors"
                           >
                             Oper Shift
                           </Link>
                           <Link
                             href={`/operator/return?itemId=${encodeURIComponent(item.id)}`}
-                            className="flex-1 sm:flex-initial min-h-[40px] sm:min-h-0 inline-flex items-center justify-center px-4 py-2 sm:py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-full transition-colors"
+                            className="flex-1 sm:flex-initial min-h-[44px] sm:min-h-[36px] inline-flex items-center justify-center px-4 py-2 sm:py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-md transition-colors"
                           >
                             Kembalikan
                           </Link>
@@ -507,16 +507,14 @@ export default function OperatorDashboardPage() {
         <div className="hidden md:grid grid-cols-1 lg:grid-cols-3 gap-4">
           <Link
             href="/operator/request"
-            className="min-h-[172px] bg-white border border-slate-200/80 hover:border-[#1E40AF] rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-5 flex flex-col justify-between gap-4 transition-colors group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E40AF]"
+            className="min-h-[168px] bg-white border border-slate-200 hover:border-[#1E40AF] rounded-lg p-5 flex flex-col justify-between gap-4 transition-colors group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E40AF]"
           >
-            <div className="space-y-3">
+            <div className="space-y-2.5">
               <div className="flex items-start justify-between gap-3">
                 <h2 className="text-base font-bold font-heading text-slate-900 group-hover:text-[#1E40AF]">
                   Peminjaman Alat
                 </h2>
-                <span className="w-9 h-9 rounded-xl bg-[#EFF6FF] text-[#1E40AF] flex items-center justify-center shrink-0">
-                  <FilePlus2 className="w-5 h-5" aria-hidden="true" />
-                </span>
+                <FilePlus2 className="w-5 h-5 text-[#1E40AF] shrink-0" aria-hidden="true" />
               </div>
               <p className="text-[13px] text-slate-600 leading-relaxed max-w-[60ch]">
                 Pilih perkakas atau inventaris yang dibutuhkan, tentukan keperluan job order dan tenggat kembali, lalu kirim pengajuan ke loket Tool Room.
@@ -540,16 +538,14 @@ export default function OperatorDashboardPage() {
 
           <Link
             href="/operator/return"
-            className="min-h-[172px] bg-white border border-slate-200/80 hover:border-[#1E40AF] rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-5 flex flex-col justify-between gap-4 transition-colors group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E40AF]"
+            className="min-h-[168px] bg-white border border-slate-200 hover:border-[#1E40AF] rounded-lg p-5 flex flex-col justify-between gap-4 transition-colors group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E40AF]"
           >
-            <div className="space-y-3">
+            <div className="space-y-2.5">
               <div className="flex items-start justify-between gap-3">
                 <h2 className="text-base font-bold font-heading text-slate-900 group-hover:text-[#1E40AF]">
                   Pengembalian Alat
                 </h2>
-                <span className="w-9 h-9 rounded-xl bg-[#EFF6FF] text-[#1E40AF] flex items-center justify-center shrink-0">
-                  <RotateCcw className="w-5 h-5" aria-hidden="true" />
-                </span>
+                <RotateCcw className="w-5 h-5 text-[#1E40AF] shrink-0" aria-hidden="true" />
               </div>
               <p className="text-[13px] text-slate-600 leading-relaxed max-w-[60ch]">
                 Pilih atau pindai kode unit alat di tangan Anda, isi jam pemakaian riil serta kondisi fisik, lalu ajukan serah terima kembali ke loket Tool Room.
@@ -573,16 +569,14 @@ export default function OperatorDashboardPage() {
 
           <Link
             href="/operator/handover"
-            className="min-h-[172px] bg-white border border-slate-200/80 hover:border-[#1E40AF] rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-5 flex flex-col justify-between gap-4 transition-colors group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E40AF]"
+            className="min-h-[168px] bg-white border border-slate-200 hover:border-[#1E40AF] rounded-lg p-5 flex flex-col justify-between gap-4 transition-colors group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E40AF]"
           >
-            <div className="space-y-3">
+            <div className="space-y-2.5">
               <div className="flex items-start justify-between gap-3">
                 <h2 className="text-base font-bold font-heading text-slate-900 group-hover:text-[#1E40AF]">
                   Pergantian Shift
                 </h2>
-                <span className="w-9 h-9 rounded-xl bg-[#EFF6FF] text-[#1E40AF] flex items-center justify-center shrink-0">
-                  <ArrowLeftRight className="w-5 h-5" aria-hidden="true" />
-                </span>
+                <ArrowLeftRight className="w-5 h-5 text-[#1E40AF] shrink-0" aria-hidden="true" />
               </div>
               <p className="text-[13px] text-slate-600 leading-relaxed max-w-[60ch]">
                 Catat jam pemakaian shift Anda, unggah foto kondisi bila perlu, dan alihkan tanggung jawab alat langsung ke Operator shift berikutnya.

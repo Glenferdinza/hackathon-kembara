@@ -646,7 +646,7 @@ export default function LoansPage() {
           <div className="flex items-center gap-2 shrink-0">
             <Link
               href="/returns"
-              className="px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-full hover:bg-slate-50 transition-colors whitespace-nowrap"
+              className="min-h-[40px] sm:min-h-[34px] inline-flex items-center px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap"
             >
               Menu Pengembalian
             </Link>
@@ -655,7 +655,7 @@ export default function LoansPage() {
 
         {/* JIKA TRANSAKSI BARU SAJA SELESAI: Tampilkan Bukti Transaksi Saja (Tanpa Form di Bawahnya) */}
         {completedTx ? (
-          <div className="bg-white border border-slate-200/80 rounded-2xl shadow-xs p-5 space-y-4 text-xs">
+          <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4 text-xs">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
               <div>
                 <span className="text-[11px] font-semibold text-slate-500 block">
@@ -665,12 +665,12 @@ export default function LoansPage() {
                   No. Transaksi {completedTx.transactionNumber}
                 </h2>
               </div>
-              <span className="px-2.5 py-0.5 rounded-full bg-[#EFF6FF] text-xs font-semibold text-[#1E40AF]">
+              <span className="text-xs font-semibold text-[#1E40AF]">
                 Tercatat di Database
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 bg-[#F4F6FA] rounded-xl">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 bg-slate-50 border border-slate-200 rounded-md">
               <div>
                 <span className="text-[11px] text-slate-500 block">Penanggung Jawab Peminjaman</span>
                 <span className="font-bold text-slate-900 text-xs">
@@ -712,14 +712,14 @@ export default function LoansPage() {
             <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
               <Link
                 href="/returns"
-                className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200/80 rounded-full transition-colors"
+                className="min-h-[40px] sm:min-h-[36px] inline-flex items-center px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors"
               >
                 Lihat Daftar Pengembalian
               </Link>
               <button
                 type="button"
                 onClick={handleStartNewTransaction}
-                className="px-5 py-2 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-full transition-colors cursor-pointer"
+                className="min-h-[40px] sm:min-h-[36px] px-4 py-2 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-md transition-colors cursor-pointer"
               >
                 + Buat Peminjaman Baru
               </button>
@@ -727,7 +727,7 @@ export default function LoansPage() {
           </div>
         ) : (
           /* SATU KARTU FORMULIR FOKUS (Berpindah Layar dengan Lanjut / Kembali) */
-          <div className="bg-white border border-slate-200/80 rounded-2xl shadow-xs p-4 sm:p-5 space-y-4">
+          <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 space-y-4">
             {/* LAYAR 1: PENANGGUNG JAWAB PEMINJAMAN (1 ORANG) */}
             {currentView === 'PIC' && (
               <div className="space-y-4">
@@ -957,7 +957,7 @@ export default function LoansPage() {
                                     type="button"
                                     onClick={() => handleAddItem(item, activeCatalogTab)}
                                     disabled={selectedQty >= item.availableStock}
-                                    className="min-h-[42px] min-w-[96px] px-3.5 py-2 text-xs font-semibold rounded-full border border-[#1E40AF] bg-blue-50 text-[#1E40AF] hover:bg-blue-100 disabled:opacity-60 disabled:cursor-not-allowed transition-colors cursor-pointer tabular-nums"
+                                    className="min-h-[44px] min-w-[96px] px-3.5 py-2 text-xs font-semibold rounded-md border border-[#1E40AF] bg-blue-50 text-[#1E40AF] hover:bg-blue-100 disabled:opacity-60 disabled:cursor-not-allowed transition-colors cursor-pointer tabular-nums"
                                   >
                                     Terpilih ({selectedQty}) +
                                   </button>
@@ -966,7 +966,7 @@ export default function LoansPage() {
                                     type="button"
                                     onClick={() => handleAddItem(item, activeCatalogTab)}
                                     disabled={item.availableStock <= 0}
-                                    className={`min-h-[42px] min-w-[80px] px-3.5 py-2 text-xs font-semibold rounded-full transition-colors cursor-pointer ${
+                                    className={`min-h-[44px] min-w-[80px] px-3.5 py-2 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
                                       item.availableStock <= 0
                                         ? 'bg-slate-100 text-slate-500 cursor-not-allowed'
                                         : 'text-white bg-[#1E40AF] hover:bg-blue-800'
@@ -1021,7 +1021,7 @@ export default function LoansPage() {
                                         type="button"
                                         onClick={() => handleAddItem(item, activeCatalogTab)}
                                         disabled={selectedQty >= item.availableStock}
-                                        className="px-3 py-1.5 text-xs font-semibold rounded-full border border-[#1E40AF] bg-blue-50 text-[#1E40AF] hover:bg-blue-100 disabled:opacity-60 disabled:cursor-not-allowed transition-colors cursor-pointer tabular-nums"
+                                        className="px-3 py-1.5 text-xs font-semibold rounded-md border border-[#1E40AF] bg-blue-50 text-[#1E40AF] hover:bg-blue-100 disabled:opacity-60 disabled:cursor-not-allowed transition-colors cursor-pointer tabular-nums"
                                       >
                                         Terpilih ({selectedQty}) +
                                       </button>
@@ -1030,7 +1030,7 @@ export default function LoansPage() {
                                         type="button"
                                         onClick={() => handleAddItem(item, activeCatalogTab)}
                                         disabled={item.availableStock <= 0}
-                                        className={`px-3.5 py-1.5 text-xs font-semibold rounded-full transition-colors cursor-pointer ${
+                                        className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
                                           item.availableStock <= 0
                                             ? 'bg-slate-100 text-slate-500 cursor-not-allowed'
                                             : 'text-white bg-[#1E40AF] hover:bg-blue-800'
@@ -1390,7 +1390,7 @@ export default function LoansPage() {
       {/* MODAL PEMINDAI KARTU RFID & BARCODE KARYAWAN */}
       {isRfidModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50"
           onClick={() => setIsRfidModalOpen(false)}
         >
           <div
@@ -1467,7 +1467,7 @@ export default function LoansPage() {
       {/* MODAL CEPAT: TAMBAH KARYAWAN BARU JIKA BELUM ADA DI DAFTAR */}
       {isQuickAddEmpOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50"
           onClick={() => setIsQuickAddEmpOpen(false)}
         >
           <div

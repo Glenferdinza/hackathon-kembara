@@ -413,35 +413,28 @@ export function PushNotificationControl({ variant = 'compact' }: PushNotificatio
     return (
       <div className="pt-3 border-t border-slate-100 space-y-2">
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 min-w-0">
-            {isSubscribed ? (
-              <BellRing className="w-3.5 h-3.5 text-[#1E40AF] shrink-0" aria-hidden="true" />
-            ) : (
-              <BellOff className="w-3.5 h-3.5 text-slate-500 shrink-0" aria-hidden="true" />
-            )}
-            <span className="font-semibold text-slate-800 truncate">
-              Notifikasi Latar Belakang Perangkat
-            </span>
-          </div>
+          <span className="font-semibold text-slate-900 truncate">
+            Notifikasi Perangkat
+          </span>
 
           {supportState === 'ready' && !isSubscribed && (
             <button
               type="button"
               onClick={handleEnablePush}
               disabled={busy}
-              className="min-h-[36px] sm:min-h-0 px-3 py-1 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 disabled:bg-slate-300 rounded-lg cursor-pointer shrink-0"
+              className="min-h-[40px] sm:min-h-[34px] px-3 py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 disabled:bg-slate-300 rounded-md cursor-pointer shrink-0"
             >
               {busy ? 'Menghubungkan...' : 'Aktifkan'}
             </button>
           )}
 
           {supportState === 'ready' && isSubscribed && (
-            <div className="flex items-center gap-2.5 shrink-0">
+            <div className="flex items-center gap-3 shrink-0">
               <button
                 type="button"
                 onClick={handleTestPush}
                 disabled={busy}
-                className="text-xs font-semibold text-[#1E40AF] hover:underline cursor-pointer"
+                className="min-h-[40px] sm:min-h-[32px] px-2 text-xs font-semibold text-[#1E40AF] hover:underline cursor-pointer"
               >
                 Uji
               </button>
@@ -449,7 +442,7 @@ export function PushNotificationControl({ variant = 'compact' }: PushNotificatio
                 type="button"
                 onClick={handleDisablePush}
                 disabled={busy}
-                className="text-xs font-medium text-slate-600 hover:text-slate-900 hover:underline cursor-pointer"
+                className="min-h-[40px] sm:min-h-[32px] px-2 text-xs font-medium text-slate-600 hover:text-slate-900 hover:underline cursor-pointer"
               >
                 Matikan
               </button>
@@ -467,10 +460,10 @@ export function PushNotificationControl({ variant = 'compact' }: PushNotificatio
             : supportState === 'ios-needs-install'
             ? 'Pada iPhone/iPad, pasang aplikasi ke Layar Utama (Add to Home Screen) terlebih dahulu untuk mengaktifkan notifikasi.'
             : supportState === 'denied'
-            ? 'Izin notifikasi diblokir pada pengaturan browser Anda. Ubah izin Notifikasi menjadi Izinkan melalui ikon gembok di sebelah alamat URL, lalu muat ulang halaman.'
+            ? 'Izin notifikasi diblokir di browser. Ubah izin Notifikasi menjadi Izinkan dari ikon pengaturan situs, lalu muat ulang.'
             : isSubscribed
             ? 'Status Aktif. Notifikasi akan tetap masuk ke perangkat Anda meski aplikasi ditutup.'
-            : 'Status Nonaktif. Klik Aktifkan jika ingin menerima pemberitahuan real-time di perangkat ini.'}
+            : 'Status Nonaktif. Aktifkan untuk menerima pemberitahuan real-time di perangkat ini.'}
         </p>
       </div>
     );

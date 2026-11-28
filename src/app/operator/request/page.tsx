@@ -358,18 +358,18 @@ export default function OperatorRequestPage() {
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
           {/* Katalog Barang (Kiri - 7 kolom) */}
-          <div className="lg:col-span-7 min-w-0 bg-white border border-slate-200/80 rounded-2xl shadow-xs p-3.5 sm:p-4 space-y-3">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3 border-b border-slate-100">
-              <div className="inline-flex items-center bg-slate-200/60 p-1 rounded-full gap-1 self-start">
+          <div className="lg:col-span-7 min-w-0 bg-white border border-slate-200 rounded-lg p-3.5 sm:p-4 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3 border-b border-slate-200">
+              <div className="inline-flex items-center bg-slate-100 border border-slate-200 p-0.5 rounded-md gap-0.5 self-start">
                 <button
                   type="button"
                   onClick={() => {
                     setActiveTab('TOOL');
                     setPage(1);
                   }}
-                  className={`min-h-[36px] sm:min-h-0 px-3.5 py-1.5 text-xs font-semibold rounded-full cursor-pointer transition-all ${
+                  className={`min-h-[40px] sm:min-h-[32px] px-3.5 py-1.5 text-xs font-semibold rounded cursor-pointer transition-colors ${
                     activeTab === 'TOOL'
-                      ? 'bg-white text-[#1E40AF] shadow-xs'
+                      ? 'bg-white text-[#1E40AF] shadow-2xs'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
@@ -381,9 +381,9 @@ export default function OperatorRequestPage() {
                     setActiveTab('INVENTORY');
                     setPage(1);
                   }}
-                  className={`min-h-[36px] sm:min-h-0 px-3.5 py-1.5 text-xs font-semibold rounded-full cursor-pointer transition-all ${
+                  className={`min-h-[40px] sm:min-h-[32px] px-3.5 py-1.5 text-xs font-semibold rounded cursor-pointer transition-colors ${
                     activeTab === 'INVENTORY'
-                      ? 'bg-white text-[#1E40AF] shadow-xs'
+                      ? 'bg-white text-[#1E40AF] shadow-2xs'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
@@ -399,7 +399,7 @@ export default function OperatorRequestPage() {
                   setPage(1);
                 }}
                 placeholder="Cari kode, nama, rak..."
-                className="sm:w-56 bg-[#F4F6FA] border border-slate-200/80 rounded-full px-3.5 py-2 sm:py-1.5 text-xs text-slate-900 placeholder:text-slate-500 focus:outline-none focus:bg-white focus:border-[#1E40AF] transition-colors"
+                className="sm:w-56 min-h-[44px] sm:min-h-[36px] bg-white border border-slate-300 rounded-md px-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#1E40AF] transition-colors"
               />
             </div>
 
@@ -412,7 +412,7 @@ export default function OperatorRequestPage() {
               />
             ) : (
               <>
-                {/* Mobile Card List (< 768px) - Shopify iOS capsule stepper */}
+                {/* Mobile Card List (< 768px) */}
                 <div className="md:hidden divide-y divide-slate-100">
                   {paginated.map((item) => {
                     const inCart = cart.find((c) => c.id === item.id && c.itemType === activeTab);
@@ -431,16 +431,16 @@ export default function OperatorRequestPage() {
                           </div>
                         </div>
                         {inCart ? (
-                          <div className="inline-flex items-center bg-[#EFF6FF] border border-[#1E40AF]/25 rounded-full p-0.5 gap-1 shrink-0">
+                          <div className="inline-flex items-center bg-slate-50 border border-slate-300 rounded-md p-0.5 gap-1 shrink-0">
                             <button
                               type="button"
                               onClick={() => handleQtyChange(item.id, activeTab, inCart.requestedQty - 1)}
                               aria-label={`Kurangi ${item.name}`}
-                              className="w-8 h-8 rounded-full bg-white text-slate-800 font-bold hover:bg-slate-50 cursor-pointer flex items-center justify-center"
+                              className="w-9 h-9 rounded bg-white border border-slate-200 text-slate-800 font-semibold hover:bg-slate-100 cursor-pointer flex items-center justify-center"
                             >
                               -
                             </button>
-                            <span className="min-w-[24px] text-center font-bold text-[#1E40AF] tabular-nums">
+                            <span className="min-w-[26px] text-center font-semibold text-[#1E40AF] tabular-nums">
                               {inCart.requestedQty}
                             </span>
                             <button
@@ -448,7 +448,7 @@ export default function OperatorRequestPage() {
                               disabled={inCart.requestedQty >= item.availableStock}
                               onClick={() => handleQtyChange(item.id, activeTab, inCart.requestedQty + 1)}
                               aria-label={`Tambah ${item.name}`}
-                              className="w-8 h-8 rounded-full bg-[#1E40AF] text-white font-bold hover:bg-blue-800 disabled:opacity-45 cursor-pointer flex items-center justify-center"
+                              className="w-9 h-9 rounded bg-[#1E40AF] text-white font-semibold hover:bg-blue-800 disabled:opacity-45 cursor-pointer flex items-center justify-center"
                             >
                               +
                             </button>
@@ -458,7 +458,7 @@ export default function OperatorRequestPage() {
                             type="button"
                             disabled={item.availableStock <= 0}
                             onClick={() => handleAddToCart(item, activeTab)}
-                            className="min-h-[40px] px-4 py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-full disabled:bg-slate-200 disabled:text-slate-500 cursor-pointer disabled:cursor-not-allowed shrink-0 transition-colors"
+                            className="min-h-[44px] px-4 py-2 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-md disabled:bg-slate-200 disabled:text-slate-500 cursor-pointer disabled:cursor-not-allowed shrink-0 transition-colors"
                           >
                             + Pilih
                           </button>
@@ -555,7 +555,7 @@ export default function OperatorRequestPage() {
           <form
             id="operator-request-cart"
             onSubmit={handleSubmitRequest}
-            className="lg:col-span-5 min-w-0 bg-white border border-slate-200/80 rounded-2xl shadow-xs p-4 space-y-4 text-xs"
+            className="lg:col-span-5 min-w-0 bg-white border border-slate-200 rounded-lg p-4 space-y-4 text-xs"
           >
             <div className="pb-2.5 border-b border-slate-100 flex items-center justify-between">
               <h2 className="text-sm font-semibold font-heading text-slate-900">
@@ -586,21 +586,21 @@ export default function OperatorRequestPage() {
                         {c.code} · {c.itemType}
                       </div>
                     </div>
-                    <div className="inline-flex items-center bg-slate-100 rounded-full p-0.5 gap-1 shrink-0">
+                    <div className="inline-flex items-center bg-slate-100 border border-slate-200 rounded-md p-0.5 gap-1 shrink-0">
                       <button
                         type="button"
                         onClick={() => handleQtyChange(c.id, c.itemType, c.requestedQty - 1)}
                         aria-label={`Kurangi ${c.name}`}
-                        className="w-8 h-8 sm:w-7 sm:h-7 rounded-full bg-white font-bold text-slate-700 hover:bg-slate-50 cursor-pointer flex items-center justify-center shadow-2xs"
+                        className="w-8 h-8 sm:w-7 sm:h-7 rounded bg-white font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer flex items-center justify-center"
                       >
                         -
                       </button>
-                      <span className="min-w-[24px] text-center font-bold tabular-nums">{c.requestedQty}</span>
+                      <span className="min-w-[24px] text-center font-semibold tabular-nums">{c.requestedQty}</span>
                       <button
                         type="button"
                         onClick={() => handleQtyChange(c.id, c.itemType, c.requestedQty + 1)}
                         aria-label={`Tambah ${c.name}`}
-                        className="w-8 h-8 sm:w-7 sm:h-7 rounded-full bg-white font-bold text-slate-700 hover:bg-slate-50 cursor-pointer flex items-center justify-center shadow-2xs"
+                        className="w-8 h-8 sm:w-7 sm:h-7 rounded bg-white font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer flex items-center justify-center"
                       >
                         +
                       </button>
@@ -620,7 +620,7 @@ export default function OperatorRequestPage() {
                 value={purpose}
                 onChange={(e) => setPurpose(e.target.value)}
                 placeholder="Contoh CNC Milling Makino V33i - Moulding Cavity"
-                className="w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-200 rounded-xl px-3.5 py-2 text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#1E40AF]"
+                className="w-full min-h-[44px] sm:min-h-[38px] bg-white border border-slate-300 rounded-md px-3 py-2 text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#1E40AF]"
               />
             </div>
 
@@ -638,10 +638,10 @@ export default function OperatorRequestPage() {
                     key={p.hours}
                     type="button"
                     onClick={() => applyDeadlinePreset(p.hours)}
-                    className={`min-h-[36px] sm:min-h-0 px-3 py-1 rounded-full text-[11px] font-semibold cursor-pointer transition-colors ${
+                    className={`min-h-[40px] sm:min-h-[32px] px-3 py-1 rounded-md text-[11px] font-semibold border cursor-pointer transition-colors ${
                       activePreset === p.hours
-                        ? 'bg-[#EFF6FF] text-[#1E40AF] ring-1 ring-[#1E40AF]/30'
-                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200/70'
+                        ? 'bg-[#EFF6FF] text-[#1E40AF] border-[#1E40AF]/40'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                     }`}
                   >
                     {p.label}
@@ -656,43 +656,41 @@ export default function OperatorRequestPage() {
                   setExpectedReturnDate(e.target.value);
                   setActivePreset(0);
                 }}
-                className="w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-200 rounded-xl px-3.5 py-2 tabular-nums focus:outline-none focus:border-[#1E40AF]"
+                className="w-full min-h-[44px] sm:min-h-[38px] bg-white border border-slate-300 rounded-md px-3 py-2 tabular-nums focus:outline-none focus:border-[#1E40AF]"
               />
             </div>
 
             <button
               type="submit"
               disabled={submitting || cart.length === 0}
-              className="w-full min-h-[44px] py-2.5 font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-full transition-colors disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed cursor-pointer"
+              className="w-full min-h-[44px] py-2.5 font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-md transition-colors disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed cursor-pointer"
             >
               {submitting ? 'Mengirim Request...' : 'Kirim Request ke Admin Tool Room'}
             </button>
           </form>
         </div>
 
-        {/* Mobile Sticky Request Bar above Floating Capsule Dock */}
+        {/* Mobile Sticky Request Bar above Docked Nav */}
         {cart.length > 0 && (
-          <div className="lg:hidden fixed inset-x-3 bottom-[78px] z-20 pointer-events-none">
-            <div className="pointer-events-auto max-w-md mx-auto bg-slate-900 text-white rounded-full shadow-lg px-4 py-2 flex items-center justify-between gap-3 text-xs">
-              <span className="font-semibold tabular-nums truncate">
-                {cart.length} jenis barang dipilih
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  document.getElementById('operator-request-cart')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                }}
-                className="px-3.5 py-1.5 rounded-full bg-[#1E40AF] hover:bg-blue-700 text-white font-semibold shrink-0 cursor-pointer"
-              >
-                Tinjau &amp; Kirim
-              </button>
-            </div>
+          <div className="lg:hidden fixed inset-x-0 bottom-[56px] z-20 bg-slate-900 text-white border-t border-slate-800 px-4 py-2.5 flex items-center justify-between gap-3 text-xs">
+            <span className="font-semibold tabular-nums truncate">
+              {cart.length} jenis barang dipilih
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                document.getElementById('operator-request-cart')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }}
+              className="min-h-[36px] px-3.5 py-1.5 rounded-md bg-[#1E40AF] hover:bg-blue-700 text-white font-semibold shrink-0 cursor-pointer"
+            >
+              Tinjau &amp; Kirim
+            </button>
           </div>
         )}
 
         {(readyRequests.length > 0 || waitingRequests.length > 0) && (
-          <div className="bg-white border border-slate-200/80 rounded-2xl shadow-xs overflow-hidden">
-            <div className="px-4 py-3 bg-white border-b border-slate-100">
+          <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+            <div className="px-4 py-3 bg-white border-b border-slate-200">
               <h2 className="text-sm font-semibold font-heading text-slate-900">
                 Antrean Request Peminjaman Anda ({readyRequests.length + waitingRequests.length})
               </h2>
@@ -706,7 +704,7 @@ export default function OperatorRequestPage() {
                 >
                   <div className="space-y-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="px-2.5 py-0.5 rounded-full bg-[#EFF6FF] text-[11px] font-semibold text-[#1E40AF]">Siap Diambil</span>
+                      <span className="text-[11px] font-semibold text-[#1E40AF]">Siap Diambil</span>
                       <span className="font-mono font-semibold text-slate-900">{req.requestNumber}</span>
                     </div>
                     <div className="text-slate-800">
@@ -725,7 +723,7 @@ export default function OperatorRequestPage() {
                   <div className="flex items-center gap-2 shrink-0">
                     <Link
                       href="/operator"
-                      className="min-h-[40px] sm:min-h-0 inline-flex items-center px-4 py-2 sm:py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-full transition-colors"
+                      className="min-h-[44px] sm:min-h-[36px] inline-flex items-center px-4 py-2 sm:py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-md transition-colors"
                     >
                       Konfirmasi di Beranda
                     </Link>
@@ -753,7 +751,7 @@ export default function OperatorRequestPage() {
                     type="button"
                     disabled={queueBusyId === wr.id}
                     onClick={() => handleCancelWaiting(wr.id, wr.requestNumber)}
-                    className="self-start sm:self-auto min-h-[40px] sm:min-h-0 px-4 py-1.5 text-xs font-semibold text-[#991B1B] bg-red-50 hover:bg-red-100 rounded-full cursor-pointer disabled:opacity-50 shrink-0 transition-colors"
+                    className="self-start sm:self-auto min-h-[44px] sm:min-h-[36px] px-4 py-1.5 text-xs font-semibold text-[#991B1B] bg-white border border-red-200 hover:bg-red-50 rounded-md cursor-pointer disabled:opacity-50 shrink-0 transition-colors"
                   >
                     {queueBusyId === wr.id ? 'Membatalkan...' : 'Batalkan'}
                   </button>

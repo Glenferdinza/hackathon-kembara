@@ -900,14 +900,14 @@ function ReturnsContent() {
         <RefreshButton onRefresh={fetchAllData} loading={loading} />
       </div>
 
-      {/* Tabs Operasional & Koreksi Admin - Pill Segmented Control */}
-      <div className="inline-flex flex-wrap items-center bg-slate-200/60 p-1 rounded-full gap-1 max-w-full overflow-x-auto text-xs">
+      {/* Tabs Operasional & Koreksi Admin */}
+      <div className="inline-flex flex-wrap items-center bg-slate-100 border border-slate-200 p-0.5 rounded-md gap-0.5 max-w-full overflow-x-auto text-xs">
         <button
           type="button"
           onClick={() => handleSelectTab('verify')}
-          className={`px-4 py-1.5 font-semibold rounded-full transition-all whitespace-nowrap cursor-pointer ${
+          className={`min-h-[40px] sm:min-h-[34px] px-3.5 py-1.5 font-semibold rounded transition-colors whitespace-nowrap cursor-pointer ${
             activeTab === 'verify'
-              ? 'bg-white text-[#1E40AF] shadow-xs'
+              ? 'bg-white text-[#1E40AF] shadow-2xs'
               : 'text-slate-600 hover:text-slate-900'
           }`}
         >
@@ -917,9 +917,9 @@ function ReturnsContent() {
         <button
           type="button"
           onClick={() => handleSelectTab('edit_returns')}
-          className={`px-4 py-1.5 font-semibold rounded-full transition-all whitespace-nowrap cursor-pointer ${
+          className={`min-h-[40px] sm:min-h-[34px] px-3.5 py-1.5 font-semibold rounded transition-colors whitespace-nowrap cursor-pointer ${
             activeTab === 'edit_returns'
-              ? 'bg-white text-[#1E40AF] shadow-xs'
+              ? 'bg-white text-[#1E40AF] shadow-2xs'
               : 'text-slate-600 hover:text-slate-900'
           }`}
         >
@@ -928,9 +928,9 @@ function ReturnsContent() {
         <button
           type="button"
           onClick={() => handleSelectTab('edit_loans')}
-          className={`px-4 py-1.5 font-semibold rounded-full transition-all whitespace-nowrap cursor-pointer ${
+          className={`min-h-[40px] sm:min-h-[34px] px-3.5 py-1.5 font-semibold rounded transition-colors whitespace-nowrap cursor-pointer ${
             activeTab === 'edit_loans'
-              ? 'bg-white text-[#1E40AF] shadow-xs'
+              ? 'bg-white text-[#1E40AF] shadow-2xs'
               : 'text-slate-600 hover:text-slate-900'
           }`}
         >
@@ -939,9 +939,9 @@ function ReturnsContent() {
         <button
           type="button"
           onClick={() => handleSelectTab('edit_handovers')}
-          className={`px-4 py-1.5 font-semibold rounded-full transition-all whitespace-nowrap cursor-pointer ${
+          className={`min-h-[40px] sm:min-h-[34px] px-3.5 py-1.5 font-semibold rounded transition-colors whitespace-nowrap cursor-pointer ${
             activeTab === 'edit_handovers'
-              ? 'bg-white text-[#1E40AF] shadow-xs'
+              ? 'bg-white text-[#1E40AF] shadow-2xs'
               : 'text-slate-600 hover:text-slate-900'
           }`}
         >
@@ -954,12 +954,12 @@ function ReturnsContent() {
         <div className="space-y-4">
           {/* Antrean Pengajuan Pengembalian dari Operator */}
           {pendingReturnQueue.length > 0 && (
-            <div className="bg-white border border-slate-200/80 rounded-2xl shadow-xs overflow-hidden">
-              <div className="px-4 py-3 bg-white border-b border-slate-100 flex items-center justify-between gap-2">
+            <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+              <div className="px-4 py-3 bg-white border-b border-slate-200 flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold font-heading text-slate-900">
                   Antrean Pengembalian dari Operator ({pendingReturnQueue.length})
                 </span>
-                <span className="px-2.5 py-0.5 rounded-full bg-[#FFFBEB] text-[11px] font-semibold text-[#92400E]">Menunggu Cek Fisik Loket</span>
+                <span className="text-[11px] font-semibold text-[#92400E]">Menunggu Cek Fisik Loket</span>
               </div>
               <div className="divide-y divide-slate-200">
                 {pendingReturnQueue.map((rr) => {

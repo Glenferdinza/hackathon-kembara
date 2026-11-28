@@ -264,14 +264,14 @@ export default function OperatorReturnPage() {
           </div>
           <Link
             href="/operator"
-            className="min-h-[40px] sm:min-h-0 inline-flex items-center px-3.5 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-full self-start sm:self-auto transition-colors"
+            className="min-h-[44px] sm:min-h-[36px] inline-flex items-center px-3.5 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md self-start sm:self-auto transition-colors"
           >
             &larr; Kembali ke Beranda
           </Link>
         </div>
 
         {/* Form Pengajuan Pengembalian */}
-        <div className="bg-white border border-slate-200/80 rounded-2xl shadow-xs p-4 sm:p-5 space-y-4">
+        <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 space-y-4">
           <h2 className="text-sm font-semibold font-heading text-slate-900 pb-2.5 border-b border-slate-100">
             Formulir Pengembalian Alat ke Tool Room
           </h2>
@@ -294,7 +294,7 @@ export default function OperatorReturnPage() {
                     <button
                       type="button"
                       onClick={() => setIsScannerOpen(true)}
-                      className="inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-0 px-3 py-1 text-xs sm:text-[11px] font-semibold text-[#1E40AF] bg-[#EFF6FF] hover:bg-blue-100 rounded-full cursor-pointer transition-colors"
+                      className="inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-[30px] px-2.5 py-1 text-xs sm:text-[11px] font-semibold text-[#1E40AF] bg-white border border-slate-200 hover:border-[#1E40AF] rounded-md cursor-pointer transition-colors"
                     >
                       <ScanBarcode className="w-3.5 h-3.5 shrink-0" />
                       <span>Scan Barcode</span>
@@ -346,7 +346,7 @@ export default function OperatorReturnPage() {
                     disabled={maxReturnQty <= 1}
                     value={quantity}
                     onChange={(e) => setQuantity(e.target.value)}
-                    className="w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-200 rounded-xl px-3.5 py-2 font-mono font-bold tabular-nums text-slate-900 disabled:bg-slate-100"
+                    className="w-full min-h-[44px] sm:min-h-[36px] bg-white border border-slate-300 rounded-md px-3 py-2 font-mono font-semibold tabular-nums text-slate-900 disabled:bg-slate-100"
                   />
                 </div>
               </div>
@@ -381,7 +381,7 @@ export default function OperatorReturnPage() {
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder="Contoh: Digunakan pada mesin CNC Makino, kondisi mata potong baik"
-                  className="w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-200 rounded-xl px-3.5 py-2 text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#1E40AF]"
+                  className="w-full min-h-[44px] sm:min-h-[36px] bg-white border border-slate-300 rounded-md px-3 py-2 text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#1E40AF]"
                 />
               </div>
 
@@ -389,7 +389,7 @@ export default function OperatorReturnPage() {
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-6 py-2.5 font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-full transition-colors disabled:opacity-50 cursor-pointer"
+                  className="w-full sm:w-auto min-h-[44px] sm:min-h-[38px] px-5 py-2 font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-md transition-colors disabled:opacity-50 cursor-pointer"
                 >
                   {submitting ? 'Mengirim ke Loket...' : 'Kirim Pengajuan Pengembalian'}
                 </button>
@@ -399,7 +399,7 @@ export default function OperatorReturnPage() {
         </div>
 
         {/* Antrean & Riwayat Pengembalian Operator */}
-        <div className="bg-white border border-slate-200/80 rounded-2xl shadow-xs overflow-hidden">
+        <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
           <div className="px-4 py-3 bg-white border-b border-slate-100">
             <h2 className="text-sm font-semibold font-heading text-slate-900">
               Status Pengembalian Anda ke Tool Room

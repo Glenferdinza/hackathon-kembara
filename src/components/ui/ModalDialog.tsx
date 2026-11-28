@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useId, useRef } from 'react';
+import { createPortal } from 'react-dom';
 
 interface ModalDialogProps {
   isOpen: boolean;
@@ -16,8 +17,8 @@ interface ModalDialogProps {
 }
 
 /**
- * Kontainer modal terstandar Industrial ERP dengan `role="dialog"`, `aria-modal="true"`,
- * penutup tombol `Escape`, serta pemulihan fokus keyboard saat ditutup.
+ * Kontainer modal terstandar Industrial ERP dengan portal `document.body`,
+ * `role="dialog"`, penutup tombol `Escape`, serta pemulihan fokus keyboard.
  */
 export function ModalDialog({
   isOpen,
@@ -38,6 +39,8 @@ export function ModalDialog({
   useEffect(() => {
     if (!isOpen) return;
     previousFocusRef.current = document.activeElement as HTMLElement | null;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
 
     const timer = window.setTimeout(() => {
       dialogRef.current?.focus();
@@ -54,17 +57,18 @@ export function ModalDialog({
     return () => {
       window.clearTimeout(timer);
       window.removeEventListener('keydown', handleKeyDown);
+      document.body.style.overflow = prevOverflow;
       if (previousFocusRef.current && typeof previousFocusRef.current.focus === 'function') {
         previousFocusRef.current.focus();
       }
     };
   }, [isOpen, onClose, preventClose]);
 
-  if (!isOpen) return null;
+  if (!isOpen || typeof document === 'undefined') return null;
 
-  return (
+  return createPortal(
     <div
-      className={`fixed inset-0 ${zIndexClass} flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/40 backdrop-blur-[2px]`}
+      className={`fixed inset-0 ${zIndexClass} flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/50`}
       onClick={() => {
         if (closeOnBackdrop && !preventClose) {
           onClose();
@@ -77,27 +81,25 @@ export function ModalDialog({
         aria-modal="true"
         aria-labelledby={title ? titleId : undefined}
         tabIndex={-1}
-        className={`bg-white rounded-t-2xl sm:rounded-2xl border border-slate-200/80 shadow-xl ${maxWidthClass} w-full max-h-[90vh] flex flex-col overflow-hidden focus:outline-none`}
+        className={`bg-white rounded-t-lg sm:rounded-lg border border-slate-200 shadow-lg ${maxWidthClass} w-full max-h-[90dvh] flex flex-col overflow-hidden focus:outline-none`}
         onClick={(e) => e.stopPropagation()}
       >
         {(title || headerRight) && (
-          <div className="px-5 pt-2.5 pb-3.5 sm:py-3.5 border-b border-slate-100 bg-white flex flex-col gap-2 shrink-0">
-            <div className="w-9 h-1 rounded-full bg-slate-200 mx-auto sm:hidden" aria-hidden="true" />
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                {title && (
-                  <h2 id={titleId} className="text-sm font-bold font-heading text-slate-900 truncate">
-                    {title}
-                  </h2>
-                )}
-                {subtitle && <p className="text-xs text-slate-600 mt-0.5">{subtitle}</p>}
-              </div>
-              {headerRight && <div className="shrink-0">{headerRight}</div>}
+          <div className="px-4 py-3 border-b border-slate-200 bg-white flex items-center justify-between gap-3 shrink-0">
+            <div className="min-w-0">
+              {title && (
+                <h2 id={titleId} className="text-sm font-semibold font-heading text-slate-900 truncate">
+                  {title}
+                </h2>
+              )}
+              {subtitle && <p className="text-xs text-slate-600 mt-0.5">{subtitle}</p>}
             </div>
+            {headerRight && <div className="shrink-0">{headerRight}</div>}
           </div>
         )}
         {children}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

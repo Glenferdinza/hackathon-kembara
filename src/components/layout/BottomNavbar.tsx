@@ -176,7 +176,7 @@ export function BottomNavbar({
     <>
       {!isOperator && isMenuSheetOpen && (
         <div
-          className="fixed inset-0 z-40 lg:hidden print:hidden bg-slate-900/40 backdrop-blur-[1px]"
+          className="fixed inset-0 z-40 lg:hidden print:hidden bg-slate-900/50"
           onClick={() => setIsMenuSheetOpen(false)}
           aria-hidden="true"
         />
@@ -187,14 +187,13 @@ export function BottomNavbar({
           role="dialog"
           aria-modal="true"
           aria-label="Menu Navigasi Lainnya"
-          className="fixed inset-x-0 bottom-0 z-50 lg:hidden print:hidden bg-white rounded-t-2xl border-t border-slate-200 shadow-2xl max-h-[82vh] flex flex-col overflow-hidden"
+          className="fixed inset-x-0 bottom-0 z-50 lg:hidden print:hidden bg-white rounded-t-lg border-t border-slate-200 shadow-lg max-h-[82dvh] flex flex-col overflow-hidden"
           style={{ paddingBottom: 'max(14px, env(safe-area-inset-bottom))' }}
         >
-          <div className="pt-2.5 pb-2 px-4 border-b border-slate-100 shrink-0">
-            <div className="w-9 h-1 rounded-full bg-slate-300 mx-auto mb-2.5" aria-hidden="true" />
+          <div className="py-3 px-4 border-b border-slate-200 shrink-0">
             <div className="flex items-center justify-between gap-2">
               <div>
-                <h2 className="text-sm font-bold font-heading text-slate-900">
+                <h2 className="text-sm font-semibold font-heading text-slate-900">
                   Menu Tool Room
                 </h2>
                 <p className="text-xs text-slate-600">
@@ -205,7 +204,7 @@ export function BottomNavbar({
                 type="button"
                 onClick={() => setIsMenuSheetOpen(false)}
                 aria-label="Tutup menu lainnya"
-                className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
+                className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-md text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
               >
                 <X className="w-5 h-5" aria-hidden="true" />
               </button>
@@ -220,11 +219,11 @@ export function BottomNavbar({
               if (filteredItems.length === 0) return null;
 
               return (
-                <div key={group.title} className="space-y-1.5">
-                  <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-600">
+                <div key={group.title} className="space-y-1">
+                  <div className="px-1 text-[11px] font-semibold text-slate-500">
                     {group.title}
                   </div>
-                  <div className="space-y-0.5">
+                  <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg overflow-hidden">
                     {filteredItems.map((item) => {
                       const Icon = item.icon;
                       const isActive = isRouteMatch(pathname, item.href);
@@ -237,24 +236,23 @@ export function BottomNavbar({
                           href={item.href}
                           onClick={() => setIsMenuSheetOpen(false)}
                           aria-current={isActive ? 'page' : undefined}
-                          className={`min-h-[48px] px-2.5 py-2 rounded-xl flex items-center justify-between gap-3 text-xs transition-colors ${
+                          className={`min-h-[48px] px-3 py-2 flex items-center justify-between gap-3 text-xs transition-colors ${
                             isActive
                               ? 'bg-[#EFF6FF] text-[#1E40AF] font-semibold'
-                              : 'text-slate-800 hover:bg-slate-50 font-medium'
+                              : 'bg-white text-slate-800 hover:bg-slate-50 font-medium'
                           }`}
                         >
                           <span className="flex items-center gap-3 min-w-0">
-                            <span
-                              className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
-                                isActive ? 'bg-white text-[#1E40AF]' : 'bg-slate-100 text-slate-600'
+                            <Icon
+                              className={`w-4 h-4 shrink-0 ${
+                                isActive ? 'text-[#1E40AF]' : 'text-slate-500'
                               }`}
-                            >
-                              <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
-                            </span>
+                              aria-hidden="true"
+                            />
                             <span className="truncate">{item.label}</span>
                           </span>
                           {typeof countBadge === 'number' && countBadge > 0 && (
-                            <span className="px-2 py-0.5 rounded-full bg-red-50 text-[11px] font-semibold text-[#991B1B] tabular-nums shrink-0">
+                            <span className="px-2 py-0.5 rounded bg-red-50 border border-red-200 text-[11px] font-semibold text-[#991B1B] tabular-nums shrink-0">
                               {countBadge} terlambat
                             </span>
                           )}
@@ -270,12 +268,12 @@ export function BottomNavbar({
       )}
 
       <div
-        className="fixed inset-x-3 bottom-3 z-30 lg:hidden print:hidden pointer-events-none"
+        className="fixed inset-x-0 bottom-0 z-30 lg:hidden print:hidden bg-white border-t border-slate-200"
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
       >
         <nav
           aria-label="Navigasi Utama Mobile"
-          className="pointer-events-auto max-w-md mx-auto w-full bg-white/92 backdrop-blur-md border border-slate-200/85 rounded-full shadow-[0_10px_28px_-6px_rgba(15,23,42,0.14)] px-1.5 py-1.5 flex items-stretch gap-1"
+          className="max-w-lg mx-auto w-full flex items-stretch"
         >
           {tabs.map((tab) => {
             const Icon = tab.icon;
@@ -300,16 +298,22 @@ export function BottomNavbar({
                 onClick={() => setIsMenuSheetOpen(false)}
                 aria-label={accessibleLabel}
                 aria-current={isActive ? 'page' : undefined}
-                className={`relative flex-1 min-w-0 flex flex-col items-center justify-center py-1.5 px-1 rounded-full transition-colors active:opacity-80 cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E40AF] ${
+                className={`relative flex-1 min-w-0 min-h-[54px] flex flex-col items-center justify-center py-1.5 px-1 transition-colors active:bg-slate-50 cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1E40AF] ${
                   isActive
-                    ? 'bg-[#EFF6FF] text-[#1E40AF]'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/70'
+                    ? 'text-[#1E40AF]'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
+                {isActive && (
+                  <span
+                    className="absolute top-0 inset-x-3 h-[2px] bg-[#1E40AF]"
+                    aria-hidden="true"
+                  />
+                )}
                 <span className="relative inline-flex items-center justify-center">
                   <Icon
                     aria-hidden="true"
-                    strokeWidth={isActive ? 2.2 : 1.85}
+                    strokeWidth={isActive ? 2.15 : 1.8}
                     className="w-[19px] h-[19px] shrink-0"
                   />
                   {badgeValue && (
@@ -319,7 +323,7 @@ export function BottomNavbar({
                   )}
                 </span>
                 <span
-                  className={`text-[10.5px] leading-[13px] mt-0.5 whitespace-nowrap truncate max-w-full text-center ${
+                  className={`text-[11px] leading-[14px] mt-1 whitespace-nowrap truncate max-w-full text-center ${
                     isActive ? 'text-[#1E40AF] font-semibold' : 'text-slate-600 font-medium'
                   }`}
                 >
@@ -339,16 +343,22 @@ export function BottomNavbar({
                   ? `Menu lainnya, ${overdueCount} keterlambatan`
                   : 'Menu lainnya'
               }
-              className={`relative flex-1 min-w-0 flex flex-col items-center justify-center py-1.5 px-1 rounded-full transition-colors active:opacity-80 cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E40AF] ${
+              className={`relative flex-1 min-w-0 min-h-[54px] flex flex-col items-center justify-center py-1.5 px-1 transition-colors active:bg-slate-50 cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1E40AF] ${
                 isMenuSheetOpen || isSecondaryAdminRoute
-                  ? 'bg-[#EFF6FF] text-[#1E40AF]'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/70'
+                  ? 'text-[#1E40AF]'
+                  : 'text-slate-600 hover:text-slate-900'
               }`}
             >
+              {(isMenuSheetOpen || isSecondaryAdminRoute) && (
+                <span
+                  className="absolute top-0 inset-x-3 h-[2px] bg-[#1E40AF]"
+                  aria-hidden="true"
+                />
+              )}
               <span className="relative inline-flex items-center justify-center">
                 <LayoutGrid
                   aria-hidden="true"
-                  strokeWidth={isMenuSheetOpen || isSecondaryAdminRoute ? 2.2 : 1.85}
+                  strokeWidth={isMenuSheetOpen || isSecondaryAdminRoute ? 2.15 : 1.8}
                   className="w-[19px] h-[19px] shrink-0"
                 />
                 {overdueCount > 0 && (
@@ -358,7 +368,7 @@ export function BottomNavbar({
                 )}
               </span>
               <span
-                className={`text-[10.5px] leading-[13px] mt-0.5 whitespace-nowrap truncate max-w-full text-center ${
+                className={`text-[11px] leading-[14px] mt-1 whitespace-nowrap truncate max-w-full text-center ${
                   isMenuSheetOpen || isSecondaryAdminRoute
                     ? 'text-[#1E40AF] font-semibold'
                     : 'text-slate-600 font-medium'

@@ -132,14 +132,14 @@ export function QuickBarcodeBar() {
   };
 
   return (
-    <div className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-2.5 sm:px-4 sm:py-3">
-      {/* Input Field Row - Capsule & Single-Strip */}
+    <div className="bg-white border border-slate-200 rounded-lg p-2.5 sm:px-4 sm:py-3">
+      {/* Input Field Row */}
       <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
         <span className="hidden lg:inline-block text-xs font-heading font-semibold text-slate-700 whitespace-nowrap shrink-0">
           Cek Cepat
         </span>
 
-        <div className="flex-1 min-w-0 flex items-center gap-1.5 bg-[#F4F6FA] border border-slate-200/80 focus-within:bg-white focus-within:border-[#1E40AF] rounded-full pl-3.5 pr-1.5 py-1 transition-colors">
+        <div className="flex-1 min-w-0 flex items-center gap-1.5 bg-slate-50 border border-slate-200 focus-within:bg-white focus-within:border-[#1E40AF] rounded-md pl-3 pr-1.5 py-1 transition-colors">
           <svg
             className="w-4 h-4 text-slate-500 shrink-0"
             fill="none"
@@ -171,7 +171,7 @@ export function QuickBarcodeBar() {
             <button
               type="button"
               onClick={handleClear}
-              className="px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:text-slate-900 rounded-full hover:bg-slate-200/70 transition-colors cursor-pointer shrink-0"
+              className="min-h-[36px] sm:min-h-0 px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:text-slate-900 rounded hover:bg-slate-200/70 transition-colors cursor-pointer shrink-0"
             >
               Reset
             </button>
@@ -180,7 +180,7 @@ export function QuickBarcodeBar() {
             type="button"
             onClick={() => handleScan()}
             disabled={isScanning || !query.trim()}
-            className="min-h-[36px] sm:min-h-0 px-4 py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-[#1D4ED8] rounded-full transition-colors disabled:opacity-45 shrink-0 cursor-pointer"
+            className="min-h-[38px] sm:min-h-[30px] px-3.5 py-1 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-[#1D4ED8] rounded transition-colors disabled:opacity-45 shrink-0 cursor-pointer"
           >
             {isScanning ? 'Mencari...' : 'Cari'}
           </button>
@@ -188,7 +188,7 @@ export function QuickBarcodeBar() {
 
         <Link
           href="/scan-tool"
-          className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100/80 hover:bg-slate-200/70 rounded-full transition-colors whitespace-nowrap shrink-0"
+          className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-md transition-colors whitespace-nowrap shrink-0"
         >
           Scan Kamera
         </Link>

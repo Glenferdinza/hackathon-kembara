@@ -360,7 +360,7 @@ export default function EmployeesPage() {
         </div>
 
         {/* Unified Table Container: Toolbar + Mobile Cards / Desktop Table */}
-        <div className="border border-slate-200/80 rounded-2xl shadow-xs bg-white overflow-hidden">
+        <div className="border border-slate-200 rounded-lg bg-white overflow-hidden">
           <div className="px-3.5 sm:px-4 py-3 border-b border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3 bg-white">
             <div className="w-full sm:max-w-xs">
               <input

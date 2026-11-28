@@ -110,25 +110,25 @@ export function ConfirmDialogProvider({ children }: { children: React.ReactNode 
 
       {isOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-150"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50"
           onClick={handleCancel}
         >
           <div
             ref={dialogRef}
             tabIndex={-1}
-            className="bg-white rounded-2xl border border-slate-200/80 shadow-2xl max-w-md w-full overflow-hidden animate-in zoom-in-95 duration-150 focus:outline-none"
+            className="bg-white rounded-lg border border-slate-200 shadow-xl max-w-md w-full overflow-hidden focus:outline-none"
             onClick={(e) => e.stopPropagation()}
             role="dialog"
             aria-modal="true"
           >
             {/* Header */}
-            <div className="px-5 pt-4 pb-3 border-b border-slate-100 space-y-0.5">
+            <div className="px-5 pt-4 pb-3 border-b border-slate-200 space-y-0.5">
               {badgeConfig.badge && (
                 <span className={`block text-[11px] font-semibold ${badgeConfig.badgeClass}`}>
                   {badgeConfig.badge}
                 </span>
               )}
-              <h3 className="text-sm font-heading font-bold text-slate-900">
+              <h3 className="text-sm font-heading font-semibold text-slate-900">
                 {options.title}
               </h3>
             </div>
@@ -141,18 +141,18 @@ export function ConfirmDialogProvider({ children }: { children: React.ReactNode 
             </div>
 
             {/* Footer Buttons */}
-            <div className="px-5 py-3.5 bg-white border-t border-slate-100 flex items-center justify-end gap-2.5">
+            <div className="px-5 py-3 bg-white border-t border-slate-200 flex items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={handleCancel}
-                className="min-h-[42px] sm:min-h-0 px-4 py-2 sm:py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 rounded-full sm:rounded-xl transition-colors cursor-pointer"
+                className="min-h-[44px] sm:min-h-[36px] px-4 py-2 sm:py-1.5 text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded-md transition-colors cursor-pointer"
               >
                 {options.cancelText}
               </button>
               <button
                 type="button"
                 onClick={handleConfirm}
-                className={`min-h-[42px] sm:min-h-0 px-5 py-2 sm:py-1.5 text-xs font-semibold rounded-full sm:rounded-xl transition-colors shadow-xs cursor-pointer ${badgeConfig.btnClass}`}
+                className={`min-h-[44px] sm:min-h-[36px] px-4 py-2 sm:py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${badgeConfig.btnClass}`}
               >
                 {options.confirmText}
               </button>

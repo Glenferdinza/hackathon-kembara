@@ -235,15 +235,15 @@ export default function HelpPage() {
         </div>
 
         {/* Quick Jump Bar */}
-        <div className="bg-white border border-slate-200/80 rounded-2xl shadow-xs p-2.5 flex flex-wrap items-center gap-1.5 text-xs">
-          <span className="text-[11px] font-semibold text-slate-600 px-2.5">
+        <div className="bg-white border border-slate-200 rounded-lg p-2.5 flex flex-wrap items-center gap-1.5 text-xs">
+          <span className="text-[11px] font-semibold text-slate-600 px-2">
             Daftar SOP
           </span>
           {sopSections.map((sec) => (
             <a
               key={sec.id}
               href={`#${sec.id}`}
-              className="px-3 py-1 rounded-full bg-slate-100 hover:bg-slate-200/80 text-slate-700 font-medium transition-colors"
+              className="px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200/80 text-slate-700 font-medium transition-colors"
             >
               {sec.number}
             </a>
@@ -256,13 +256,13 @@ export default function HelpPage() {
             <div
               key={sec.id}
               id={sec.id}
-              className="bg-white border border-slate-200/80 rounded-2xl shadow-xs p-4 sm:p-5 space-y-4 scroll-mt-20"
+              className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 space-y-4 scroll-mt-20"
             >
               {/* SOP Card Header */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-100 gap-2">
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="px-2.5 py-0.5 rounded-full bg-[#EFF6FF] text-xs font-semibold text-[#1E40AF]">
+                    <span className="px-2 py-0.5 rounded bg-[#EFF6FF] text-xs font-semibold text-[#1E40AF]">
                       {sec.number}
                     </span>
                     <h2 className="text-sm font-bold font-heading text-slate-900">
@@ -276,7 +276,7 @@ export default function HelpPage() {
 
                 <Link
                   href={sec.actionLink}
-                  className="self-start sm:self-auto text-xs font-semibold text-[#1E40AF] bg-[#EFF6FF] hover:bg-blue-100 px-3.5 py-1.5 rounded-full transition-colors whitespace-nowrap"
+                  className="self-start sm:self-auto text-xs font-semibold text-[#1E40AF] bg-white border border-slate-200 hover:border-[#1E40AF] px-3 py-1.5 rounded-md transition-colors whitespace-nowrap"
                 >
                   {sec.actionLabel} &rarr;
                 </Link>
@@ -311,7 +311,7 @@ export default function HelpPage() {
         </div>
 
         {/* Contact & Support Footer Card */}
-        <div className="bg-white border border-slate-200/80 rounded-2xl shadow-xs p-4 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
+        <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
           <div>
             <span className="font-bold text-slate-900">Kendala Teknis atau Pertanyaan Prosedur?</span>
             <p className="text-[11px] text-slate-500 mt-0.5">
