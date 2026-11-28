@@ -261,7 +261,7 @@ function LoginPageInner() {
                   autoComplete="username"
                   value={operatorNik}
                   onChange={(e) => setOperatorNik(e.target.value.replace(/\D/g, '').slice(0, 7))}
-                  placeholder="Contoh: 2600101"
+                  placeholder="Masukkan 7 digit NIK karyawan"
                   className="w-full min-h-[44px] bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs font-mono font-bold tabular-nums placeholder:font-sans placeholder:font-normal placeholder:text-slate-500 text-slate-900 focus:outline-none focus:border-[#1E40AF] transition-colors"
                 />
               </div>
