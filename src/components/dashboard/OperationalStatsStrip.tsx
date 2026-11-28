@@ -39,7 +39,7 @@ export function OperationalStatsStrip({ kpi, loading = false }: OperationalStats
   const borrowedPct = formatPercentage(kpi.totalBorrowed, total);
 
   return (
-    <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 border border-slate-200 rounded bg-white overflow-hidden">
+    <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 border border-slate-200 rounded-xl bg-white overflow-hidden">
       {/* 1. TOTAL FISIK */}
       <div className="px-3.5 py-2.5 min-w-0 border-b border-r lg:border-b-0 border-slate-200">
         <div className="text-[11px] font-heading font-bold text-slate-600 uppercase tracking-wider whitespace-nowrap truncate">

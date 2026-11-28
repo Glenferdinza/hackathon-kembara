@@ -1,18 +1,13 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { getSession } from '@/lib/auth';
+import { requireActiveSession, generateTemporaryPassword } from '@/lib/auth';
 import bcrypt from 'bcryptjs';
 
 export async function GET(request: Request) {
   try {
-    const session = await getSession();
-    if (!session || !session.id) {
-      return NextResponse.json(
-        { error: 'Sesi login tidak sah atau telah berakhir.' },
-        { status: 401 }
-      );
-    }
-    const isOperator = session.role === 'OPERATOR';
+    const auth = await requireActiveSession();
+    if (auth.response) return auth.response;
+    const isOperator = auth.session.role === 'OPERATOR';
 
     const { searchParams } = new URL(request.url);
     const nik = searchParams.get('nik');
@@ -105,28 +100,15 @@ export async function GET(request: Request) {
     return NextResponse.json({ data: employees });
   } catch (err) {
     console.error('[api/employees GET]', err);
-    return NextResponse.json(
-      { error: 'Gagal memuat data karyawan.' },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: 'Gagal memuat data karyawan.' }, { status: 500 });
   }
 }
 
 export async function POST(request: Request) {
   try {
-    const session = await getSession();
-    if (!session || !session.id) {
-      return NextResponse.json(
-        { error: 'Sesi login tidak sah atau telah berakhir.' },
-        { status: 401 }
-      );
-    }
-    if (session.role === 'OPERATOR') {
-      return NextResponse.json(
-        { error: 'Akses ditolak. Hanya Admin atau Super Admin yang dapat mengelola data karyawan.' },
-        { status: 403 }
-      );
-    }
+    const auth = await requireActiveSession(['SUPER_ADMIN', 'ADMIN']);
+    if (auth.response) return auth.response;
+    const session = auth.session;
 
     const body = await request.json();
     const {
@@ -143,123 +125,165 @@ export async function POST(request: Request) {
       operatorPassword,
     } = body;
 
-    // 1. Aktivasi / Reset Akun Login Operator untuk Karyawan yang sudah ada
+    // 1. Aktivasi / Reset Akun Login Operator untuk Karyawan yang sudah ada (atomik dalam $transaction)
     if (action === 'sync_operator_account' && id) {
-      const emp = await prisma.employee.findUnique({
-        where: { id },
-        include: { user: true },
-      });
-      if (!emp) {
-        return NextResponse.json({ error: 'Karyawan tidak ditemukan.' }, { status: 404 });
+      if (
+        operatorPassword !== undefined &&
+        operatorPassword !== null &&
+        String(operatorPassword).length > 0 &&
+        String(operatorPassword).trim().length < 6
+      ) {
+        return NextResponse.json(
+          { error: 'Kata sandi sementara Operator minimal 6 karakter.' },
+          { status: 400 }
+        );
       }
 
       const rawPassword =
         typeof operatorPassword === 'string' && operatorPassword.trim().length >= 6
           ? operatorPassword.trim()
-          : 'operator123';
+          : generateTemporaryPassword(8);
       const salt = await bcrypt.genSalt(10);
       const passwordHash = await bcrypt.hash(rawPassword, salt);
 
-      if (emp.user) {
-        const collision = await prisma.user.findFirst({
-          where: {
-            email: emp.nik,
-            id: { not: emp.user.id },
-          },
-        });
-        if (collision) {
-          return NextResponse.json(
-            { error: `ID Login "${emp.nik}" sudah dipakai oleh akun lain.` },
-            { status: 409 }
-          );
-        }
-        await prisma.user.update({
-          where: { id: emp.user.id },
-          data: {
-            email: emp.nik,
-            passwordHash,
-            status: emp.status === 'NONAKTIF' ? 'NONAKTIF' : 'AKTIF',
-            mustChangePassword: true,
-            name: emp.name,
-            department: emp.department,
-          },
-        });
-      } else {
-        const collision = await prisma.user.findUnique({ where: { email: emp.nik } });
-        if (collision) {
-          return NextResponse.json(
-            { error: `ID Login "${emp.nik}" sudah dipakai oleh akun lain.` },
-            { status: 409 }
-          );
-        }
-        await prisma.user.create({
-          data: {
-            email: emp.nik,
-            name: emp.name,
-            passwordHash,
-            role: 'OPERATOR',
-            department: emp.department,
-            status: emp.status === 'NONAKTIF' ? 'NONAKTIF' : 'AKTIF',
-            mustChangePassword: true,
-            employeeId: emp.id,
-          },
-        });
-      }
+      const syncOutcome = await prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${String(id)}))`;
 
-      await prisma.auditLog.create({
-        data: {
-          action: 'AKTIVASI_AKUN_OPERATOR',
-          adminId: session.id,
-          adminName: session.name || 'Admin',
-          details: `Aktivasi / reset akun login Operator untuk ${emp.nik} (${emp.name}).`,
-        },
+        const emp = await tx.employee.findUnique({
+          where: { id },
+          include: { user: true },
+        });
+        if (!emp) {
+          return { status: 404 as const, error: 'Karyawan tidak ditemukan.' };
+        }
+
+        if (emp.user) {
+          if (emp.user.role !== 'OPERATOR') {
+            return {
+              status: 400 as const,
+              error: 'Karyawan terhubung dengan akun Admin/Super Admin. Kelola melalui Manajemen Pengguna.',
+            };
+          }
+          const collision = await tx.user.findFirst({
+            where: {
+              email: emp.nik,
+              id: { not: emp.user.id },
+            },
+          });
+          if (collision) {
+            return {
+              status: 409 as const,
+              error: `ID Login "${emp.nik}" sudah dipakai oleh akun lain.`,
+            };
+          }
+          await tx.user.update({
+            where: { id: emp.user.id },
+            data: {
+              email: emp.nik,
+              passwordHash,
+              status: emp.status === 'NONAKTIF' ? 'NONAKTIF' : 'AKTIF',
+              mustChangePassword: true,
+              name: emp.name,
+              department: emp.department,
+            },
+          });
+        } else {
+          const collision = await tx.user.findUnique({ where: { email: emp.nik } });
+          if (collision) {
+            return {
+              status: 409 as const,
+              error: `ID Login "${emp.nik}" sudah dipakai oleh akun lain.`,
+            };
+          }
+          await tx.user.create({
+            data: {
+              email: emp.nik,
+              name: emp.name,
+              passwordHash,
+              role: 'OPERATOR',
+              department: emp.department,
+              status: emp.status === 'NONAKTIF' ? 'NONAKTIF' : 'AKTIF',
+              mustChangePassword: true,
+              employeeId: emp.id,
+            },
+          });
+        }
+
+        await tx.auditLog.create({
+          data: {
+            action: 'AKTIVASI_AKUN_OPERATOR',
+            adminId: session.id,
+            adminName: session.name || 'Admin',
+            details: `Aktivasi / reset akun login Operator untuk ${emp.nik} (${emp.name}).`,
+          },
+        });
+
+        return { status: 200 as const, emp };
       });
+
+      if (syncOutcome.status !== 200) {
+        return NextResponse.json({ error: syncOutcome.error }, { status: syncOutcome.status });
+      }
 
       return NextResponse.json({
         success: true,
-        message: `Akun login Operator aktif (ID: ${emp.nik}, Sandi: ${rawPassword})`,
+        temporaryPassword: rawPassword,
+        message: `Akun Operator aktif (ID Login: ${syncOutcome.emp.nik} | Sandi Sementara: ${rawPassword})`,
       });
     }
 
-    // 2. Handle Kartu Hilang / Rusak (Versi + 1)
+    // 2. Handle Kartu Hilang / Rusak (atomik dalam $transaction)
     if (action === 'replace_card' && id) {
-      const emp = await prisma.employee.findUnique({ where: { id } });
-      if (!emp) {
-        return NextResponse.json({ error: 'Karyawan tidak ditemukan.' }, { status: 404 });
+      const cardOutcome = await prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${String(id)}))`;
+        const emp = await tx.employee.findUnique({ where: { id } });
+        if (!emp) {
+          return { status: 404 as const, error: 'Karyawan tidak ditemukan.' };
+        }
+        const updated = await tx.employee.update({
+          where: { id },
+          data: { cardVersion: (emp.cardVersion || 1) + 1 },
+        });
+        await tx.auditLog.create({
+          data: {
+            action: 'PENGGANTIAN_KARTU',
+            adminId: session.id,
+            adminName: session.name || 'Admin',
+            details: `Penerbitan kartu baru versi ${updated.cardVersion} untuk ${emp.nik} (${emp.name}) karena kartu lama hilang/rusak.`,
+          },
+        });
+        return { status: 200 as const, updated };
+      });
+
+      if (cardOutcome.status !== 200) {
+        return NextResponse.json({ error: cardOutcome.error }, { status: cardOutcome.status });
       }
-
-      const updated = await prisma.employee.update({
-        where: { id },
-        data: { cardVersion: (emp.cardVersion || 1) + 1 },
-      });
-
-      await prisma.auditLog.create({
-        data: {
-          action: 'PENGGANTIAN_KARTU',
-          adminId: session.id,
-          adminName: session.name || 'Admin',
-          details: `Penerbitan kartu baru versi ${updated.cardVersion} untuk ${emp.nik} (${emp.name}) karena kartu lama hilang/rusak.`,
-        },
-      });
 
       return NextResponse.json({
         success: true,
-        data: updated,
-        message: `Kartu baru diterbitkan: Versi ${updated.cardVersion}`,
+        data: cardOutcome.updated,
+        message: `Kartu baru diterbitkan: Versi ${cardOutcome.updated.cardVersion}`,
       });
     }
 
-    if (!nik || !name || !department) {
+    if (
+      typeof nik !== 'string' ||
+      typeof name !== 'string' ||
+      typeof department !== 'string' ||
+      !nik.trim() ||
+      !name.trim() ||
+      !department.trim()
+    ) {
       return NextResponse.json(
-        { error: 'NIK KTP (16 digit), Nama, dan Departemen wajib diisi.' },
+        { error: 'NIK Karyawan (7 digit), Nama, dan Departemen wajib diisi.' },
         { status: 400 }
       );
     }
 
-    const cleanNik = String(nik).replace(/\D/g, '').trim();
-    if (!/^\d{16}$/.test(cleanNik)) {
+    const cleanNik = nik.replace(/\D/g, '').trim();
+    if (!/^\d{7}$/.test(cleanNik)) {
       return NextResponse.json(
-        { error: 'NIK wajib berupa tepat 16 digit angka sesuai KTP.' },
+        { error: 'NIK wajib berupa tepat 7 digit angka karyawan.' },
         { status: 400 }
       );
     }
@@ -296,10 +320,22 @@ export async function POST(request: Request) {
       );
     }
 
+    if (
+      operatorPassword !== undefined &&
+      operatorPassword !== null &&
+      String(operatorPassword).length > 0 &&
+      String(operatorPassword).trim().length < 6
+    ) {
+      return NextResponse.json(
+        { error: 'Kata sandi awal Operator minimal 6 karakter.' },
+        { status: 400 }
+      );
+    }
+
     const rawPassword =
       typeof operatorPassword === 'string' && operatorPassword.trim().length >= 6
         ? operatorPassword.trim()
-        : 'operator123';
+        : generateTemporaryPassword(8);
     const salt = await bcrypt.genSalt(10);
     const passwordHash = await bcrypt.hash(rawPassword, salt);
 
@@ -308,12 +344,12 @@ export async function POST(request: Request) {
         data: {
           nik: cleanNik,
           employeeCode: cleanEmployeeCode,
-          name: String(name).trim(),
-          role: role || 'Operator CNC',
-          department: String(department).trim(),
-          shift: shift || 'Shift 1 (Pagi)',
-          phone: phone ? String(phone).trim() : null,
-          email: email ? String(email).trim() : null,
+          name: name.trim(),
+          role: typeof role === 'string' && role.trim() ? role.trim() : 'Operator CNC',
+          department: department.trim(),
+          shift: typeof shift === 'string' && shift.trim() ? shift.trim() : 'Shift 1 (Pagi)',
+          phone: typeof phone === 'string' && phone.trim() ? phone.trim() : null,
+          email: typeof email === 'string' && email.trim() ? email.trim() : null,
           status: 'AKTIF',
           cardVersion: 1,
         },
@@ -332,145 +368,162 @@ export async function POST(request: Request) {
         },
       });
 
-      return emp;
-    });
+      await tx.auditLog.create({
+        data: {
+          action: 'TAMBAH_KARYAWAN',
+          adminId: session.id,
+          adminName: session.name || 'Admin',
+          details: `Pendaftaran anggota baru & akun login Operator: ${emp.nik} - ${emp.name} (${emp.department})`,
+        },
+      });
 
-    await prisma.auditLog.create({
-      data: {
-        action: 'TAMBAH_KARYAWAN',
-        adminId: session.id,
-        adminName: session.name || 'Admin',
-        details: `Pendaftaran anggota baru & akun login Operator: ${newEmp.nik} - ${newEmp.name} (${newEmp.department})`,
-      },
+      return emp;
     });
 
     return NextResponse.json({
       success: true,
       data: newEmp,
+      temporaryPassword: rawPassword,
       defaultLoginInfo: { id: cleanNik, password: rawPassword },
     });
   } catch (err) {
-    return NextResponse.json(
-      { error: 'Gagal menambahkan karyawan: ' + String(err) },
-      { status: 500 }
-    );
+    console.error('[api/employees POST]', err);
+    return NextResponse.json({ error: 'Gagal menambahkan data karyawan.' }, { status: 500 });
   }
 }
 
 export async function PUT(request: Request) {
   try {
-    const session = await getSession();
-    if (!session || !session.id) {
-      return NextResponse.json(
-        { error: 'Sesi login tidak sah atau telah berakhir.' },
-        { status: 401 }
-      );
-    }
-    if (session.role === 'OPERATOR') {
-      return NextResponse.json(
-        { error: 'Akses ditolak.' },
-        { status: 403 }
-      );
-    }
+    const auth = await requireActiveSession(['SUPER_ADMIN', 'ADMIN']);
+    if (auth.response) return auth.response;
+    const session = auth.session;
 
     const body = await request.json();
     const { id, employeeCode, name, role, department, shift, phone, email, status } = body;
 
-    if (!id) {
+    if (typeof id !== 'string' || !id.trim()) {
       return NextResponse.json({ error: 'ID karyawan wajib disertakan.' }, { status: 400 });
     }
-
-    if (status === 'NONAKTIF') {
-      const [activeLoans, activeHeldItems] = await Promise.all([
-        prisma.loanTransaction.count({
-          where: {
-            employeeId: id,
-            status: { not: 'SELESAI' },
-          },
-        }),
-        prisma.loanItem.count({
-          where: {
-            currentHolderId: id,
-            status: 'DIPINJAM',
-          },
-        }),
-      ]);
-
-      if (activeLoans > 0 || activeHeldItems > 0) {
-        return NextResponse.json(
-          {
-            error: `Tidak dapat menonaktifkan karyawan! Karyawan masih memiliki ${Math.max(activeLoans, activeHeldItems)} pinjaman atau penguasaan unit aktif (termasuk hasil oper shift) yang belum dikembalikan.`,
-          },
-          { status: 400 }
-        );
-      }
+    if (name !== undefined && (typeof name !== 'string' || !name.trim())) {
+      return NextResponse.json({ error: 'Nama karyawan tidak boleh kosong.' }, { status: 400 });
+    }
+    if (department !== undefined && (typeof department !== 'string' || !department.trim())) {
+      return NextResponse.json({ error: 'Departemen karyawan tidak boleh kosong.' }, { status: 400 });
+    }
+    if (status !== undefined && status !== 'AKTIF' && status !== 'NONAKTIF') {
+      return NextResponse.json({ error: 'Status karyawan tidak valid.' }, { status: 400 });
     }
 
-    const nextEmployeeCode =
-      employeeCode !== undefined
-        ? typeof employeeCode === 'string' && employeeCode.trim()
-          ? employeeCode.trim().toUpperCase()
-          : null
-        : undefined;
+    const cleanId = id.trim();
+    const outcome = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${cleanId}))`;
 
-    if (nextEmployeeCode) {
-      const codeCollision = await prisma.employee.findFirst({
-        where: {
-          employeeCode: nextEmployeeCode,
-          id: { not: id },
+      const currentEmp = await tx.employee.findUnique({ where: { id: cleanId } });
+      if (!currentEmp) {
+        return { status: 404 as const, error: 'Karyawan tidak ditemukan.' };
+      }
+
+      if (status === 'NONAKTIF') {
+        const [activeLoans, activeHeldItems, activeRequests] = await Promise.all([
+          tx.loanTransaction.count({
+            where: {
+              employeeId: cleanId,
+              status: { not: 'SELESAI' },
+            },
+          }),
+          tx.loanItem.count({
+            where: {
+              currentHolderId: cleanId,
+              status: 'DIPINJAM',
+            },
+          }),
+          tx.loanRequest.count({
+            where: {
+              employeeId: cleanId,
+              status: { in: ['MENUNGGU_ADMIN', 'SIAP_DIAMBIL'] },
+            },
+          }),
+        ]);
+
+        if (activeLoans > 0 || activeHeldItems > 0 || activeRequests > 0) {
+          return {
+            status: 400 as const,
+            error: `Tidak dapat menonaktifkan karyawan! Masih terdapat ${Math.max(
+              activeLoans,
+              activeHeldItems,
+              activeRequests
+            )} pinjaman aktif, unit oper shift, atau request berjalan yang belum selesai.`,
+          };
+        }
+      }
+
+      const nextEmployeeCode =
+        employeeCode !== undefined
+          ? typeof employeeCode === 'string' && employeeCode.trim()
+            ? employeeCode.trim().toUpperCase()
+            : null
+          : undefined;
+
+      if (nextEmployeeCode) {
+        const codeCollision = await tx.employee.findFirst({
+          where: {
+            employeeCode: nextEmployeeCode,
+            id: { not: cleanId },
+          },
+        });
+        if (codeCollision) {
+          return {
+            status: 409 as const,
+            error: `Kode Karyawan "${nextEmployeeCode}" sudah digunakan oleh karyawan lain.`,
+          };
+        }
+      }
+
+      const updated = await tx.employee.update({
+        where: { id: cleanId },
+        data: {
+          ...(nextEmployeeCode !== undefined ? { employeeCode: nextEmployeeCode } : {}),
+          ...(typeof name === 'string' ? { name: name.trim() } : {}),
+          ...(typeof role === 'string' && role.trim() ? { role: role.trim() } : {}),
+          ...(typeof department === 'string' ? { department: department.trim() } : {}),
+          ...(typeof shift === 'string' && shift.trim() ? { shift: shift.trim() } : {}),
+          ...(phone !== undefined ? { phone: typeof phone === 'string' && phone.trim() ? phone.trim() : null } : {}),
+          ...(email !== undefined ? { email: typeof email === 'string' && email.trim() ? email.trim() : null } : {}),
+          ...(status ? { status } : {}),
         },
+        include: { user: true },
       });
-      if (codeCollision) {
-        return NextResponse.json(
-          { error: `Kode Karyawan "${nextEmployeeCode}" sudah digunakan oleh karyawan lain.` },
-          { status: 409 }
-        );
-      }
-    }
 
-    const updated = await prisma.employee.update({
-      where: { id },
-      data: {
-        ...(nextEmployeeCode !== undefined ? { employeeCode: nextEmployeeCode } : {}),
-        ...(name ? { name: String(name).trim() } : {}),
-        ...(role ? { role: String(role).trim() } : {}),
-        ...(department ? { department: String(department).trim() } : {}),
-        ...(shift ? { shift: String(shift).trim() } : {}),
-        ...(phone !== undefined ? { phone: phone?.trim() || null } : {}),
-        ...(email !== undefined ? { email: email?.trim() || null } : {}),
-        ...(status ? { status } : {}),
-      },
-      include: { user: true },
-    });
-
-    // Sinkronkan status & nama pada akun login Operator terkait jika ada
-    if (updated.user) {
-      await prisma.user
-        .update({
+      if (updated.user && updated.user.role === 'OPERATOR') {
+        await tx.user.update({
           where: { id: updated.user.id },
           data: {
             name: updated.name,
             department: updated.department,
             ...(status ? { status: status === 'NONAKTIF' ? 'NONAKTIF' : 'AKTIF' } : {}),
           },
-        })
-        .catch(() => {});
-    }
+        });
+      }
 
-    await prisma.auditLog.create({
-      data: {
-        action: 'UPDATE_KARYAWAN',
-        adminId: session.id,
-        adminName: session.name || 'Admin',
-        details: `Pembaruan data karyawan: ${updated.nik} - ${updated.name} (Status: ${updated.status})`,
-      },
+      await tx.auditLog.create({
+        data: {
+          action: 'UPDATE_KARYAWAN',
+          adminId: session.id,
+          adminName: session.name || 'Admin',
+          details: `Pembaruan data karyawan: ${updated.nik} - ${updated.name} (Status: ${updated.status})`,
+        },
+      });
+
+      return { status: 200 as const, updated };
     });
 
-    return NextResponse.json({ success: true, data: updated });
+    if (outcome.status !== 200) {
+      return NextResponse.json({ error: outcome.error }, { status: outcome.status });
+    }
+
+    return NextResponse.json({ success: true, data: outcome.updated });
   } catch (err) {
-    return NextResponse.json(
-      { error: 'Gagal memperbarui data karyawan: ' + String(err) },
-      { status: 500 }
-    );
+    console.error('[api/employees PUT]', err);
+    return NextResponse.json({ error: 'Gagal memperbarui data karyawan.' }, { status: 500 });
   }
 }

@@ -58,7 +58,7 @@ function BarCustomTooltip({ active, payload }: BarTooltipProps) {
   if (active && payload && payload.length) {
     const item = payload[0].payload;
     return (
-      <div className="bg-white px-3 py-2.5 border border-slate-300 rounded shadow-md text-xs min-w-[210px] z-50 pointer-events-none">
+      <div className="bg-white px-3 py-2.5 border border-slate-300 rounded-xl shadow-md text-xs min-w-[210px] z-50 pointer-events-none">
         <div className="font-bold text-slate-900 border-b border-slate-200 pb-1 mb-2 leading-snug">
           {item.fullName}
         </div>
@@ -282,7 +282,7 @@ export function BarChartSection({ data }: BarChartSectionProps) {
               <button
                 type="button"
                 onClick={() => setSelectedCategory(null)}
-                className="px-2.5 py-0.5 text-[11px] font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-100 cursor-pointer shrink-0 self-end sm:self-auto whitespace-nowrap"
+                className="px-2.5 py-0.5 text-[11px] font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-100 cursor-pointer shrink-0 self-end sm:self-auto whitespace-nowrap"
               >
                 Tutup
               </button>
@@ -297,7 +297,7 @@ export function BarChartSection({ data }: BarChartSectionProps) {
 
       {/* VIEW 3: TABULAR MATRIX VIEW (Industrial standard for precise numbers) */}
       {viewMode === 'table' && (
-        <div className="mt-3 h-[380px] overflow-auto border border-slate-200 rounded bg-white">
+        <div className="mt-3 h-[380px] overflow-auto border border-slate-200 rounded-xl bg-white">
           <table className="w-full text-left text-xs min-w-[500px]">
             <thead className="sticky top-0 bg-slate-50 z-10">
               <tr className="border-b border-slate-200 bg-slate-50 text-slate-600 font-semibold font-heading">

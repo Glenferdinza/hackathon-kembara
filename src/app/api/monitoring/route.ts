@@ -52,7 +52,7 @@ export async function GET(request: Request) {
             returnedQuantity: true,
             status: true,
             tool: { select: { id: true, code: true, name: true } },
-            toolUnit: { select: { id: true, unitCode: true, remainingLifeMinutes: true } },
+            toolUnit: { select: { id: true, unitCode: true, notes: true, remainingLifeMinutes: true } },
             currentHolder: {
               select: {
                 id: true,
@@ -98,7 +98,7 @@ export async function GET(request: Request) {
         .filter((i) => i.quantity - i.returnedQuantity > 0)
         .map((i) => {
           const codeLabel = i.toolUnit
-            ? i.toolUnit.unitCode
+            ? `${i.toolUnit.unitCode}${i.toolUnit.notes ? ` (${i.toolUnit.notes})` : ''}`
             : i.tool
             ? i.tool.code
             : i.inventory?.code;

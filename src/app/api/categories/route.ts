@@ -1,13 +1,11 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { getSession } from '@/lib/auth';
+import { requireActiveSession } from '@/lib/auth';
 
 export async function GET() {
   try {
-    const session = await getSession();
-    if (!session || !session.id) {
-      return NextResponse.json({ error: 'Akses ditolak. Sesi autentikasi tidak valid.' }, { status: 401 });
-    }
+    const auth = await requireActiveSession();
+    if (auth.response) return auth.response;
     const categories = await prisma.category.findMany({
       orderBy: { name: 'asc' },
     });

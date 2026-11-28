@@ -112,14 +112,21 @@ export async function PATCH(
       }
 
       const updated = await prisma.$transaction(async (tx) => {
-        const freshItem = await tx.loanItem.findUnique({
-          where: { id: handover.loanItemId },
-          select: { id: true, status: true, currentHolderId: true },
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${handover.loanItemId}))`;
+
+        const freshHandover = await tx.shiftHandover.findUnique({
+          where: { id },
+          include: { loanItem: true },
         });
+        if (!freshHandover) {
+          throw new Error('Data pengalihan shift tidak ditemukan.');
+        }
+
+        const freshItem = freshHandover.loanItem;
         if (!freshItem || freshItem.status !== 'DIPINJAM') {
           if (
-            parsedUsage.usedMinutes !== handover.usedMinutes ||
-            nextToId !== handover.toEmployeeId
+            parsedUsage.usedMinutes !== freshHandover.usedMinutes ||
+            nextToId !== freshHandover.toEmployeeId
           ) {
             throw new Error(
               'Item pinjaman sudah dikembalikan atau tidak lagi aktif sehingga hanya catatan yang dapat dikoreksi.'
@@ -127,13 +134,13 @@ export async function PATCH(
           }
         }
 
-        const isActiveHandover = handover.status === 'PENDING' || handover.status === 'ACCEPTED';
+        const isActiveHandover = freshHandover.status === 'PENDING' || freshHandover.status === 'ACCEPTED';
 
-        if (isActiveHandover && handover.toolUnitId && parsedUsage.usedMinutes !== handover.usedMinutes) {
+        if (isActiveHandover && freshHandover.toolUnitId && parsedUsage.usedMinutes !== freshHandover.usedMinutes) {
           const newerResharpen = await tx.toolUsageLog.findFirst({
             where: {
-              toolUnitId: handover.toolUnitId,
-              createdAt: { gt: handover.createdAt },
+              toolUnitId: freshHandover.toolUnitId,
+              createdAt: { gt: freshHandover.createdAt },
               actionType: 'RESHARPEN',
             },
             select: { id: true },
@@ -145,14 +152,14 @@ export async function PATCH(
           }
         }
 
-        if (isActiveHandover && handover.toolUnitId) {
-          const freshUnit = await tx.toolUnit.findUnique({ where: { id: handover.toolUnitId } });
+        if (isActiveHandover && freshHandover.toolUnitId) {
+          const freshUnit = await tx.toolUnit.findUnique({ where: { id: freshHandover.toolUnitId } });
           const existingLog = await tx.toolUsageLog.findFirst({
-            where: { handoverId: handover.id },
+            where: { handoverId: freshHandover.id },
           });
 
           if (freshUnit) {
-            const prevDeducted = existingLog ? existingLog.usedMinutes : handover.usedMinutes;
+            const prevDeducted = existingLog ? existingLog.usedMinutes : freshHandover.usedMinutes;
             const prevRemainingBeforeHandover = Math.min(
               freshUnit.maxLifeMinutes,
               freshUnit.remainingLifeMinutes + prevDeducted
@@ -186,10 +193,10 @@ export async function PATCH(
               await tx.toolUsageLog.create({
                 data: {
                   toolUnitId: freshUnit.id,
-                  employeeId: handover.fromEmployeeId,
-                  loanTransactionId: handover.loanTransactionId,
-                  loanItemId: handover.loanItemId,
-                  handoverId: handover.id,
+                  employeeId: freshHandover.fromEmployeeId,
+                  loanTransactionId: freshHandover.loanTransactionId,
+                  loanItemId: freshHandover.loanItemId,
+                  handoverId: freshHandover.id,
                   usedMinutes: nextActualDeducted,
                   remainingAfter: nextUnitRem,
                   usageStartAt: parsedUsage.usageStartAt,
@@ -206,13 +213,14 @@ export async function PATCH(
 
         // Jika handover sudah ACCEPTED dan penerima berubah, perbarui currentHolderId bila item masih dipinjam
         if (
-          handover.status === 'ACCEPTED' &&
-          nextToId !== handover.toEmployeeId &&
-          handover.loanItem.status === 'DIPINJAM' &&
-          handover.loanItem.currentHolderId === handover.toEmployeeId
+          freshHandover.status === 'ACCEPTED' &&
+          nextToId !== freshHandover.toEmployeeId &&
+          freshItem &&
+          freshItem.status === 'DIPINJAM' &&
+          freshItem.currentHolderId === freshHandover.toEmployeeId
         ) {
           await tx.loanItem.update({
-            where: { id: handover.loanItemId },
+            where: { id: freshHandover.loanItemId },
             data: { currentHolderId: nextToId },
           });
         }
@@ -228,7 +236,7 @@ export async function PATCH(
             conditionNotes:
               conditionNotes !== undefined
                 ? String(conditionNotes).trim() || null
-                : handover.conditionNotes,
+                : freshHandover.conditionNotes,
             editedByAdminId: session.id,
             editedAt: new Date(),
             editReason: cleanReason,
@@ -240,7 +248,7 @@ export async function PATCH(
             action: 'KOREKSI_HANDOVER_ADMIN',
             adminId: session.id,
             adminName: session.name,
-            details: `Admin ${session.name} mengoreksi pengalihan ${handover.handoverNumber}: penerima ${handover.toEmployee.name} -> ${nextToEmp.name}, pakai ${handover.usedMinutes} -> ${parsedUsage.usedMinutes} mnt. Alasan: ${cleanReason}`,
+            details: `Admin ${session.name} mengoreksi pengalihan ${freshHandover.handoverNumber}: penerima ${handover.toEmployee.name} -> ${nextToEmp.name}, pakai ${freshHandover.usedMinutes} -> ${parsedUsage.usedMinutes} mnt. Alasan: ${cleanReason}`,
           },
         });
 
@@ -277,16 +285,24 @@ export async function PATCH(
       }
 
       const updated = await prisma.$transaction(async (tx) => {
-        const freshItem = await tx.loanItem.findUnique({
-          where: { id: handover.loanItemId },
-          select: { id: true, status: true },
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${handover.loanItemId}))`;
+
+        const freshHandover = await tx.shiftHandover.findUnique({
+          where: { id },
+          include: { loanItem: { select: { id: true, status: true, currentHolderId: true } } },
         });
+        if (!freshHandover) {
+          throw new Error('Data pengalihan shift tidak ditemukan.');
+        }
+
+        const freshItem = freshHandover.loanItem;
         if (!freshItem || freshItem.status !== 'DIPINJAM') {
           throw new Error(
             'Item pinjaman sudah dikembalikan atau tidak berstatus DIPINJAM sehingga handover tidak dapat dibatalkan.'
           );
         }
 
+        const previousStatus = freshHandover.status;
         const claimed = await tx.shiftHandover.updateMany({
           where: { id, status: { in: ['PENDING', 'ACCEPTED'] } },
           data: {
@@ -301,13 +317,13 @@ export async function PATCH(
           throw new Error('Handover sudah dibatalkan atau ditolak sebelumnya.');
         }
 
-        let actualRestored = handover.usedMinutes;
-        if (handover.toolUnitId) {
-          const freshUnit = await tx.toolUnit.findUnique({ where: { id: handover.toolUnitId } });
+        let actualRestored = freshHandover.usedMinutes;
+        if (freshHandover.toolUnitId) {
+          const freshUnit = await tx.toolUnit.findUnique({ where: { id: freshHandover.toolUnitId } });
           const existingLog = await tx.toolUsageLog.findFirst({
-            where: { handoverId: handover.id },
+            where: { handoverId: freshHandover.id },
           });
-          actualRestored = existingLog ? existingLog.usedMinutes : handover.usedMinutes;
+          actualRestored = existingLog ? existingLog.usedMinutes : freshHandover.usedMinutes;
 
           if (freshUnit && actualRestored > 0) {
             const restoredRem = Math.min(
@@ -326,15 +342,15 @@ export async function PATCH(
           }
 
           const byHandover = await tx.toolUsageLog.deleteMany({
-            where: { handoverId: handover.id },
+            where: { handoverId: freshHandover.id },
           });
-          if (byHandover.count === 0 && handover.usedMinutes > 0) {
+          if (byHandover.count === 0 && freshHandover.usedMinutes > 0) {
             const legacyLog = await tx.toolUsageLog.findFirst({
               where: {
-                toolUnitId: handover.toolUnitId,
-                loanTransactionId: handover.loanTransactionId,
-                employeeId: handover.fromEmployeeId,
-                usedMinutes: handover.usedMinutes,
+                toolUnitId: freshHandover.toolUnitId,
+                loanTransactionId: freshHandover.loanTransactionId,
+                employeeId: freshHandover.fromEmployeeId,
+                usedMinutes: freshHandover.usedMinutes,
                 actionType: 'HANDOVER',
               },
               orderBy: { createdAt: 'desc' },
@@ -346,13 +362,13 @@ export async function PATCH(
         }
 
         if (
-          handover.status === 'ACCEPTED' &&
-          handover.loanItem.status === 'DIPINJAM' &&
-          handover.loanItem.currentHolderId === handover.toEmployeeId
+          previousStatus === 'ACCEPTED' &&
+          freshItem.status === 'DIPINJAM' &&
+          freshItem.currentHolderId === freshHandover.toEmployeeId
         ) {
           await tx.loanItem.update({
-            where: { id: handover.loanItemId },
-            data: { currentHolderId: handover.fromEmployeeId },
+            where: { id: freshHandover.loanItemId },
+            data: { currentHolderId: freshHandover.fromEmployeeId },
           });
         }
 
@@ -363,7 +379,7 @@ export async function PATCH(
             action: 'REVERT_HANDOVER_ADMIN',
             adminId: session.id,
             adminName: session.name,
-            details: `Admin ${session.name} membatalkan pengalihan ${handover.handoverNumber} (status sebelumnya: ${handover.status}) dan memulihkan ${actualRestored} mnt umur pakai. Alasan: ${cleanReason}`,
+            details: `Admin ${session.name} membatalkan pengalihan ${freshHandover.handoverNumber} (status sebelumnya: ${previousStatus}) dan memulihkan ${actualRestored} mnt umur pakai. Alasan: ${cleanReason}`,
           },
         });
 
@@ -389,6 +405,7 @@ export async function PATCH(
       }
 
       const updated = await prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${handover.loanItemId}))`;
         const freshItem = await tx.loanItem.findUnique({
           where: { id: handover.loanItemId },
           include: { loanTransaction: { select: { status: true } } },
@@ -438,12 +455,24 @@ export async function PATCH(
     if (action === 'REJECT' || action === 'CANCEL') {
       const isRecipient = session.employeeId === handover.toEmployeeId;
       const isSender = session.employeeId === handover.fromEmployeeId;
-      if (session.role === 'OPERATOR' && !isRecipient && !isSender) {
-        return NextResponse.json({ error: 'Akses ditolak.' }, { status: 403 });
+      if (session.role === 'OPERATOR') {
+        if (action === 'REJECT' && !isRecipient) {
+          return NextResponse.json(
+            { error: 'Hanya Operator penerima yang dapat menolak oper shift masuk.' },
+            { status: 403 }
+          );
+        }
+        if (action === 'CANCEL' && !isSender) {
+          return NextResponse.json(
+            { error: 'Hanya Operator pengirim yang dapat membatalkan oper shift ini.' },
+            { status: 403 }
+          );
+        }
       }
 
       const nextStatus = action === 'CANCEL' ? 'CANCELLED' : 'REJECTED';
       const updated = await prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${handover.loanItemId}))`;
         const freshItem = await tx.loanItem.findUnique({
           where: { id: handover.loanItemId },
           include: { loanTransaction: { select: { status: true } } },

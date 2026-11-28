@@ -38,7 +38,7 @@ function DonutCustomTooltip({ active, payload, total }: DonutTooltipProps) {
     const item = payload[0].payload;
     const percent = formatDonutPct(item.value, total);
     return (
-      <div className="bg-white px-3 py-2 border border-slate-300 rounded shadow-md text-xs pointer-events-none z-50">
+      <div className="bg-white px-3 py-2 border border-slate-300 rounded-xl shadow-md text-xs pointer-events-none z-50">
         <div className="flex items-center gap-1.5">
           <span
             className="w-2.5 h-2.5 rounded-xs inline-block shrink-0"

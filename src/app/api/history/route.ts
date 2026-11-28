@@ -1,20 +1,12 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { getSession } from '@/lib/auth';
+import { requireActiveSession } from '@/lib/auth';
 import { parsePaginationParams } from '@/lib/pagination';
 
 export async function GET(request: Request) {
   try {
-    const session = await getSession();
-    if (!session || !session.id) {
-      return NextResponse.json({ error: 'Akses ditolak. Sesi autentikasi tidak valid.' }, { status: 401 });
-    }
-    if (session.role === 'OPERATOR') {
-      return NextResponse.json(
-        { error: 'Akses ditolak. Laporan riwayat hanya untuk Admin Tool Room.' },
-        { status: 403 }
-      );
-    }
+    const auth = await requireActiveSession(['SUPER_ADMIN', 'ADMIN']);
+    if (auth.response) return auth.response;
 
     const { searchParams } = new URL(request.url);
     const tab = searchParams.get('tab') || 'transactions'; // transactions, usage, delinquency, lifespan, audit
@@ -44,6 +36,7 @@ export async function GET(request: Request) {
             items: {
               include: {
                 tool: { select: { code: true, name: true, category: { select: { name: true } } } },
+                toolUnit: { select: { unitCode: true, notes: true } },
                 inventory: { select: { code: true, name: true, category: { select: { name: true } } } },
               },
             },
@@ -204,16 +197,20 @@ export async function GET(request: Request) {
     // 3. KETERLAMBATAN PER PEKERJA (HAL. 8 - TAB 3)
     if (tab === 'delinquency') {
       const now = new Date();
+      const lateLoanRows = await prisma.$queryRaw<Array<{ employeeId: string }>>`
+        SELECT DISTINCT "employeeId"
+        FROM "LoanTransaction"
+        WHERE ("status" <> 'SELESAI' AND "expectedReturnDate" < NOW())
+           OR ("status" = 'SELESAI' AND "actualReturnDate" IS NOT NULL AND "actualReturnDate" > "expectedReturnDate")
+      `;
+      const lateEmpIds = lateLoanRows.map((r) => r.employeeId);
+      if (lateEmpIds.length === 0) {
+        return NextResponse.json({ data: [], total: 0 });
+      }
+
       const employees = await prisma.employee.findMany({
         where: {
-          loans: {
-            some: {
-              OR: [
-                { status: { not: 'SELESAI' }, expectedReturnDate: { lt: now } },
-                { status: 'SELESAI', actualReturnDate: { not: null } },
-              ],
-            },
-          },
+          id: { in: lateEmpIds },
           ...(search
             ? {
                 OR: [
@@ -407,18 +404,14 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const session = await getSession();
-    if (!session || !session.id) {
-      return NextResponse.json({ error: 'Sesi login tidak sah atau telah berakhir.' }, { status: 401 });
-    }
-    if (!['SUPER_ADMIN', 'ADMIN'].includes(session.role)) {
-      return NextResponse.json({ error: 'Akses ditolak. Hanya Admin Tool Room yang dapat menyelesaikan servis.' }, { status: 403 });
-    }
+    const auth = await requireActiveSession(['SUPER_ADMIN', 'ADMIN']);
+    if (auth.response) return auth.response;
+    const session = auth.session;
 
     const body = await request.json();
     const { action, id, itemType } = body;
 
-    if (action !== 'complete_repair' || !id || !itemType) {
+    if (action !== 'complete_repair' || !id || (itemType !== 'TOOL' && itemType !== 'INVENTORY')) {
       return NextResponse.json({ error: 'Parameter penyelesaian servis tidak valid.' }, { status: 400 });
     }
 
@@ -430,26 +423,34 @@ export async function POST(request: Request) {
         if (!tool || tool.repairStock <= 0) {
           throw new Error('Perkakas tidak memiliki antrean servis/regrind aktif.');
         }
-        const restoredQty = tool.repairStock;
 
+        const totalUnitsForTool = await tx.toolUnit.count({ where: { toolId: id } });
+        const repairUnits = await tx.toolUnit.findMany({
+          where: { toolId: id, status: { in: ['PERLU_ASAH', 'RUSAK'] } },
+          take: tool.repairStock,
+          orderBy: { unitCode: 'asc' },
+        });
+
+        const restoredQty = totalUnitsForTool > 0 ? repairUnits.length : tool.repairStock;
+        if (restoredQty <= 0) {
+          throw new Error(
+            'Tidak ditemukan unit fisik berstatus PERLU_ASAH / RUSAK untuk dipulihkan. Gunakan Reset Asah per unit di Master Tool.'
+          );
+        }
+
+        const remainingRepair = Math.max(0, tool.repairStock - restoredQty);
         const claimed = await tx.tool.updateMany({
-          where: { id, repairStock: restoredQty },
+          where: { id, repairStock: tool.repairStock },
           data: {
             availableStock: { increment: restoredQty },
-            repairStock: 0,
-            condition: 'BAIK',
+            repairStock: remainingRepair,
+            condition: remainingRepair === 0 ? 'BAIK' : 'PERAWATAN',
           },
         });
         if (claimed.count !== 1) {
           throw new Error('Status servis perkakas telah diperbarui oleh permintaan lain.');
         }
 
-        // Sinkronkan ToolUnit yang sedang PERLU_ASAH / RUSAK agar tidak desinkronisasi
-        const repairUnits = await tx.toolUnit.findMany({
-          where: { toolId: id, status: { in: ['PERLU_ASAH', 'RUSAK'] } },
-          take: restoredQty,
-          orderBy: { unitCode: 'asc' },
-        });
         for (const u of repairUnits) {
           await tx.toolUnit.update({
             where: { id: u.id },

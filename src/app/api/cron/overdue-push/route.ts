@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
@@ -5,17 +6,24 @@ import { dispatchPushToUsers } from '@/lib/web-push';
 
 export const dynamic = 'force-dynamic';
 
+function timingSafeBearerMatch(authHeader?: string, secret?: string): boolean {
+  if (!authHeader || !secret) return false;
+  const expected = `Bearer ${secret}`;
+  const bufA = Buffer.from(authHeader, 'utf8');
+  const bufB = Buffer.from(expected, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
 export async function GET(request: Request) {
   try {
     const cronSecret = process.env.CRON_SECRET?.trim();
     const authHeader = request.headers.get('authorization')?.trim();
     const session = await getSession();
 
-    const authorizedBySecret = Boolean(
-      cronSecret && authHeader && authHeader === `Bearer ${cronSecret}`
-    );
+    const authorizedBySecret = timingSafeBearerMatch(authHeader, cronSecret);
     const authorizedByAdmin = Boolean(
-      session && (session.role === 'ADMIN' || session.role === 'SUPER_ADMIN')
+      session && !session.mustChangePassword && (session.role === 'ADMIN' || session.role === 'SUPER_ADMIN')
     );
 
     if (!authorizedBySecret && !authorizedByAdmin) {
@@ -44,7 +52,7 @@ export async function GET(request: Request) {
         },
       },
       orderBy: { expectedReturnDate: 'asc' },
-      take: 50,
+      take: 500,
     });
 
     if (overdueLoans.length === 0) {
@@ -65,9 +73,14 @@ export async function GET(request: Request) {
       select: { title: true },
     });
 
-    const freshOverdueLoans = overdueLoans.filter(
-      (loan) => !recentOverdueNotifs.some((n) => n.title.includes(loan.transactionNumber))
-    );
+    const notifiedMarkers = new Set(recentOverdueNotifs.map((n) => n.title));
+    const freshOverdueLoans = overdueLoans.filter((loan) => {
+      const marker = `(${loan.transactionNumber})`;
+      for (const title of notifiedMarkers) {
+        if (title.includes(marker)) return false;
+      }
+      return true;
+    });
 
     if (freshOverdueLoans.length === 0) {
       return NextResponse.json({
@@ -116,10 +129,20 @@ export async function GET(request: Request) {
       const adminSummary = allItemLabels.slice(0, 3).join(', ') || 'Perkakas Tool Room';
 
       for (const [holderId, labels] of itemsByHolder.entries()) {
+        const holderSummary = labels.slice(0, 3).join(', ') || 'Perkakas Tool Room';
         holderNotifications.push({
           txNumber: loan.transactionNumber,
           employeeId: holderId,
-          summary: labels.slice(0, 3).join(', ') || 'Perkakas Tool Room',
+          summary: holderSummary,
+        });
+
+        notificationPayloads.push({
+          title: `Pengingat Pengembalian (${loan.transactionNumber})`,
+          message: `${holderSummary} sudah melewati tenggat pengembalian. Segera kembalikan atau lakukan oper shift.`,
+          type: 'OVERDUE',
+          targetRole: 'OPERATOR',
+          employeeId: holderId,
+          link: '/operator/return',
         });
       }
 
@@ -183,8 +206,9 @@ export async function GET(request: Request) {
       operatorSent,
     });
   } catch (err) {
+    console.error('[api/cron/overdue-push GET]', err);
     return NextResponse.json(
-      { error: 'Gagal menjalankan cron pengingat keterlambatan: ' + String(err) },
+      { error: 'Gagal menjalankan cron pengingat keterlambatan.' },
       { status: 500 }
     );
   }

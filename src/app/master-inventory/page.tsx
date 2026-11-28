@@ -122,50 +122,72 @@ export default function MasterInventoryPage() {
 
   useEffect(() => {
     fetch('/api/categories')
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.data) {
-          setCategories(data.data);
-          if (data.data.length > 0) {
-            setFormCategory((prev) => prev || data.data[0].id);
+      .then(async (res) => {
+        if (!res.ok) {
+          showToast('Gagal memuat daftar kategori inventaris.', 'error');
+          return;
+        }
+        const data = await res.json().catch(() => ({}));
+        if (Array.isArray(data.data)) {
+          const allCats = data.data as Array<{ id: string; name: string; itemType?: string }>;
+          const invCats = allCats.filter((c) => !c.itemType || c.itemType === 'INVENTORY');
+          const effective = invCats.length > 0 ? invCats : allCats;
+          setCategories(effective);
+          if (effective.length > 0) {
+            setFormCategory((prev) => prev || effective[0].id);
           }
         }
       })
-      .catch(() => {});
-  }, []);
-
-  const fetchInventories = useCallback(async () => {
-    setIsFetching(true);
-    try {
-      const query = new URLSearchParams({
-        search,
-        category: categoryFilter,
-        trackingType: trackingFilter,
-        page: String(page),
-        limit: String(pageSize),
+      .catch(() => {
+        showToast('Koneksi gagal saat memuat kategori inventaris.', 'error');
       });
-      const res = await fetch(`/api/inventories?${query.toString()}`);
-      if (res.ok) {
-        const json = await res.json();
+  }, [showToast]);
+
+  const fetchInventories = useCallback(
+    async (signal?: AbortSignal) => {
+      setIsFetching(true);
+      try {
+        const query = new URLSearchParams({
+          search,
+          category: categoryFilter,
+          trackingType: trackingFilter,
+          page: String(page),
+          limit: String(pageSize),
+        });
+        const res = await fetch(`/api/inventories?${query.toString()}`, { signal });
+        if (!res.ok) {
+          const errJson = await res.json().catch(() => ({}));
+          showToast(errJson.error || 'Gagal memuat master inventaris.', 'error');
+          return;
+        }
+        const json = await res.json().catch(() => ({}));
+        const nextTotalPages = Math.max(1, json.pagination?.totalPages || 1);
         setInventories(json.data || []);
-        setTotalPages(json.pagination?.totalPages || 1);
+        setTotalPages(nextTotalPages);
         setTotalCount(json.pagination?.total || 0);
+        if (page > nextTotalPages) {
+          setPage(nextTotalPages);
+        }
+      } catch (err) {
+        if ((err as { name?: string })?.name === 'AbortError') return;
+        showToast('Gagal memuat master inventaris.', 'error');
+      } finally {
+        if (!signal?.aborted) {
+          setLoading(false);
+          setIsFetching(false);
+        }
       }
-    } catch {
-      showToast('Gagal memuat master inventaris.', 'error');
-    } finally {
-      setLoading(false);
-      setIsFetching(false);
-    }
-  }, [search, categoryFilter, trackingFilter, page, pageSize, showToast]);
+    },
+    [search, categoryFilter, trackingFilter, page, pageSize, showToast]
+  );
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      if (active) void fetchInventories();
+      void fetchInventories(controller.signal);
     }, 0);
     return () => {
-      active = false;
+      controller.abort();
       window.clearTimeout(timer);
     };
   }, [fetchInventories]);
@@ -180,7 +202,7 @@ export default function MasterInventoryPage() {
     setFormTrackingType('INDIVIDUAL');
     setFormUnit('UNIT');
     setFormStock('1');
-    setFormLocation('Lemari QC-01');
+    setFormLocation('');
     setFormCondition('BAIK');
     setIsAddOpen(true);
   };
@@ -204,10 +226,12 @@ export default function MasterInventoryPage() {
   const handleOpenDetail = async (id: string) => {
     try {
       const res = await fetch(`/api/inventories/${id}`);
-      if (res.ok) {
-        const json = await res.json();
-        setDetailInv(json.data);
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(json.error || 'Gagal memuat detail inventaris.', 'error');
+        return;
       }
+      setDetailInv(json.data);
     } catch {
       showToast('Gagal memuat detail inventaris', 'error');
     }
@@ -251,7 +275,7 @@ export default function MasterInventoryPage() {
         });
       }
 
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         showToast(json.error || 'Gagal menyimpan data inventaris.', 'error');
       } else {
@@ -280,7 +304,7 @@ export default function MasterInventoryPage() {
     setIsDeleting(id);
     try {
       const res = await fetch(`/api/inventories/${id}`, { method: 'DELETE' });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         showToast(json.error || 'Gagal menghapus inventaris.', 'error');
       } else {
@@ -313,7 +337,7 @@ export default function MasterInventoryPage() {
             <button
               type="button"
               onClick={handleOpenAdd}
-              className="w-full sm:w-auto min-h-[42px] sm:min-h-0 px-3.5 py-2 sm:py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-[#1D4ED8] rounded transition-colors inline-flex items-center justify-center sm:order-last whitespace-nowrap cursor-pointer"
+              className="w-full sm:w-auto min-h-[42px] sm:min-h-0 px-3.5 py-2 sm:py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-[#1D4ED8] rounded-lg transition-colors inline-flex items-center justify-center sm:order-last whitespace-nowrap cursor-pointer"
             >
               + Tambah Inventaris
             </button>
@@ -323,7 +347,7 @@ export default function MasterInventoryPage() {
               <button
                 type="button"
                 onClick={() => setIsImportOpen(true)}
-                className="flex-1 sm:flex-initial min-h-[40px] sm:min-h-0 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
+                className="flex-1 sm:flex-initial min-h-[42px] sm:min-h-0 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
               >
                 Impor Excel
               </button>
@@ -331,7 +355,7 @@ export default function MasterInventoryPage() {
               <button
                 type="button"
                 onClick={() => window.open('/api/excel/export?type=inventories', '_blank')}
-                className="flex-1 sm:flex-initial min-h-[40px] sm:min-h-0 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
+                className="flex-1 sm:flex-initial min-h-[42px] sm:min-h-0 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
               >
                 Ekspor Excel
               </button>
@@ -347,7 +371,7 @@ export default function MasterInventoryPage() {
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               placeholder="Cari kode, nama, serial number..."
-              className="w-full bg-slate-50 border border-slate-200 rounded px-3 py-1.5 text-xs text-slate-800 placeholder-slate-500 focus:outline-none focus:border-[#1E40AF] focus:bg-white transition-colors"
+              className="w-full min-h-[42px] sm:min-h-0 bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs text-slate-800 placeholder-slate-500 focus:outline-none focus:border-[#1E40AF] focus:bg-white transition-colors"
             />
             {isFetching && (
               <span className="absolute right-2.5 top-2 text-[11px] text-slate-600 font-semibold">

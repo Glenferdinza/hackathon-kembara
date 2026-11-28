@@ -5,6 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { AlertCircle, ChevronDown, Clock, Info, KeyRound, LogOut, ShieldCheck } from 'lucide-react';
 import {
+  SUMMARY_REFRESH_EVENT,
   fetchHeaderSummary,
   fetchOperatorSummary,
   invalidateAuthSessionCache,
@@ -16,15 +17,18 @@ import { useToast } from '@/components/ui/Toast';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { PushNotificationControl } from '@/components/pwa/PushNotificationControl';
 import { ModalDialog } from '@/components/ui/ModalDialog';
+import { PasswordInput } from '@/components/ui/PasswordInput';
 import { unsubscribeCurrentPushDevice } from '@/lib/push-client';
 
-const READ_NOTIFS_STORAGE_KEY = 'ypti_read_notif_ids';
-const DISMISSED_NOTIFS_STORAGE_KEY = 'ypti_dismissed_notif_keys';
+function buildNotifStorageKey(prefix: string, scopeKey?: string): string {
+  const clean = (scopeKey || 'anon').trim().replace(/[^a-zA-Z0-9_-]/g, '_');
+  return `${prefix}::${clean}`;
+}
 
-function loadReadNotifIds(): Set<string> {
+function loadReadNotifIds(scopeKey?: string): Set<string> {
   if (typeof window === 'undefined') return new Set();
   try {
-    const raw = localStorage.getItem(READ_NOTIFS_STORAGE_KEY);
+    const raw = localStorage.getItem(buildNotifStorageKey('ypti_read_notif_ids', scopeKey));
     if (!raw) return new Set();
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? new Set(parsed.map(String)) : new Set();
@@ -33,19 +37,22 @@ function loadReadNotifIds(): Set<string> {
   }
 }
 
-function saveReadNotifIds(ids: Set<string>) {
+function saveReadNotifIds(ids: Set<string>, scopeKey?: string) {
   if (typeof window === 'undefined') return;
   try {
-    localStorage.setItem(READ_NOTIFS_STORAGE_KEY, JSON.stringify(Array.from(ids).slice(-100)));
+    localStorage.setItem(
+      buildNotifStorageKey('ypti_read_notif_ids', scopeKey),
+      JSON.stringify(Array.from(ids).slice(-100))
+    );
   } catch {
     // ignore storage quota errors
   }
 }
 
-function loadDismissedNotifKeys(): Set<string> {
+function loadDismissedNotifKeys(scopeKey?: string): Set<string> {
   if (typeof window === 'undefined') return new Set();
   try {
-    const raw = localStorage.getItem(DISMISSED_NOTIFS_STORAGE_KEY);
+    const raw = localStorage.getItem(buildNotifStorageKey('ypti_dismissed_notif_keys', scopeKey));
     if (!raw) return new Set();
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? new Set(parsed.map(String)) : new Set();
@@ -54,10 +61,13 @@ function loadDismissedNotifKeys(): Set<string> {
   }
 }
 
-function saveDismissedNotifKeys(keys: Set<string>) {
+function saveDismissedNotifKeys(keys: Set<string>, scopeKey?: string) {
   if (typeof window === 'undefined') return;
   try {
-    localStorage.setItem(DISMISSED_NOTIFS_STORAGE_KEY, JSON.stringify(Array.from(keys).slice(-150)));
+    localStorage.setItem(
+      buildNotifStorageKey('ypti_dismissed_notif_keys', scopeKey),
+      JSON.stringify(Array.from(keys).slice(-150))
+    );
   } catch {
     // ignore storage quota errors
   }
@@ -75,7 +85,6 @@ interface HeaderUserSummary {
 
 interface HeaderProps {
   onToggleSidebar: () => void;
-  onToggleMobileMenu?: () => void;
   userName?: string;
   userRole?: string;
   userIdCode?: string;
@@ -294,7 +303,6 @@ const MENU_SUGGESTIONS = [
 
 export function Header({
   onToggleSidebar,
-  onToggleMobileMenu,
   userName,
   userRole,
   userIdCode,
@@ -340,14 +348,17 @@ export function Header({
   const notificationsContainerRef = useRef<HTMLDivElement>(null);
   const accountContainerRef = useRef<HTMLDivElement>(null);
 
-  const effectiveRole = userRole || 'SUPER_ADMIN';
-  const displayName = userName || 'Agung Setiawan';
+  const effectiveRole = userRole || '';
+  const notifScopeKey = userIdCode || userName || effectiveRole || 'anon';
+  const displayName = userName || 'Pengguna';
   const displayRole =
     effectiveRole === 'SUPER_ADMIN'
       ? 'Super Admin'
       : effectiveRole === 'OPERATOR'
       ? 'Operator Produksi'
-      : 'Admin Tool Room';
+      : effectiveRole === 'ADMIN'
+      ? 'Admin Tool Room'
+      : 'Memuat Peran';
   const initials = displayName
     .split(' ')
     .map((p) => p[0])
@@ -474,9 +485,14 @@ export function Header({
     });
     if (!ok) return;
     const logoutDest =
-      effectiveRole === 'OPERATOR' ? '/operator/login' : '/login?mode=admin';
+      effectiveRole === 'OPERATOR' ? '/login?mode=operator' : '/login?mode=admin';
     try {
-      await unsubscribeCurrentPushDevice();
+      const res = await fetch('/api/auth', { method: 'DELETE' });
+      if (!res.ok) {
+        showToast('Gagal mengakhiri sesi di server. Silakan coba lagi.', 'error');
+        return;
+      }
+      await unsubscribeCurrentPushDevice().catch(() => {});
       invalidateAuthSessionCache();
       invalidateDashboardSummaryCache();
       invalidateOperatorSummaryCache();
@@ -484,10 +500,10 @@ export function Header({
       if (typeof window !== 'undefined') {
         sessionStorage.removeItem('ypti_erp_active_user');
       }
-      await fetch('/api/auth', { method: 'DELETE' });
       router.push(logoutDest);
+      router.refresh();
     } catch {
-      router.push(logoutDest);
+      showToast('Koneksi terputus saat keluar sistem. Sesi masih terjaga.', 'error');
     }
   };
 
@@ -688,10 +704,12 @@ export function Header({
   };
 
   useEffect(() => {
-    const fetchNotifs = async () => {
+    let active = true;
+    const fetchNotifs = async (forceRefresh = false) => {
+      if (!effectiveRole) return;
       try {
-        const readIds = loadReadNotifIds();
-        const storedDismissed = loadDismissedNotifKeys();
+        const readIds = loadReadNotifIds(notifScopeKey);
+        const storedDismissed = loadDismissedNotifKeys(notifScopeKey);
 
         if (effectiveRole === 'OPERATOR') {
           const data = await fetchOperatorSummary<{
@@ -699,8 +717,8 @@ export function Header({
             readyRequests?: Array<{ id: string; requestNumber: string }>;
             criticalLifeCount?: number;
             recentNotifications?: Array<{ id: string; title: string; message: string; type: string; link?: string | null; createdAt: string }>;
-          }>();
-          if (data) {
+          }>({ forceRefresh });
+          if (data && active) {
             const items: NotificationItem[] = [];
             (data.incomingHandovers || []).forEach((h) => {
               const id = `hov-${h.id}`;
@@ -746,7 +764,11 @@ export function Header({
             }
             (data.recentNotifications || []).forEach((rn) => {
               const lowerTitle = rn.title.toLowerCase();
-              if (lowerTitle.includes('waiting list pengalihan shift') || lowerTitle.includes('barang siap diambil')) {
+              if (
+                lowerTitle.includes('waiting list pengalihan shift') ||
+                lowerTitle.includes('barang siap diambil') ||
+                lowerTitle.includes('peringatan umur pakai kritis')
+              ) {
                 return;
               }
               const id = `op-db-${rn.id}`;
@@ -768,8 +790,8 @@ export function Header({
           return;
         }
 
-        const data = await fetchHeaderSummary();
-        if (data) {
+        const data = await fetchHeaderSummary(forceRefresh);
+        if (data && active) {
           const items: NotificationItem[] = (data.actionItems || []).map((item) => {
             const id = `notif-${item.id}`;
             const isUrgent = Boolean(item.urgent ?? item.type === 'DANGER');
@@ -792,7 +814,9 @@ export function Header({
             if (
               lowerTitle.includes('transaksi terlambat') ||
               lowerTitle.includes('request pinjam baru') ||
-              lowerTitle.includes('umur pakai kritis')
+              lowerTitle.includes('umur pakai kritis') ||
+              lowerTitle.includes('umur pakai mendekati habis') ||
+              lowerTitle.includes('pengembalian operator menunggu verifikasi')
             ) {
               return;
             }
@@ -818,25 +842,33 @@ export function Header({
       }
     };
 
-    fetchNotifs();
-  }, [effectiveRole, pathname]);
+    void fetchNotifs(false);
+    const onRefresh = () => {
+      void fetchNotifs(false);
+    };
+    window.addEventListener(SUMMARY_REFRESH_EVENT, onRefresh);
+    return () => {
+      active = false;
+      window.removeEventListener(SUMMARY_REFRESH_EVENT, onRefresh);
+    };
+  }, [effectiveRole, notifScopeKey, pathname]);
 
   const markNotifRead = (id: string) => {
-    const nextRead = loadReadNotifIds();
+    const nextRead = loadReadNotifIds(notifScopeKey);
     nextRead.add(id);
-    saveReadNotifIds(nextRead);
+    saveReadNotifIds(nextRead, notifScopeKey);
     setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
   };
 
   const dismissNotif = (dismissKey: string, id: string) => {
-    const nextDismissed = loadDismissedNotifKeys();
+    const nextDismissed = loadDismissedNotifKeys(notifScopeKey);
     nextDismissed.add(dismissKey);
-    saveDismissedNotifKeys(nextDismissed);
+    saveDismissedNotifKeys(nextDismissed, notifScopeKey);
     setDismissedKeys(nextDismissed);
 
-    const nextRead = loadReadNotifIds();
+    const nextRead = loadReadNotifIds(notifScopeKey);
     nextRead.add(id);
-    saveReadNotifIds(nextRead);
+    saveReadNotifIds(nextRead, notifScopeKey);
     setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
   };
 
@@ -846,16 +878,16 @@ export function Header({
   );
 
   const dismissAllNonUrgent = () => {
-    const nextDismissed = loadDismissedNotifKeys();
-    const nextRead = loadReadNotifIds();
+    const nextDismissed = loadDismissedNotifKeys(notifScopeKey);
+    const nextRead = loadReadNotifIds(notifScopeKey);
     visibleNotifications.forEach((n) => {
       if (!n.urgent) {
         nextDismissed.add(n.dismissKey);
         nextRead.add(n.id);
       }
     });
-    saveDismissedNotifKeys(nextDismissed);
-    saveReadNotifIds(nextRead);
+    saveDismissedNotifKeys(nextDismissed, notifScopeKey);
+    saveReadNotifIds(nextRead, notifScopeKey);
     setDismissedKeys(nextDismissed);
     setNotifications((prev) => prev.map((n) => (!n.urgent ? { ...n, isRead: true } : n)));
   };
@@ -933,14 +965,8 @@ export function Header({
         <button
           id="sidebar-toggle-btn"
           type="button"
-          onClick={() => {
-            if (typeof window !== 'undefined' && window.innerWidth < 1024 && onToggleMobileMenu) {
-              onToggleMobileMenu();
-            } else {
-              onToggleSidebar();
-            }
-          }}
-          className="flex p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-md transition-colors border border-slate-200 items-center justify-center shrink-0 cursor-pointer"
+          onClick={onToggleSidebar}
+          className="hidden lg:flex p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors border border-slate-200 items-center justify-center shrink-0 cursor-pointer"
           aria-label="Toggle navigasi menu"
           title="Buka / Tutup Menu"
         >
@@ -949,11 +975,7 @@ export function Header({
           </svg>
         </button>
 
-        <div
-          className={`${
-            effectiveRole === 'OPERATOR' ? 'block' : 'hidden sm:block'
-          } text-sm lg:text-base font-heading font-semibold text-slate-900 tracking-tight leading-tight whitespace-nowrap truncate`}
-        >
+        <div className="block text-sm lg:text-base font-heading font-semibold text-slate-900 tracking-tight leading-tight whitespace-nowrap truncate">
           {breadcrumbs.current}
         </div>
       </div>
@@ -988,7 +1010,7 @@ export function Header({
             onKeyDown={handleSearchKeyDown}
             placeholder="Cari kode, NIK, menu..."
             aria-label="Pencarian cepat global"
-            className="w-full bg-slate-50 border border-slate-200 rounded pl-8 pr-9 py-1.5 text-xs text-slate-900 placeholder-slate-500 focus:outline-none focus:border-[#1E40AF] focus:bg-white transition-colors"
+            className="w-full bg-slate-50 border border-slate-200 rounded-lg pl-8 pr-9 py-1.5 text-xs text-slate-900 placeholder-slate-500 focus:outline-none focus:border-[#1E40AF] focus:bg-white transition-colors"
           />
           {globalSearch && (
             <button
@@ -1008,7 +1030,7 @@ export function Header({
 
         {/* Live Recommendation Dropdown Panel */}
         {isSearchOpen && (
-          <div className="fixed sm:absolute left-3 right-3 sm:left-0 sm:right-0 top-14 sm:top-full sm:mt-1.5 bg-white border border-slate-200 rounded-md shadow-lg z-50 max-h-[70vh] overflow-y-auto divide-y divide-slate-100">
+          <div className="fixed sm:absolute left-3 right-3 sm:left-0 sm:right-0 top-14 sm:top-full sm:mt-1.5 bg-white border border-slate-200 rounded-xl shadow-lg z-50 max-h-[70vh] overflow-y-auto divide-y divide-slate-100">
             <div className="px-3.5 py-2 bg-slate-50/80 flex items-center justify-between text-[11px] text-slate-500">
               <span className="font-medium text-slate-700">
                 {globalSearch.trim()
@@ -1084,7 +1106,7 @@ export function Header({
               setShowAccountMenu(false);
               setShowNotifications((prev) => !prev);
             }}
-            className="relative p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-full transition-colors cursor-pointer"
+            className="relative min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
             aria-label="Lihat notifikasi"
             title="Pemberitahuan Sistem"
           >
@@ -1108,7 +1130,7 @@ export function Header({
           </button>
 
           {showNotifications && (
-            <div className="fixed sm:absolute left-3 right-3 sm:left-auto sm:right-0 top-14 sm:top-full sm:mt-2 sm:w-96 bg-white border border-slate-200 rounded-md shadow-lg py-2 z-50 animate-in fade-in zoom-in-95 duration-150">
+            <div className="fixed sm:absolute left-3 right-3 sm:left-auto sm:right-0 top-14 sm:top-full sm:mt-2 sm:w-96 bg-white border border-slate-200 rounded-xl shadow-lg py-2 z-50 animate-in fade-in zoom-in-95 duration-150 overflow-hidden">
               <div className="px-3 py-2 border-b border-slate-100 flex items-center justify-between gap-2">
                 <span className="text-xs font-heading font-semibold text-slate-800">Pemberitahuan Sistem</span>
                 <div className="flex items-center gap-2.5">
@@ -1242,9 +1264,9 @@ export function Header({
             aria-expanded={showAccountMenu}
             aria-label="Menu Akun Pengguna"
             title={`${displayName} (${displayRole})`}
-            className="flex items-center gap-2 py-1 px-1.5 rounded hover:bg-slate-100 transition-colors cursor-pointer"
+            className="flex items-center gap-2 py-1 px-1.5 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
           >
-            <div className="w-7 h-7 rounded bg-slate-200 text-slate-800 font-semibold text-[11px] flex items-center justify-center border border-slate-300 shrink-0">
+            <div className="w-8 h-8 sm:w-7 sm:h-7 rounded-lg bg-slate-200 text-slate-800 font-semibold text-[11px] flex items-center justify-center border border-slate-300 shrink-0">
               {initials || 'AD'}
             </div>
             <div className="hidden sm:flex flex-col text-left">
@@ -1259,7 +1281,7 @@ export function Header({
           </button>
 
           {showAccountMenu && (
-            <div className="fixed sm:absolute right-3 sm:right-0 top-14 sm:top-full sm:mt-2 w-64 bg-white border border-slate-200 rounded-md shadow-lg py-1.5 z-50">
+            <div className="fixed sm:absolute right-3 sm:right-0 top-14 sm:top-full sm:mt-2 w-64 bg-white border border-slate-200 rounded-xl shadow-lg py-1.5 z-50 overflow-hidden">
               <div className="px-3.5 py-2.5 bg-slate-50 border-b border-slate-200 space-y-1">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-slate-900 truncate">
@@ -1282,7 +1304,7 @@ export function Header({
                   className="w-full min-h-[42px] sm:min-h-0 px-3.5 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 flex items-center gap-2.5 cursor-pointer"
                 >
                   <KeyRound className="w-4 h-4 text-slate-500 shrink-0" aria-hidden="true" />
-                  <span>Pengaturan Akun &amp; Sandi</span>
+                  <span>Pengaturan Akun &amp; Notifikasi</span>
                 </button>
                 <button
                   type="button"
@@ -1361,57 +1383,43 @@ export function Header({
                 )}
               </div>
 
+              <PushNotificationControl variant="settings" />
+
               <div className="pt-2 border-t border-slate-100 space-y-2.5">
                 <div className="font-semibold text-slate-800">Ubah Kata Sandi (Opsional)</div>
-                <div>
-                  <label
-                    htmlFor="account-current-pw"
-                    className="block text-[11px] font-medium text-slate-700 mb-1"
-                  >
-                    Kata Sandi Saat Ini
-                  </label>
-                  <input
-                    id="account-current-pw"
-                    type="password"
-                    value={currentPassword}
-                    onChange={(e) => setCurrentPassword(e.target.value)}
-                    placeholder="Masukkan kata sandi lama..."
-                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded text-xs text-slate-900 focus:outline-none focus:border-[#1E40AF]"
-                  />
-                </div>
+                <PasswordInput
+                  id="account-current-pw"
+                  label="Kata Sandi Saat Ini"
+                  value={currentPassword}
+                  onChange={setCurrentPassword}
+                  placeholder="Masukkan kata sandi lama..."
+                  autoComplete="current-password"
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded text-xs text-slate-900 focus:outline-none focus:border-[#1E40AF]"
+                  labelClassName="text-[11px] font-medium text-slate-700"
+                />
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <div>
-                    <label
-                      htmlFor="account-new-pw"
-                      className="block text-[11px] font-medium text-slate-700 mb-1"
-                    >
-                      Kata Sandi Baru
-                    </label>
-                    <input
-                      id="account-new-pw"
-                      type="password"
-                      value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
-                      placeholder="Minimal 6 karakter"
-                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded text-xs text-slate-900 focus:outline-none focus:border-[#1E40AF]"
-                    />
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="account-confirm-pw"
-                      className="block text-[11px] font-medium text-slate-700 mb-1"
-                    >
-                      Konfirmasi Sandi Baru
-                    </label>
-                    <input
-                      id="account-confirm-pw"
-                      type="password"
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      placeholder="Ulangi sandi baru"
-                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded text-xs text-slate-900 focus:outline-none focus:border-[#1E40AF]"
-                    />
-                  </div>
+                  <PasswordInput
+                    id="account-new-pw"
+                    label="Kata Sandi Baru"
+                    value={newPassword}
+                    onChange={setNewPassword}
+                    placeholder="Minimal 6 karakter"
+                    minLength={6}
+                    autoComplete="new-password"
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded text-xs text-slate-900 focus:outline-none focus:border-[#1E40AF]"
+                    labelClassName="text-[11px] font-medium text-slate-700"
+                  />
+                  <PasswordInput
+                    id="account-confirm-pw"
+                    label="Konfirmasi Sandi Baru"
+                    value={confirmPassword}
+                    onChange={setConfirmPassword}
+                    placeholder="Ulangi sandi baru"
+                    minLength={6}
+                    autoComplete="new-password"
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded text-xs text-slate-900 focus:outline-none focus:border-[#1E40AF]"
+                    labelClassName="text-[11px] font-medium text-slate-700"
+                  />
                 </div>
               </div>
 

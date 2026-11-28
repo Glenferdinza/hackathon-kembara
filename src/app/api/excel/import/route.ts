@@ -1,8 +1,12 @@
 import { NextResponse } from 'next/server';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
-import { getSession } from '@/lib/auth';
+import { requireActiveSession } from '@/lib/auth';
 import * as XLSX from 'xlsx';
+
+const MAX_STOCK_PER_IMPORT_ROW = 500;
+const MAX_TOTAL_UNITS_PER_IMPORT = 5000;
+const MAX_ROWS_PER_IMPORT = 2000;
 
 function sanitizeCell(val: unknown): string {
   if (val === null || val === undefined) return '';
@@ -13,38 +17,72 @@ function sanitizeCell(val: unknown): string {
   return str;
 }
 
+function parseRawImportStock(rawVal: unknown): { value: number; error: string | null } {
+  if (rawVal === undefined || rawVal === null || String(rawVal).trim() === '') {
+    return { value: 1, error: null };
+  }
+  const str = String(rawVal).trim();
+  if (!/^-?\d+$/.test(str)) {
+    return { value: 0, error: `Jumlah stok "${str}" bukan angka bulat yang valid` };
+  }
+  const n = Number(str);
+  if (!Number.isSafeInteger(n) || n < 1 || n > MAX_STOCK_PER_IMPORT_ROW) {
+    return {
+      value: 0,
+      error: `Jumlah stok harus antara 1 sampai ${MAX_STOCK_PER_IMPORT_ROW} per baris`,
+    };
+  }
+  return { value: n, error: null };
+}
+
 export async function POST(request: Request) {
   try {
-    const session = await getSession();
-    if (!session || !session.id) {
-      return NextResponse.json({ error: 'Sesi login tidak sah atau telah berakhir.' }, { status: 401 });
-    }
-    if (!['SUPER_ADMIN', 'ADMIN'].includes(session.role)) {
-      return NextResponse.json({ error: 'Akses ditolak. Hanya Admin Tool Room yang dapat mengimpor data.' }, { status: 403 });
-    }
+    const auth = await requireActiveSession(['SUPER_ADMIN', 'ADMIN']);
+    if (auth.response) return auth.response;
+    const session = auth.session;
 
     const formData = await request.formData();
     const file = formData.get('file') as File | null;
-    const type = (formData.get('type') as string) || 'tool';
-    const mode = (formData.get('mode') as string) || 'preview'; // preview or commit
+    const type = String(formData.get('type') || 'tool');
+    const mode = String(formData.get('mode') || 'preview');
 
+    if (type !== 'tool' && type !== 'inventory') {
+      return NextResponse.json({ error: 'Tipe import harus "tool" atau "inventory".' }, { status: 400 });
+    }
+    if (mode !== 'preview' && mode !== 'commit') {
+      return NextResponse.json({ error: 'Mode import harus "preview" atau "commit".' }, { status: 400 });
+    }
     if (!file) {
       return NextResponse.json({ error: 'File Excel (.xlsx) wajib diunggah.' }, { status: 400 });
     }
-
+    if (!/\.(xlsx|xls)$/i.test(file.name)) {
+      return NextResponse.json({ error: 'Format file wajib berupa .xlsx atau .xls.' }, { status: 400 });
+    }
     if (file.size > 5 * 1024 * 1024) {
       return NextResponse.json({ error: 'Ukuran file melebihi batas maksimal 5 MB.' }, { status: 400 });
     }
 
     const arrayBuffer = await file.arrayBuffer();
     const workbook = XLSX.read(arrayBuffer, { type: 'buffer' });
+    if (!workbook.SheetNames || workbook.SheetNames.length === 0) {
+      return NextResponse.json({ error: 'Workbook Excel tidak memiliki sheet yang terbaca.' }, { status: 400 });
+    }
     const firstSheetName = workbook.SheetNames[0];
     const worksheet = workbook.Sheets[firstSheetName];
+    if (!worksheet) {
+      return NextResponse.json({ error: 'Worksheet pertama pada Excel tidak dapat dibaca.' }, { status: 400 });
+    }
+
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const rows = XLSX.utils.sheet_to_json<any>(worksheet);
-
     if (!rows || rows.length === 0) {
       return NextResponse.json({ error: 'File Excel kosong atau tidak memiliki baris data.' }, { status: 400 });
+    }
+    if (rows.length > MAX_ROWS_PER_IMPORT) {
+      return NextResponse.json(
+        { error: `Jumlah baris melebihi batas maksimal ${MAX_ROWS_PER_IMPORT} baris per impor.` },
+        { status: 400 }
+      );
     }
 
     const categories = await prisma.category.findMany({ orderBy: { code: 'asc' } });
@@ -70,13 +108,14 @@ export async function POST(request: Request) {
       const existingCodes = new Set(existingTools.map((t) => t.code.toUpperCase()));
       const seenInFile = new Set<string>();
 
+      let runningTotalUnits = 0;
       const parsedRows = rows.map((r, index) => {
         const code = sanitizeCell(r['KODE TOOL'] || r['KODE'] || r['code']).toUpperCase();
         const name = sanitizeCell(r['NAMA TOOL'] || r['NAMA'] || r['name']);
         const catCode = sanitizeCell(r['KODE KATEGORI'] || r['KATEGORI']).toUpperCase();
         const specs = sanitizeCell(r['SPESIFIKASI']);
         const unit = (sanitizeCell(r['SATUAN']) || 'PCS').toUpperCase();
-        const stockStr = sanitizeCell(r['JUMLAH STOK'] || r['STOK'] || '1');
+        const rawStock = r['JUMLAH STOK'] ?? r['STOK'];
         const location = sanitizeCell(r['LOKASI RAK'] || r['LOKASI']) || 'Gudang Utama';
         const condition = (sanitizeCell(r['KONDISI']) || 'BAIK').toUpperCase();
 
@@ -94,7 +133,15 @@ export async function POST(request: Request) {
           errors.push('Kategori default belum tersedia di database');
         }
 
-        const totalStock = isNaN(parseInt(stockStr, 10)) ? 1 : Math.max(1, parseInt(stockStr, 10));
+        const parsedStock = parseRawImportStock(rawStock);
+        if (parsedStock.error) {
+          errors.push(parsedStock.error);
+        } else {
+          runningTotalUnits += parsedStock.value;
+          if (runningTotalUnits > MAX_TOTAL_UNITS_PER_IMPORT) {
+            errors.push(`Total seluruh unit melebihi batas ${MAX_TOTAL_UNITS_PER_IMPORT} unit per impor`);
+          }
+        }
 
         return {
           rowNumber: index + 2,
@@ -104,7 +151,7 @@ export async function POST(request: Request) {
           categoryName: catCode || defaultCat?.code || '-',
           specifications: specs || null,
           unit,
-          totalStock,
+          totalStock: parsedStock.value,
           location,
           condition: ['BAIK', 'PERAWATAN', 'RUSAK'].includes(condition) ? condition : 'BAIK',
           isValid: errors.length === 0,
@@ -122,13 +169,27 @@ export async function POST(request: Request) {
         });
       }
 
-      // COMMIT MODE (atomik dalam $transaction + batch createMany unit barcode)
       const validRows = parsedRows.filter((r) => r.isValid && Boolean(r.categoryId));
+      if (validRows.length === 0) {
+        return NextResponse.json(
+          { error: 'Tidak ada baris tool valid yang dapat diimpor.' },
+          { status: 400 }
+        );
+      }
+
       const importedCount = await prisma.$transaction(async (tx) => {
-        if (validRows.length === 0) return 0;
+        const dbNow = await tx.tool.findMany({
+          where: { code: { in: validRows.map((v) => v.code) } },
+          select: { code: true },
+        });
+        const liveExistingSet = new Set(dbNow.map((d) => d.code.toUpperCase()));
+        const readyRows = validRows.filter((v) => !liveExistingSet.has(v.code));
+        if (readyRows.length === 0) {
+          throw new Error('VALIDATION:Seluruh kode tool pada file sudah terdaftar di database.');
+        }
 
         const createdTools = await tx.tool.createManyAndReturn({
-          data: validRows.map((row) => ({
+          data: readyRows.map((row) => ({
             code: row.code,
             name: row.name,
             categoryId: row.categoryId,
@@ -189,7 +250,6 @@ export async function POST(request: Request) {
         },
       });
     } else {
-      // INVENTORY
       const existingInvs = await prisma.inventory.findMany({ select: { code: true } });
       const existingCodes = new Set(existingInvs.map((i) => i.code.toUpperCase()));
       const seenInFile = new Set<string>();
@@ -201,9 +261,11 @@ export async function POST(request: Request) {
         const brand = sanitizeCell(r['MEREK']);
         const model = sanitizeCell(r['MODEL']);
         const serialNumber = sanitizeCell(r['SERIAL NUMBER']);
-        const trackingType = (sanitizeCell(r['TIPE TRACKING']) || (serialNumber ? 'INDIVIDUAL' : 'QUANTITATIVE')).toUpperCase();
+        const trackingType = (
+          sanitizeCell(r['TIPE TRACKING']) || (serialNumber ? 'INDIVIDUAL' : 'QUANTITATIVE')
+        ).toUpperCase();
         const unit = (sanitizeCell(r['SATUAN']) || 'UNIT').toUpperCase();
-        const stockStr = sanitizeCell(r['JUMLAH STOK'] || '1');
+        const rawStock = r['JUMLAH STOK'];
         const location = sanitizeCell(r['LOKASI']) || 'Gudang Pusat';
         const condition = (sanitizeCell(r['KONDISI']) || 'BAIK').toUpperCase();
 
@@ -221,7 +283,16 @@ export async function POST(request: Request) {
           errors.push('Kategori default belum tersedia di database');
         }
 
-        const totalStock = trackingType === 'INDIVIDUAL' ? 1 : isNaN(parseInt(stockStr, 10)) ? 1 : Math.max(1, parseInt(stockStr, 10));
+        let totalStock = 1;
+        if (trackingType !== 'INDIVIDUAL') {
+          const parsedStock = parseRawImportStock(rawStock);
+          if (parsedStock.error) {
+            errors.push(parsedStock.error);
+            totalStock = 0;
+          } else {
+            totalStock = parsedStock.value;
+          }
+        }
 
         return {
           rowNumber: index + 2,
@@ -252,13 +323,27 @@ export async function POST(request: Request) {
         });
       }
 
-      // COMMIT MODE (atomik dalam $transaction dengan batch createMany)
       const validRows = parsedRows.filter((r) => r.isValid && Boolean(r.categoryId));
+      if (validRows.length === 0) {
+        return NextResponse.json(
+          { error: 'Tidak ada baris inventaris valid yang dapat diimpor.' },
+          { status: 400 }
+        );
+      }
+
       const importedCount = await prisma.$transaction(async (tx) => {
-        if (validRows.length === 0) return 0;
+        const dbNow = await tx.inventory.findMany({
+          where: { code: { in: validRows.map((v) => v.code) } },
+          select: { code: true },
+        });
+        const liveExistingSet = new Set(dbNow.map((d) => d.code.toUpperCase()));
+        const readyRows = validRows.filter((v) => !liveExistingSet.has(v.code));
+        if (readyRows.length === 0) {
+          throw new Error('VALIDATION:Seluruh kode inventaris pada file sudah terdaftar di database.');
+        }
 
         const created = await tx.inventory.createMany({
-          data: validRows.map((row) => ({
+          data: readyRows.map((row) => ({
             code: row.code,
             name: row.name,
             categoryId: row.categoryId,
@@ -303,6 +388,11 @@ export async function POST(request: Request) {
       });
     }
   } catch (err) {
-    return NextResponse.json({ error: 'Gagal memproses file Excel: ' + String(err) }, { status: 500 });
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    if (rawMsg.startsWith('VALIDATION:')) {
+      return NextResponse.json({ error: rawMsg.slice('VALIDATION:'.length) }, { status: 400 });
+    }
+    console.error('[api/excel/import POST]', err);
+    return NextResponse.json({ error: 'Gagal memproses file Excel.' }, { status: 500 });
   }
 }

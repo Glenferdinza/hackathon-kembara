@@ -76,11 +76,11 @@ async function main() {
   const catMap = Object.fromEntries(categories.map((c) => [c.code, c.id]));
   console.log(`Created ${categories.length} categories.`);
 
-  // 4. Employees (Peminjam - NIK 16 Digit KTP + Kode Badge Opsional)
+  // 4. Employees (Peminjam - NIK Karyawan 7 Digit + Kode Badge Opsional)
   const employees = await Promise.all([
     prisma.employee.create({
       data: {
-        nik: '3404071504950001',
+        nik: '2600101',
         employeeCode: 'EMP-0101',
         name: 'Budi Santoso',
         role: 'Operator CNC Milling',
@@ -92,7 +92,7 @@ async function main() {
     }),
     prisma.employee.create({
       data: {
-        nik: '3404071806960002',
+        nik: '2600102',
         employeeCode: 'EMP-0102',
         name: 'Dian Pratama',
         role: 'Teknisi Mould Making',
@@ -104,7 +104,7 @@ async function main() {
     }),
     prisma.employee.create({
       data: {
-        nik: '3404072109940003',
+        nik: '2600103',
         employeeCode: 'EMP-0103',
         name: 'Eko Wahyudi',
         role: 'Quality Control Inspector',
@@ -116,7 +116,7 @@ async function main() {
     }),
     prisma.employee.create({
       data: {
-        nik: '3404070511970004',
+        nik: '2600104',
         employeeCode: 'EMP-0104',
         name: 'Rizky Ramadhan',
         role: 'Maintenance Engineer',
@@ -128,7 +128,7 @@ async function main() {
     }),
     prisma.employee.create({
       data: {
-        nik: '3404072208990005',
+        nik: '2600105',
         employeeCode: 'EMP-0105',
         name: 'Siti Nurhaliza',
         role: 'CAD/CAM Programmer',

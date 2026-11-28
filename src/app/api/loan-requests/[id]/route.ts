@@ -273,6 +273,26 @@ export async function PATCH(
       }
 
       const result = await prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${id}))`;
+
+        const freshReq = await tx.loanRequest.findUnique({
+          where: { id },
+          include: {
+            employee: true,
+            items: { include: { tool: true, inventory: true } },
+          },
+        });
+        if (!freshReq || freshReq.status !== 'SIAP_DIAMBIL') {
+          throw new Error('Request ini sudah diterima, ditolak, atau dibatalkan sebelumnya.');
+        }
+
+        const lockCatalogIds = Array.from(
+          new Set(freshReq.items.map((it) => it.inventoryId || it.toolId || '').filter(Boolean))
+        ).sort();
+        for (const catalogId of lockCatalogIds) {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${catalogId}))`;
+        }
+
         const claimed = await tx.loanRequest.updateMany({
           where: { id, status: 'SIAP_DIAMBIL' },
           data: { status: 'DITERIMA' },
@@ -292,7 +312,7 @@ export async function PATCH(
           status: string;
         }> = [];
 
-        for (const reqItem of existingReq.items) {
+        for (const reqItem of freshReq.items) {
           if (reqItem.itemType === 'TOOL' && reqItem.toolId) {
             let unitIds: string[] = [];
             try {
@@ -305,8 +325,11 @@ export async function PATCH(
             }
 
             const tool = await tx.tool.findUnique({ where: { id: reqItem.toolId } });
-            if (!tool || tool.availableStock < unitIds.length) {
-              throw new Error(`Stok "${tool?.name}" tidak mencukupi untuk diserahterimakan.`);
+            if (!tool || tool.status !== 'AKTIF') {
+              throw new Error(`Tool "${tool?.name || '-'}" sudah dinonaktifkan atau tidak ditemukan.`);
+            }
+            if (tool.availableStock < unitIds.length) {
+              throw new Error(`Stok "${tool.name}" tidak mencukupi untuk diserahterimakan.`);
             }
 
             await tx.tool.update({
@@ -330,15 +353,18 @@ export async function PATCH(
                 itemType: 'TOOL',
                 toolId: tool.id,
                 toolUnitId: uid,
-                currentHolderId: existingReq.employeeId,
+                currentHolderId: freshReq.employeeId,
                 quantity: 1,
                 status: 'DIPINJAM',
               });
             }
           } else if (reqItem.itemType === 'INVENTORY' && reqItem.inventoryId) {
             const inv = await tx.inventory.findUnique({ where: { id: reqItem.inventoryId } });
-            if (!inv || inv.availableStock < reqItem.requestedQty) {
-              throw new Error(`Stok "${inv?.name}" tidak mencukupi.`);
+            if (!inv || inv.status !== 'AKTIF') {
+              throw new Error(`Inventaris "${inv?.name || '-'}" sudah dinonaktifkan atau tidak ditemukan.`);
+            }
+            if (inv.availableStock < reqItem.requestedQty) {
+              throw new Error(`Stok "${inv.name}" tidak mencukupi.`);
             }
 
             await tx.inventory.update({
@@ -352,22 +378,22 @@ export async function PATCH(
             loanItemsToCreate.push({
               itemType: 'INVENTORY',
               inventoryId: inv.id,
-              currentHolderId: existingReq.employeeId,
+              currentHolderId: freshReq.employeeId,
               quantity: reqItem.requestedQty,
               status: 'DIPINJAM',
             });
           }
         }
 
-        const adminUserId = existingReq.adminId || session.id;
+        const adminUserId = freshReq.adminId || session.id;
         const loanTx = await tx.loanTransaction.create({
           data: {
             transactionNumber,
-            employeeId: existingReq.employeeId,
+            employeeId: freshReq.employeeId,
             adminId: adminUserId,
-            expectedReturnDate: existingReq.expectedReturnDate,
-            purpose: existingReq.purpose || 'Peminjaman Request Operator',
-            notes: `Dikonfirmasi dari request ${existingReq.requestNumber}`,
+            expectedReturnDate: freshReq.expectedReturnDate,
+            purpose: freshReq.purpose || 'Peminjaman Request Operator',
+            notes: `Dikonfirmasi dari request ${freshReq.requestNumber}`,
             status: 'DIPINJAM',
             items: {
               create: loanItemsToCreate,
@@ -388,8 +414,8 @@ export async function PATCH(
           data: {
             action: 'TERIMA_REQUEST_PINJAM',
             adminId: session.id,
-            adminName: existingReq.employee.name,
-            details: `Operator ${existingReq.employee.name} (${existingReq.employee.nik}) menerima fisik barang request ${existingReq.requestNumber} → Transaksi aktif ${transactionNumber}.`,
+            adminName: freshReq.employee.name,
+            details: `Operator ${freshReq.employee.name} (${freshReq.employee.nik}) menerima fisik barang request ${freshReq.requestNumber} -> Transaksi aktif ${transactionNumber}.`,
           },
         });
 
@@ -409,6 +435,16 @@ export async function PATCH(
       }
 
       const updated = await prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${id}))`;
+
+        const freshReq = await tx.loanRequest.findUnique({
+          where: { id },
+          include: { employee: true, items: true },
+        });
+        if (!freshReq || !['MENUNGGU_ADMIN', 'SIAP_DIAMBIL'].includes(freshReq.status)) {
+          throw new Error('Request ini sudah selesai diproses.');
+        }
+
         const nextStatus = action === 'CANCEL' ? 'DIBATALKAN' : 'DITOLAK';
         const claimed = await tx.loanRequest.updateMany({
           where: { id, status: { in: ['MENUNGGU_ADMIN', 'SIAP_DIAMBIL'] } },
@@ -425,7 +461,7 @@ export async function PATCH(
           throw new Error('Request ini sudah selesai diproses.');
         }
 
-        for (const reqItem of existingReq.items) {
+        for (const reqItem of freshReq.items) {
           if (reqItem.assignedUnitIds) {
             try {
               const ids = JSON.parse(reqItem.assignedUnitIds) as string[];
@@ -445,8 +481,8 @@ export async function PATCH(
 
         await tx.notification.create({
           data: {
-            title: `Request ${nextStatus === 'DITOLAK' ? 'Ditolak Operator' : 'Dibatalkan'} (${existingReq.requestNumber})`,
-            message: `${existingReq.employee.name} ${nextStatus === 'DITOLAK' ? 'menolak penerimaan barang' : 'membatalkan pengajuan'}. Unit barcode otomatis dikembalikan ke status TERSEDIA.`,
+            title: `Request ${nextStatus === 'DITOLAK' ? 'Ditolak Operator' : 'Dibatalkan'} (${freshReq.requestNumber})`,
+            message: `${freshReq.employee.name} ${nextStatus === 'DITOLAK' ? 'menolak penerimaan barang' : 'membatalkan pengajuan'}. Unit barcode otomatis dikembalikan ke status TERSEDIA.`,
             type: 'WARNING',
             targetRole: 'ADMIN',
             link: '/requests',

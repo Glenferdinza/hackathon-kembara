@@ -6,28 +6,33 @@ const prisma = new PrismaClient();
 async function main() {
   console.log('Running non-destructive backfill v2 (Operator accounts + ToolUnit QR + currentHolderId)...');
 
-  // 1. Migrasi NIK KTP 16 digit (jika masih memakai kode EMP-XXXX) & Backfill Operator accounts
+  // 1. Migrasi NIK Karyawan ke 7 digit (jika masih memakai kode EMP-XXXX atau 16 digit lama) & Backfill Operator accounts
   const employees = await prisma.employee.findMany({
     include: { user: true },
     orderBy: { createdAt: 'asc' },
   });
   const usedNiks = new Set(employees.map((e) => e.nik));
   const legacyNikPresets: Record<string, string> = {
-    'EMP-0101': '3404071504950001',
-    'EMP-0102': '3404071806960002',
-    'EMP-0103': '3404072109940003',
-    'EMP-0104': '3404070511970004',
-    'EMP-0105': '3404072208990005',
+    'EMP-0101': '2600101',
+    'EMP-0102': '2600102',
+    'EMP-0103': '2600103',
+    'EMP-0104': '2600104',
+    'EMP-0105': '2600105',
+    '3404071504950001': '2600101',
+    '3404071806960002': '2600102',
+    '3404072109940003': '2600103',
+    '3404070511970004': '2600104',
+    '3404072208990005': '2600105',
   };
-  let nextFallbackSeq = 10;
+  let nextFallbackSeq = 110;
 
   for (const emp of employees) {
-    if (!/^\d{16}$/.test(emp.nik)) {
+    if (!/^\d{7}$/.test(emp.nik)) {
       const oldNik = emp.nik;
       let candidate = legacyNikPresets[oldNik] || '';
       while (!candidate || usedNiks.has(candidate)) {
         nextFallbackSeq += 1;
-        candidate = `340407100195${String(nextFallbackSeq).padStart(4, '0')}`;
+        candidate = `2600${String(nextFallbackSeq).padStart(3, '0')}`;
       }
       usedNiks.delete(oldNik);
       usedNiks.add(candidate);
@@ -37,7 +42,7 @@ async function main() {
           where: { id: emp.id },
           data: {
             nik: candidate,
-            employeeCode: emp.employeeCode || oldNik,
+            employeeCode: emp.employeeCode || (/^EMP-/i.test(oldNik) ? oldNik : null),
           },
         });
         if (emp.user && emp.user.email === oldNik) {

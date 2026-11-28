@@ -324,14 +324,20 @@ function ReturnsContent() {
 
     let active: ActiveLoan[] = [];
     if (loansRes.ok) {
-      const json = await loansRes.json();
+      const json = await loansRes.json().catch(() => ({}));
       active = ((json.data || []) as ActiveLoan[]).filter((l) => l.status !== 'SELESAI');
       setActiveLoans(active);
+    } else {
+      const errJson = await loansRes.json().catch(() => ({}));
+      showToast(errJson.error || 'Gagal memuat daftar pinjaman aktif.', 'error');
     }
 
     if (queueRes.ok) {
-      const qJson = await queueRes.json();
+      const qJson = await queueRes.json().catch(() => ({}));
       setPendingReturnQueue(qJson.data || []);
+    } else {
+      const errJson = await queueRes.json().catch(() => ({}));
+      showToast(errJson.error || 'Gagal memuat antrean verifikasi pengembalian.', 'error');
     }
 
     if (includeCorrections) {
@@ -357,7 +363,7 @@ function ReturnsContent() {
         if (matchedEmp) handleOpenReturnModal(matchedEmp);
       }
     }
-  }, [txParam, handleOpenReturnModal, loadCorrectionData]);
+  }, [txParam, handleOpenReturnModal, loadCorrectionData, showToast]);
 
   const fetchAllData = useCallback(async () => {
     setLoading(true);
@@ -856,13 +862,14 @@ function ReturnsContent() {
   }, [activeLoans, search]);
 
   const totalReturnPages = Math.ceil(filteredLoans.length / returnPageSize) || 1;
+  const safeReturnPage = Math.min(returnPage, totalReturnPages);
   const paginatedReturns = useMemo(
     () =>
       filteredLoans.slice(
-        (returnPage - 1) * returnPageSize,
-        returnPage * returnPageSize
+        (safeReturnPage - 1) * returnPageSize,
+        safeReturnPage * returnPageSize
       ),
-    [filteredLoans, returnPage, returnPageSize]
+    [filteredLoans, safeReturnPage, returnPageSize]
   );
 
   const handleSelectTab = (tab: ReturnsTab) => {

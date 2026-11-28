@@ -219,15 +219,48 @@ export default function OperatorDashboardPage() {
             disabled={loading}
             aria-label="Muat ulang ringkasan status"
             title="Muat ulang status"
-            className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:p-2 inline-flex items-center justify-center bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 rounded transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+            className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:p-2 inline-flex items-center justify-center bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-lg transition-colors cursor-pointer disabled:opacity-50 shrink-0"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
         </div>
 
+        {/* Ringkasan Status Mobile-First (menggantikan kartu shortcut dobel di HP) */}
+        <div className="md:hidden bg-white border border-slate-200 rounded-xl divide-x divide-slate-100 grid grid-cols-3 text-center overflow-hidden">
+          <div className="p-3">
+            <div className="text-lg font-bold font-heading text-slate-900 tabular-nums">
+              {loading ? '-' : heldItemsCount}
+            </div>
+            <div className="text-[11px] font-medium text-slate-600 mt-0.5">Alat Dipegang</div>
+          </div>
+          <div className="p-3">
+            <div className="text-lg font-bold font-heading text-[#1E40AF] tabular-nums">
+              {loading ? '-' : waitingAdminCount}
+            </div>
+            <div className="text-[11px] font-medium text-slate-600 mt-0.5">Menunggu Loket</div>
+          </div>
+          <div className="p-3">
+            <div className="text-lg font-bold font-heading text-slate-900 tabular-nums">
+              {loading ? '-' : pendingReturnCount}
+            </div>
+            <div className="text-[11px] font-medium text-slate-600 mt-0.5">Proses Kembali</div>
+          </div>
+        </div>
+
+        {urgentActionCount === 0 && !loading && (
+          <div className="md:hidden bg-white border border-slate-200 rounded-xl p-4 space-y-2">
+            <div className="text-xs font-semibold text-slate-900">
+              Siap Bekerja di Shift Anda
+            </div>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Gunakan navigasi bawah layar untuk mengajukan peminjaman baru, pengembalian alat, atau oper shift ke rekan berikutnya.
+            </p>
+          </div>
+        )}
+
         {/* Spanduk Aksi Mendesak (Hanya muncul bila ada barang siap diambil / oper shift masuk) */}
         {urgentActionCount > 0 && (
-          <div className="bg-white border border-slate-300 rounded overflow-hidden">
+          <div className="bg-white border border-slate-300 rounded-xl overflow-hidden">
             <div className="px-4 py-2.5 bg-[#FFFBEB] border-b border-amber-200 flex items-center justify-between gap-2">
               <span className="text-xs font-bold font-heading text-[#92400E] uppercase tracking-wider">
                 Perlu Konfirmasi Anda ({urgentActionCount})
@@ -265,7 +298,7 @@ export default function OperatorDashboardPage() {
                       type="button"
                       disabled={processingId === req.id}
                       onClick={() => handleRequestAction(req.id, 'OPERATOR_REJECT')}
-                      className="min-h-[44px] sm:min-h-0 px-3.5 py-2 sm:py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded cursor-pointer disabled:opacity-50"
+                      className="min-h-[44px] sm:min-h-0 px-3.5 py-2 sm:py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer disabled:opacity-50"
                     >
                       Tolak
                     </button>
@@ -273,7 +306,7 @@ export default function OperatorDashboardPage() {
                       type="button"
                       disabled={processingId === req.id}
                       onClick={() => handleRequestAction(req.id, 'OPERATOR_ACCEPT')}
-                      className="min-h-[44px] sm:min-h-0 px-4 py-2 sm:py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded cursor-pointer disabled:opacity-50"
+                      className="min-h-[44px] sm:min-h-0 px-4 py-2 sm:py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-lg cursor-pointer disabled:opacity-50"
                     >
                       {processingId === req.id ? 'Memproses...' : 'Terima Barang'}
                     </button>
@@ -316,7 +349,7 @@ export default function OperatorDashboardPage() {
                       <button
                         type="button"
                         onClick={() => setPreviewProofImage(hov.proofImageData || null)}
-                        className="min-h-[44px] sm:min-h-0 px-3 py-2 sm:py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded cursor-pointer"
+                        className="min-h-[44px] sm:min-h-0 px-3 py-2 sm:py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer"
                       >
                         Lihat Foto
                       </button>
@@ -325,7 +358,7 @@ export default function OperatorDashboardPage() {
                       type="button"
                       disabled={processingId === hov.id}
                       onClick={() => handleHandoverAction(hov.id, 'REJECT')}
-                      className="min-h-[44px] sm:min-h-0 px-3.5 py-2 sm:py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded cursor-pointer disabled:opacity-50"
+                      className="min-h-[44px] sm:min-h-0 px-3.5 py-2 sm:py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer disabled:opacity-50"
                     >
                       Tolak
                     </button>
@@ -333,7 +366,7 @@ export default function OperatorDashboardPage() {
                       type="button"
                       disabled={processingId === hov.id}
                       onClick={() => handleHandoverAction(hov.id, 'ACCEPT')}
-                      className="min-h-[44px] sm:min-h-0 px-4 py-2 sm:py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded cursor-pointer disabled:opacity-50"
+                      className="min-h-[44px] sm:min-h-0 px-4 py-2 sm:py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-lg cursor-pointer disabled:opacity-50"
                     >
                       {processingId === hov.id ? 'Memproses...' : 'Terima Hak Pinjam'}
                     </button>
@@ -344,11 +377,11 @@ export default function OperatorDashboardPage() {
           </div>
         )}
 
-        {/* 3 Pilihan Menu Utama Besar */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-5">
+        {/* 3 Pilihan Menu Utama Besar (Desktop & Tablet: tersembunyi di mobile karena sudah ada di BottomNavbar) */}
+        <div className="hidden md:grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-5">
           <Link
             href="/operator/request"
-            className="min-h-[156px] lg:min-h-[250px] bg-white border border-slate-200 hover:border-[#1E40AF] rounded p-5 sm:p-6 flex flex-col justify-between gap-5 transition-colors group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E40AF]"
+            className="min-h-[156px] lg:min-h-[250px] bg-white border border-slate-200 hover:border-[#1E40AF] rounded-xl p-5 sm:p-6 flex flex-col justify-between gap-5 transition-colors group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E40AF]"
           >
             <div className="space-y-3">
               <div className="flex items-start justify-between gap-3">
@@ -384,7 +417,7 @@ export default function OperatorDashboardPage() {
 
           <Link
             href="/operator/return"
-            className="min-h-[156px] lg:min-h-[250px] bg-white border border-slate-200 hover:border-[#1E40AF] rounded p-5 sm:p-6 flex flex-col justify-between gap-5 transition-colors group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E40AF]"
+            className="min-h-[156px] lg:min-h-[250px] bg-white border border-slate-200 hover:border-[#1E40AF] rounded-xl p-5 sm:p-6 flex flex-col justify-between gap-5 transition-colors group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E40AF]"
           >
             <div className="space-y-3">
               <div className="flex items-start justify-between gap-3">
@@ -420,7 +453,7 @@ export default function OperatorDashboardPage() {
 
           <Link
             href="/operator/handover"
-            className="min-h-[156px] lg:min-h-[250px] bg-white border border-slate-200 hover:border-[#1E40AF] rounded p-5 sm:p-6 flex flex-col justify-between gap-5 transition-colors group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E40AF]"
+            className="min-h-[156px] lg:min-h-[250px] bg-white border border-slate-200 hover:border-[#1E40AF] rounded-xl p-5 sm:p-6 flex flex-col justify-between gap-5 transition-colors group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E40AF]"
           >
             <div className="space-y-3">
               <div className="flex items-start justify-between gap-3">
@@ -458,7 +491,7 @@ export default function OperatorDashboardPage() {
           onClick={() => setPreviewProofImage(null)}
         >
           <div
-            className="bg-white rounded border border-slate-300 shadow-xl max-w-lg w-full overflow-hidden"
+            className="bg-white rounded-xl border border-slate-300 shadow-xl max-w-lg w-full overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-4 py-2.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
@@ -478,7 +511,7 @@ export default function OperatorDashboardPage() {
                 width={800}
                 height={600}
                 unoptimized
-                className="max-h-[70vh] w-auto h-auto object-contain rounded"
+                className="max-h-[70vh] w-auto h-auto object-contain rounded-lg"
               />
             </div>
           </div>

@@ -10,8 +10,8 @@ Aplikasi manajemen peminjaman perkakas presisi, pelacakan umur pakai tool berbas
 
 | Peran / Tujuan | Alamat URL | Keterangan Cara Akses |
 | :--- | :--- | :--- |
-| **Login Terpadu (Utama)** | `/login` | Menyediakan dua tab akses dalam satu halaman: **Portal Operator** (NIK KTP 16 digit) dan **Admin Tool Room** (ID Admin). Gunakan `?mode=admin` untuk membuka tab Admin langsung. |
-| **Login Khusus Operator** | `/operator/login` | Pintu masuk khusus Operator Produksi (juga menjadi titik keluar aplikasi PWA Operator) memakai **16 digit NIK KTP**. |
+| **Login Terpadu (Utama)** | `/login` | Menyediakan dua tab akses dalam satu halaman: **Portal Operator** (NIK KTP 16 digit) dan **Admin Tool Room** (ID Admin). Gunakan `?mode=admin` untuk tab Admin atau `?mode=operator` untuk tab Operator langsung. |
+| **Redirect Login Operator** | `/operator/login` | Rute pintas lama yang otomatis mengarahkan ke `/login?mode=operator` memakai **16 digit NIK KTP**. |
 | **Dasbor Admin & Super Admin** | `/` | Terbuka setelah login sebagai `ADMIN` atau `SUPER_ADMIN`. |
 | **Portal Operator Produksi** | `/operator` | Terbuka setelah login sebagai `OPERATOR`. Menampilkan 3 menu utama: **Peminjaman**, **Pengembalian**, dan **Pergantian Shift**. |
 | **Pasang Web App (PWA) Operator** | `/download` | Halaman publik khusus pemasangan aplikasi mobile Operator (`manifest.json`, langsung membuka `/operator`). |
@@ -45,10 +45,10 @@ Aplikasi manajemen peminjaman perkakas presisi, pelacakan umur pakai tool berbas
 - **Hak Akses**: Mengelola antrean `/requests`, cek barcode `/scan-tool`, peminjaman (`/loans`), pengembalian & koreksi (`/returns`), monitoring keterlambatan (`/monitoring`), master tool/inventaris, serta data karyawan (`/employees`), tanpa akses `/users`.
 
 ### 3. Operator Produksi (`OPERATOR`)
-- **Halaman Login**: `/login` (tab **Portal Operator**) atau `/operator/login`
-- **Identitas Masuk**: **NIK KTP 16 digit angka** karyawan aktif yang terdaftar (atau kode badge internal jika disinkronkan).
+- **Halaman Login**: `/login?mode=operator` (atau `/login` tab **Portal Operator**; rute `/operator/login` otomatis mengarahkan ke sini)
+- **Identitas Masuk**: **NIK KTP 16 digit angka** karyawan aktif yang terdaftar dan sudah memiliki akun aktif.
 - **Kredensial & Login Perdana**: Kata sandi awal diberikan oleh petugas Admin Tool Room. Pada login pertama kali (atau setelah reset kata sandi oleh Admin di `/employees`), sistem wajib mengarahkan Operator ke `/operator/change-password` untuk membuat kata sandi pribadi baru.
-- **Pembuatan Otomatis**: Akun `OPERATOR` otomatis dibuat saat Admin menambah karyawan baru di `/employees`, atau disinkronkan massal via `prisma/backfill-v2.ts` / tombol sinkronisasi akun.
+- **Aktivasi Akun Operator**: Akun `OPERATOR` otomatis dibuat saat Admin menambah karyawan baru di `/employees`, diaktifkan per karyawan via tombol **+ Aktifkan Login**, atau disinkronkan massal via `prisma/backfill-v2.ts` (sistem tidak membuat akun otomatis di tengah form login).
 
 ---
 
@@ -106,7 +106,7 @@ Aplikasi manajemen peminjaman perkakas presisi, pelacakan umur pakai tool berbas
 
 ### B. Deploy Server 24/7 On-Premise di PC PT YPTI (Windows & Linux)
 - **Server Linux (Ubuntu/Debian/RHEL — Penyimpanan Disk Lokal `/opt/ypti-toolroom`)**: Panduan lengkap tersedia di **[deploy/LINUX_DEPLOY_README.md](deploy/LINUX_DEPLOY_README.md)**.
-- **Server Windows (Docker Desktop)**: Panduan tersedia di [deploy/SERVER_SETUP_GUIDE.md](file:///c:/Users/ghisy/Downloads/hackathon/deploy/SERVER_SETUP_GUIDE.md).
+- **Server Windows (Docker Desktop)**: Panduan tersedia di **[deploy/SERVER_SETUP_GUIDE.md](deploy/SERVER_SETUP_GUIDE.md)**.
   1. *(Opsional jika memindahkan data dari Supabase)* Jalankan `deploy\export-migration-bundle.bat` untuk menyimpan snapshot ke `deploy\snapshot\ypti-db-snapshot.json`.
   2. Di PC Server PT YPTI (**Docker Desktop** aktif), klik kanan **`deploy-ypti-server.bat`** -> **Run as administrator**.
   3. Utilitas backup & pemulihan tersedia di `deploy\backup-now.bat` dan `deploy\restore-backup.bat` (serta `deploy/linux/backup-now.sh` dan `deploy/linux/restore-backup.sh`).
@@ -115,7 +115,7 @@ Aplikasi manajemen peminjaman perkakas presisi, pelacakan umur pakai tool berbas
 1. Impor repositori ke dashboard **Vercel** (`Framework Preset`: Next.js). `vercel.json` menjalankan `scripts/vercel-build.mjs` (`prisma generate`, `prisma db push`, backfill/seed awal jika DB kosong, dan `next build`) serta cron harian `/api/cron/overdue-push`.
 2. Atur **Environment Variables** sesuai `.env.example`:
    - `DATABASE_URL` (Transaction Pooler port `6543` dengan `?pgbouncer=true&sslmode=require`) & `DIRECT_URL` (Direct/Session port `5432`).
-   - `NEXTAUTH_SECRET` (acak minimal 32 karakter; wajib ada pada mode `production`).
+   - `NEXTAUTH_SECRET` atau `SESSION_SECRET` (acak minimal 32 karakter; wajib ada pada mode `production`).
    - `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, dan `CRON_SECRET` (untuk Web Push & Vercel Cron; generate key sekali via `npx web-push generate-vapid-keys --json`).
    - `NEXT_PUBLIC_APP_NAME`, `NEXT_PUBLIC_DESKTOP_RELEASE_URL`, `DESKTOP_EXE_DIRECT_URL` (opsional), dan `DASHCAM_TELEMETRY_KEY` (opsional).
 

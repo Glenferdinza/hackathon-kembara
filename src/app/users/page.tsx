@@ -28,6 +28,7 @@ export default function UsersAccessPage() {
   const { confirm } = useConfirm();
 
   const [users, setUsers] = useState<UserAccount[]>([]);
+  const [highestUserNumericId, setHighestUserNumericId] = useState(10002);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('');
@@ -46,14 +47,20 @@ export default function UsersAccessPage() {
 
   const loadUsersData = useCallback(async () => {
     const query = new URLSearchParams();
-    if (search) query.set('search', search);
+    if (search.trim()) query.set('search', search.trim());
     if (roleFilter) query.set('role', roleFilter);
     if (statusFilter) query.set('status', statusFilter);
 
     const res = await fetch(`/api/users?${query.toString()}`);
     if (res.ok) {
-      const json = await res.json();
-      setUsers(json.data || []);
+      const json = await res.json().catch(() => ({}));
+      const list = (json.data || []) as UserAccount[];
+      setUsers(list);
+      const maxNumeric = list.reduce((max, u) => {
+        const parsed = parseInt(u.email, 10);
+        return !isNaN(parsed) && parsed > max ? parsed : max;
+      }, 10002);
+      setHighestUserNumericId((prev) => Math.max(prev, maxNumeric));
     } else {
       const json = await res.json().catch(() => ({}));
       showToast(json.error || 'Gagal memuat daftar akun pengguna.', 'error');
@@ -106,10 +113,7 @@ export default function UsersAccessPage() {
     return 'Akses standar';
   };
 
-  const suggestedNextId =
-    users.length > 0
-      ? (Math.max(...users.map((u) => parseInt(u.email, 10) || 10000)) + 1).toString()
-      : '10003';
+  const suggestedNextId = String(highestUserNumericId + 1);
 
   const handleOpenAdd = () => {
     setEditingUser(null);
@@ -135,6 +139,17 @@ export default function UsersAccessPage() {
 
   const handleSubmitForm = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
+
+    if (!editingUser && formPassword.trim().length < 6) {
+      showToast('Kata sandi minimal harus terdiri dari 6 karakter non-spasi.', 'error');
+      return;
+    }
+    if (editingUser && formPassword.length > 0 && formPassword.trim().length < 6) {
+      showToast('Kata sandi baru minimal harus terdiri dari 6 karakter non-spasi.', 'error');
+      return;
+    }
+
     setSubmitting(true);
     try {
       if (editingUser) {
@@ -150,7 +165,7 @@ export default function UsersAccessPage() {
             newPassword: formPassword,
           }),
         });
-        const json = await res.json();
+        const json = await res.json().catch(() => ({}));
         if (!res.ok) {
           showToast(json.error || 'Gagal memperbarui hak akses akun.', 'error');
         } else {
@@ -171,7 +186,7 @@ export default function UsersAccessPage() {
             password: formPassword,
           }),
         });
-        const json = await res.json();
+        const json = await res.json().catch(() => ({}));
         if (!res.ok) {
           showToast(json.error || 'Gagal membuat akun baru.', 'error');
         } else {
@@ -199,7 +214,7 @@ export default function UsersAccessPage() {
 
     try {
       const res = await fetch(`/api/users/${u.id}`, { method: 'DELETE' });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         showToast(json.error || 'Gagal menghapus akun pengguna.', 'error');
       } else {
@@ -230,7 +245,7 @@ export default function UsersAccessPage() {
             <button
               type="button"
               onClick={handleOpenAdd}
-              className="px-3.5 py-2 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded transition-colors cursor-pointer"
+              className="min-h-[42px] sm:min-h-0 px-3.5 py-2 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-lg transition-colors cursor-pointer"
             >
               + Tambah Akun Pengguna
             </button>
@@ -238,14 +253,14 @@ export default function UsersAccessPage() {
         </div>
 
         {/* Filter & Search Bar */}
-        <div className="bg-white border border-slate-200 rounded p-4 space-y-3">
+        <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Cari nama pengguna, ID Login angka, atau departemen..."
-              className="flex-1 bg-white border border-slate-300 rounded px-3 py-1.5 text-xs text-slate-800 placeholder-slate-500 focus:outline-none focus:border-[#1E40AF]"
+              className="flex-1 min-h-[42px] sm:min-h-0 bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-xs text-slate-800 placeholder-slate-500 focus:outline-none focus:border-[#1E40AF]"
             />
 
             <div className="grid grid-cols-1 sm:flex sm:items-center gap-2">
@@ -278,7 +293,7 @@ export default function UsersAccessPage() {
           </div>
 
           {/* Users List (Mobile Cards + Desktop Table) */}
-          <div className="border border-slate-200 rounded overflow-hidden">
+          <div className="border-t border-slate-200 -mx-4 -mb-4 overflow-hidden">
             {loading ? (
               <div className="p-3">
                 <SkeletonTable rows={4} cols={6} />

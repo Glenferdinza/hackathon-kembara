@@ -1,19 +1,12 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { getSession, ensureDefaultUsers } from '@/lib/auth';
+import { requireActiveSession } from '@/lib/auth';
 import bcrypt from 'bcryptjs';
 
 export async function GET(request: Request) {
   try {
-    const session = await getSession();
-    if (!session || session.role !== 'SUPER_ADMIN') {
-      return NextResponse.json(
-        { error: 'Akses ditolak. Hanya Super Admin yang dapat mengelola akun pengguna.' },
-        { status: 403 }
-      );
-    }
-
-    await ensureDefaultUsers();
+    const auth = await requireActiveSession(['SUPER_ADMIN']);
+    if (auth.response) return auth.response;
 
     const { searchParams } = new URL(request.url);
     const search = (searchParams.get('search') || '').trim().toLowerCase();
@@ -59,8 +52,9 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ data: filtered });
   } catch (err) {
+    console.error('[api/users GET]', err);
     return NextResponse.json(
-      { error: 'Gagal memuat daftar akun pengguna ' + String(err) },
+      { error: 'Gagal memuat daftar akun pengguna.' },
       { status: 500 }
     );
   }
@@ -68,25 +62,28 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const session = await getSession();
-    if (!session || session.role !== 'SUPER_ADMIN') {
-      return NextResponse.json(
-        { error: 'Akses ditolak. Hanya Super Admin yang dapat menambahkan akun pengguna.' },
-        { status: 403 }
-      );
-    }
+    const auth = await requireActiveSession(['SUPER_ADMIN']);
+    if (auth.response) return auth.response;
+    const session = auth.session;
 
     const body = await request.json();
     const { name, email, password, role, department, status } = body;
 
-    if (!name || !email || !password) {
+    if (
+      typeof name !== 'string' ||
+      typeof email !== 'string' ||
+      typeof password !== 'string' ||
+      !name.trim() ||
+      !email.trim() ||
+      !password
+    ) {
       return NextResponse.json(
         { error: 'Nama lengkap, ID Login (angka), dan kata sandi wajib diisi.' },
         { status: 400 }
       );
     }
 
-    const cleanEmail = String(email).trim();
+    const cleanEmail = email.trim();
     if (!/^\d+$/.test(cleanEmail)) {
       return NextResponse.json(
         { error: 'ID Login wajib berupa angka saja (contoh 10004).' },
@@ -94,9 +91,9 @@ export async function POST(request: Request) {
       );
     }
 
-    if (String(password).length < 6) {
+    if (password.trim().length < 6) {
       return NextResponse.json(
-        { error: 'Kata sandi minimal harus terdiri dari 6 karakter.' },
+        { error: 'Kata sandi minimal harus terdiri dari 6 karakter non-spasi.' },
         { status: 400 }
       );
     }
@@ -114,15 +111,15 @@ export async function POST(request: Request) {
     const targetStatus = status === 'NONAKTIF' ? 'NONAKTIF' : 'AKTIF';
 
     const salt = await bcrypt.genSalt(10);
-    const passwordHash = await bcrypt.hash(String(password), salt);
+    const passwordHash = await bcrypt.hash(password, salt);
 
     const created = await prisma.user.create({
       data: {
-        name: String(name).trim(),
+        name: name.trim(),
         email: cleanEmail,
         passwordHash,
         role: targetRole,
-        department: department ? String(department).trim() : 'Tool Room & Warehouse',
+        department: typeof department === 'string' && department.trim() ? department.trim() : 'Tool Room & Warehouse',
         status: targetStatus,
       },
     });
@@ -148,10 +145,10 @@ export async function POST(request: Request) {
       },
     });
   } catch (err) {
+    console.error('[api/users POST]', err);
     return NextResponse.json(
-      { error: 'Gagal menambahkan akun pengguna ' + String(err) },
+      { error: 'Gagal menambahkan akun pengguna baru.' },
       { status: 500 }
     );
   }
 }
-

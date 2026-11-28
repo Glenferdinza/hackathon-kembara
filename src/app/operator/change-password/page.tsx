@@ -68,13 +68,14 @@ export default function OperatorChangePasswordPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setError('');
 
     const cleanNew = newPassword;
     const cleanConfirm = confirmPassword;
 
-    if (cleanNew.length < 6) {
-      setError('Kata sandi baru minimal terdiri dari 6 karakter.');
+    if (cleanNew.trim().length < 6) {
+      setError('Kata sandi baru minimal terdiri dari 6 karakter non-spasi.');
       return;
     }
     if (cleanNew.trim().toLowerCase() === 'operator123') {
@@ -97,7 +98,7 @@ export default function OperatorChangePasswordPage() {
           confirmPassword: cleanConfirm,
         }),
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(json.error || 'Gagal menyimpan kata sandi baru.');
         return;
@@ -120,7 +121,12 @@ export default function OperatorChangePasswordPage() {
 
   const handleLogout = async () => {
     try {
-      await unsubscribeCurrentPushDevice();
+      const res = await fetch('/api/auth', { method: 'DELETE' });
+      if (!res.ok) {
+        showToast('Gagal mengakhiri sesi di server. Coba lagi saat koneksi kembali normal.', 'error');
+        return;
+      }
+      await unsubscribeCurrentPushDevice().catch(() => {});
       invalidateAuthSessionCache();
       invalidateDashboardSummaryCache();
       invalidateOperatorSummaryCache();
@@ -128,9 +134,10 @@ export default function OperatorChangePasswordPage() {
       if (typeof window !== 'undefined') {
         sessionStorage.removeItem('ypti_erp_active_user');
       }
-      await fetch('/api/auth', { method: 'DELETE' });
-    } finally {
       router.replace('/login?mode=operator');
+      router.refresh();
+    } catch {
+      showToast('Koneksi bermasalah. Gagal keluar dari sesi saat ini.', 'error');
     }
   };
 
@@ -144,7 +151,7 @@ export default function OperatorChangePasswordPage() {
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] flex flex-col items-center justify-center p-4">
-      <div className="max-w-sm w-full bg-white rounded border border-slate-200 p-6 sm:p-7 space-y-5">
+      <div className="max-w-sm w-full bg-white rounded-xl border border-slate-200 shadow-xs p-6 sm:p-7 space-y-5">
         <div className="text-center space-y-2 pb-3 border-b border-slate-100">
           <Image
             src="/ypti-logo.png"
@@ -164,7 +171,7 @@ export default function OperatorChangePasswordPage() {
         </div>
 
         {user && (
-          <div className="p-3 bg-slate-50 border border-slate-200 rounded text-xs space-y-0.5">
+          <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-xs space-y-0.5">
             <div className="font-bold text-slate-900">{user.name}</div>
             <div className="font-mono text-[11px] text-slate-600 tabular-nums">
               NIK {user.employeeNik || user.email} | {user.department}
@@ -173,7 +180,7 @@ export default function OperatorChangePasswordPage() {
         )}
 
         {error && (
-          <div className="p-3 bg-[#FEF2F2] border border-red-200 rounded text-xs text-[#991B1B] font-semibold leading-snug">
+          <div className="p-3 bg-[#FEF2F2] border border-red-200 rounded-lg text-xs text-[#991B1B] font-semibold leading-snug">
             {error}
           </div>
         )}
@@ -208,7 +215,7 @@ export default function OperatorChangePasswordPage() {
           <button
             type="submit"
             disabled={submitting}
-            className="w-full min-h-[42px] py-2.5 px-4 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 disabled:bg-slate-300 rounded transition-colors cursor-pointer"
+            className="w-full min-h-[44px] py-2.5 px-4 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 disabled:bg-slate-300 rounded-lg transition-colors cursor-pointer"
           >
             {submitting ? 'Menyimpan Kata Sandi...' : 'Simpan Sandi & Masuk Portal'}
           </button>

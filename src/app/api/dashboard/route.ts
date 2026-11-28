@@ -1,19 +1,11 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { getSession } from '@/lib/auth';
+import { requireActiveSession } from '@/lib/auth';
 
 export async function GET(request: Request) {
   try {
-    const session = await getSession();
-    if (!session || !session.id) {
-      return NextResponse.json({ error: 'Akses ditolak. Sesi autentikasi tidak valid.' }, { status: 401 });
-    }
-    if (session.role === 'OPERATOR') {
-      return NextResponse.json(
-        { error: 'Akses ditolak. Dashboard Admin hanya untuk Admin Tool Room.' },
-        { status: 403 }
-      );
-    }
+    const auth = await requireActiveSession(['SUPER_ADMIN', 'ADMIN']);
+    if (auth.response) return auth.response;
 
     const { searchParams } = new URL(request.url);
     const summaryOnly = searchParams.get('summaryOnly') === '1';
@@ -264,7 +256,8 @@ export async function GET(request: Request) {
           SELECT COUNT(*)::bigint AS critical_count
           FROM "ToolUnit" tu
           JOIN "Tool" t ON t."id" = tu."toolId"
-          WHERE tu."status" IN ('TERSEDIA', 'DISIAPKAN', 'DIPINJAM')
+          WHERE t."status" = 'AKTIF'
+            AND tu."status" IN ('TERSEDIA', 'DISIAPKAN', 'DIPINJAM')
             AND tu."maxLifeMinutes" > 0
             AND (tu."remainingLifeMinutes"::double precision / tu."maxLifeMinutes"::double precision) * 100
                 <= COALESCE(NULLIF(t."lifeAlertPercent", 0), 15)
@@ -417,7 +410,10 @@ export async function GET(request: Request) {
       prisma.loanRequest.count({ where: { status: 'MENUNGGU_ADMIN' } }),
       prisma.returnRequest.count({ where: { status: 'MENUNGGU_VERIFIKASI_ADMIN' } }),
       prisma.toolUnit.findMany({
-        where: { status: { in: ['TERSEDIA', 'DISIAPKAN', 'DIPINJAM'] } },
+        where: {
+          status: { in: ['TERSEDIA', 'DISIAPKAN', 'DIPINJAM'] },
+          tool: { status: 'AKTIF' },
+        },
         select: {
           maxLifeMinutes: true,
           remainingLifeMinutes: true,
@@ -612,6 +608,7 @@ export async function GET(request: Request) {
       notifications,
     });
   } catch (error) {
-    return NextResponse.json({ error: 'Gagal memuat analitik dashboard: ' + String(error) }, { status: 500 });
+    console.error('[api/dashboard GET]', error);
+    return NextResponse.json({ error: 'Gagal memuat analitik dashboard.' }, { status: 500 });
   }
 }

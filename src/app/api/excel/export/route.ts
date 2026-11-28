@@ -1,13 +1,13 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { getSession } from '@/lib/auth';
+import { requireActiveSession } from '@/lib/auth';
 import * as XLSX from 'xlsx';
 
 function sanitizeExcelCell(val: unknown): string | number {
   if (typeof val === 'number') return val;
   const s = String(val ?? '');
   if (!s) return s;
-  return /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+  return /^[\s\u0000-\u001F]*[=+\-@]/.test(s) ? `'${s}` : s;
 }
 
 function sanitizeExcelRows(rows: Record<string, string | number>[]): Record<string, string | number>[] {
@@ -22,16 +22,8 @@ function sanitizeExcelRows(rows: Record<string, string | number>[]): Record<stri
 
 export async function GET(request: Request) {
   try {
-    const session = await getSession();
-    if (!session || !session.id) {
-      return NextResponse.json({ error: 'Akses ditolak. Sesi autentikasi tidak valid.' }, { status: 401 });
-    }
-    if (session.role === 'OPERATOR') {
-      return NextResponse.json(
-        { error: 'Akses ditolak. Ekspor laporan Excel khusus Admin Tool Room.' },
-        { status: 403 }
-      );
-    }
+    const auth = await requireActiveSession(['SUPER_ADMIN', 'ADMIN']);
+    if (auth.response) return auth.response;
 
     const { searchParams } = new URL(request.url);
     const type = searchParams.get('type') || 'all'; // all, tools, inventories, loans, overdue, usage, lifespan
@@ -166,6 +158,7 @@ export async function GET(request: Request) {
           },
         },
         orderBy: { loanDate: 'desc' },
+        take: 2000,
       });
 
       const loanRows = filteredLoans.map((l, idx) => {

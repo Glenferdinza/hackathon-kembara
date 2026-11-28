@@ -100,28 +100,35 @@ export default function MonitoringPage() {
     setExpandedLoanIds((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
-  const loadMonitoringData = useCallback(async () => {
-    const query = new URLSearchParams({
-      filter,
-      search,
-    });
-    const res = await fetch(`/api/monitoring?${query.toString()}`);
-    if (!res.ok) {
-      const errJson = await res.json().catch(() => ({}));
-      showToast(errJson.error || 'Gagal memuat data monitoring keterlambatan.', 'error');
-      return;
-    }
-    const json = await res.json();
-    setLoans(json.data || []);
-    if (json.counts) setCounts(json.counts);
-    setNowMs(Date.now());
-  }, [filter, search, showToast]);
+  const loadMonitoringData = useCallback(
+    async (signal?: AbortSignal) => {
+      const query = new URLSearchParams({
+        filter,
+        search,
+      });
+      const res = await fetch(`/api/monitoring?${query.toString()}`, { signal });
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => ({}));
+        showToast(errJson.error || 'Gagal memuat data monitoring keterlambatan.', 'error');
+        return;
+      }
+      const json = await res.json().catch(() => ({}));
+      const nextLoans = Array.isArray(json.data) ? json.data : [];
+      setLoans(nextLoans);
+      const nextTotalPages = Math.max(1, Math.ceil(nextLoans.length / pageSize));
+      setPage((prev) => (prev > nextTotalPages ? nextTotalPages : prev));
+      if (json.counts) setCounts(json.counts);
+      setNowMs(Date.now());
+    },
+    [filter, search, pageSize, showToast]
+  );
 
   const fetchMonitoring = useCallback(async () => {
     setLoading(true);
     try {
       await loadMonitoringData();
-    } catch {
+    } catch (err) {
+      if ((err as { name?: string })?.name === 'AbortError') return;
       showToast('Gagal memuat data monitoring.', 'error');
     } finally {
       setLoading(false);
@@ -129,23 +136,23 @@ export default function MonitoringPage() {
   }, [loadMonitoringData, showToast]);
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
     const timer = window.setTimeout(async () => {
-      if (!active) return;
       setLoading(true);
       try {
-        await loadMonitoringData();
-      } catch {
-        if (active) showToast('Gagal memuat data monitoring.', 'error');
+        await loadMonitoringData(controller.signal);
+      } catch (err) {
+        if ((err as { name?: string })?.name === 'AbortError') return;
+        showToast('Gagal memuat data monitoring.', 'error');
       } finally {
-        if (active) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
-    }, 0);
+    }, search ? 300 : 0);
     return () => {
-      active = false;
+      controller.abort();
       window.clearTimeout(timer);
     };
-  }, [loadMonitoringData, showToast]);
+  }, [loadMonitoringData, search, showToast]);
 
   // Pembaruan waktu berjalan otomatis setiap 30 detik tanpa perlu refresh manual
   useEffect(() => {
@@ -188,7 +195,7 @@ export default function MonitoringPage() {
             <button
               type="button"
               onClick={() => window.open('/api/excel/export?type=overdue', '_blank')}
-              className="flex-1 sm:flex-initial min-h-[40px] sm:min-h-0 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
+              className="flex-1 sm:flex-initial min-h-[40px] sm:min-h-0 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
             >
               Ekspor Data
             </button>
@@ -206,7 +213,7 @@ export default function MonitoringPage() {
                 setPage(1);
               }}
               placeholder="Cari peminjam, NIK, atau no transaksi..."
-              className="w-full bg-white border border-slate-300 rounded px-3 py-2 sm:py-1.5 text-xs text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#1E40AF]"
+              className="w-full min-h-[42px] sm:min-h-0 bg-white border border-slate-300 rounded-lg px-3 py-2 sm:py-1.5 text-xs text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#1E40AF]"
             />
           </div>
 
@@ -233,7 +240,7 @@ export default function MonitoringPage() {
         </div>
 
         {/* Monitoring List (Mobile Cards + Desktop Table) */}
-        <div className="border border-slate-200 rounded bg-white overflow-hidden">
+        <div className="border border-slate-200 rounded-xl bg-white overflow-hidden">
           {loading ? (
             <SkeletonTable rows={5} cols={7} className="p-2" />
           ) : loans.length === 0 ? (

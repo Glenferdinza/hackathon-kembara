@@ -84,6 +84,7 @@ export async function GET(request: Request) {
             select: {
               id: true,
               unitCode: true,
+              notes: true,
               maxLifeMinutes: true,
               remainingLifeMinutes: true,
               status: true,

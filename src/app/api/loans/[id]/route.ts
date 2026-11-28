@@ -266,6 +266,8 @@ export async function DELETE(
     }
 
     await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${id}))`;
+
       const loan = await tx.loanTransaction.findUnique({
         where: { id },
         include: {
@@ -277,6 +279,13 @@ export async function DELETE(
 
       if (!loan) {
         throw new Error('Transaksi peminjaman tidak ditemukan.');
+      }
+
+      const catalogIds = Array.from(
+        new Set(loan.items.map((i) => i.inventoryId || i.toolId || '').filter(Boolean))
+      ).sort();
+      for (const catalogId of catalogIds) {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${catalogId}))`;
       }
       if (loan.status === 'SELESAI' || loan.returns.length > 0 || loan.items.some((i) => i.returnedQuantity > 0)) {
         throw new Error(

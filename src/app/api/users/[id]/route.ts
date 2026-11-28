@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { getSession } from '@/lib/auth';
+import { requireActiveSession } from '@/lib/auth';
 import bcrypt from 'bcryptjs';
 
 export async function PUT(
@@ -8,21 +8,17 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = await getSession();
-    if (!session || session.role !== 'SUPER_ADMIN') {
-      return NextResponse.json(
-        { error: 'Akses ditolak. Hanya Super Admin yang dapat mengubah hak akses.' },
-        { status: 403 }
-      );
-    }
+    const auth = await requireActiveSession(['SUPER_ADMIN']);
+    if (auth.response) return auth.response;
+    const session = auth.session;
 
     const { id } = await params;
     const body = await request.json();
     const { name, email, role, department, status, newPassword } = body;
 
     const targetUser = await prisma.user.findUnique({ where: { id } });
-    if (!targetUser) {
-      return NextResponse.json({ error: 'Akun pengguna tidak ditemukan.' }, { status: 404 });
+    if (!targetUser || !['SUPER_ADMIN', 'ADMIN'].includes(targetUser.role)) {
+      return NextResponse.json({ error: 'Akun Admin / Super Admin tidak ditemukan.' }, { status: 404 });
     }
 
     // Proteksi anti-lockout bagi akun Super Admin yang sedang aktif digunakan
@@ -41,10 +37,33 @@ export async function PUT(
       }
     }
 
+    // Pastikan minimal ada 1 Super Admin aktif tersisa
+    const willDemoteOrDisableSuperAdmin =
+      targetUser.role === 'SUPER_ADMIN' &&
+      targetUser.status === 'AKTIF' &&
+      ((role && role !== 'SUPER_ADMIN') || status === 'NONAKTIF');
+    if (willDemoteOrDisableSuperAdmin) {
+      const activeSuperCount = await prisma.user.count({
+        where: { role: 'SUPER_ADMIN', status: 'AKTIF' },
+      });
+      if (activeSuperCount <= 1) {
+        return NextResponse.json(
+          { error: 'Minimal harus terdapat satu akun Super Admin aktif dalam sistem.' },
+          { status: 400 }
+        );
+      }
+    }
+
     const updateData: Record<string, unknown> = {};
-    if (name) updateData.name = String(name).trim();
-    if (email) {
-      const cleanEmail = String(email).trim();
+    if (typeof name === 'string') {
+      const cleanName = name.trim();
+      if (!cleanName) {
+        return NextResponse.json({ error: 'Nama pengguna tidak boleh kosong.' }, { status: 400 });
+      }
+      updateData.name = cleanName;
+    }
+    if (typeof email === 'string' && email.trim()) {
+      const cleanEmail = email.trim();
       if (!/^\d+$/.test(cleanEmail)) {
         return NextResponse.json(
           { error: 'ID Login wajib berupa angka saja (contoh 10004).' },
@@ -70,15 +89,15 @@ export async function PUT(
       updateData.status = status;
     }
 
-    if (newPassword && String(newPassword).trim().length > 0) {
-      if (String(newPassword).trim().length < 6) {
+    if (typeof newPassword === 'string' && newPassword.length > 0) {
+      if (newPassword.trim().length < 6) {
         return NextResponse.json(
-          { error: 'Kata sandi baru minimal harus terdiri dari 6 karakter.' },
+          { error: 'Kata sandi baru minimal harus terdiri dari 6 karakter non-spasi.' },
           { status: 400 }
         );
       }
       const salt = await bcrypt.genSalt(10);
-      updateData.passwordHash = await bcrypt.hash(String(newPassword).trim(), salt);
+      updateData.passwordHash = await bcrypt.hash(newPassword, salt);
     }
 
     const updated = await prisma.user.update({
@@ -107,8 +126,9 @@ export async function PUT(
       },
     });
   } catch (err) {
+    console.error('[api/users/[id] PUT]', err);
     return NextResponse.json(
-      { error: 'Gagal memperbarui akun pengguna ' + String(err) },
+      { error: 'Gagal memperbarui akun pengguna.' },
       { status: 500 }
     );
   }
@@ -119,13 +139,9 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = await getSession();
-    if (!session || session.role !== 'SUPER_ADMIN') {
-      return NextResponse.json(
-        { error: 'Akses ditolak. Hanya Super Admin yang dapat menghapus akun pengguna.' },
-        { status: 403 }
-      );
-    }
+    const auth = await requireActiveSession(['SUPER_ADMIN']);
+    if (auth.response) return auth.response;
+    const session = auth.session;
 
     const { id } = await params;
     if (id === session.id) {
@@ -144,8 +160,20 @@ export async function DELETE(
       },
     });
 
-    if (!targetUser) {
-      return NextResponse.json({ error: 'Akun pengguna tidak ditemukan.' }, { status: 404 });
+    if (!targetUser || !['SUPER_ADMIN', 'ADMIN'].includes(targetUser.role)) {
+      return NextResponse.json({ error: 'Akun Admin / Super Admin tidak ditemukan.' }, { status: 404 });
+    }
+
+    if (targetUser.role === 'SUPER_ADMIN' && targetUser.status === 'AKTIF') {
+      const activeSuperCount = await prisma.user.count({
+        where: { role: 'SUPER_ADMIN', status: 'AKTIF' },
+      });
+      if (activeSuperCount <= 1) {
+        return NextResponse.json(
+          { error: 'Minimal harus terdapat satu akun Super Admin aktif dalam sistem.' },
+          { status: 400 }
+        );
+      }
     }
 
     if (targetUser._count.loans > 0 || targetUser._count.returns > 0) {
@@ -180,12 +208,15 @@ export async function DELETE(
       },
     });
 
-    return NextResponse.json({ success: true, message: `Akun ${targetUser.name} berhasil dihapus permanen.` });
+    return NextResponse.json({
+      success: true,
+      message: `Akun ${targetUser.name} berhasil dihapus permanen.`,
+    });
   } catch (err) {
+    console.error('[api/users/[id] DELETE]', err);
     return NextResponse.json(
-      { error: 'Gagal menghapus akun pengguna ' + String(err) },
+      { error: 'Gagal menghapus akun pengguna.' },
       { status: 500 }
     );
   }
 }
-

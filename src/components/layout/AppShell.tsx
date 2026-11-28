@@ -5,8 +5,10 @@ import { usePathname, useRouter } from 'next/navigation';
 import { Sidebar } from './Sidebar';
 import { Header } from './Header';
 import { BottomNavbar } from './BottomNavbar';
+import { PushNotificationControl } from '@/components/pwa/PushNotificationControl';
 import {
-  fetchAuthSessionCached,
+  SUMMARY_REFRESH_EVENT,
+  fetchAuthSessionStatus,
   fetchDashboardSummary,
   fetchHeaderSummary,
   fetchOperatorSummary,
@@ -34,20 +36,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [prevPathname, setPrevPathname] = useState(pathname);
   const [overdueCount, setOverdueCount] = useState(0);
   const [pendingRequestsCount, setPendingRequestsCount] = useState(0);
   const [operatorPendingCount, setOperatorPendingCount] = useState(0);
   const [currentUser, setCurrentUser] = useState<ActiveUser | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
-
-  if (pathname !== prevPathname) {
-    setPrevPathname(pathname);
-    if (mobileMenuOpen) {
-      setMobileMenuOpen(false);
-    }
-  }
 
   useEffect(() => {
     let active = true;
@@ -86,17 +79,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       }
 
       try {
-        const user = await fetchAuthSessionCached();
+        const authResult = await fetchAuthSessionStatus();
         if (!active) return;
-        if (!user) {
+
+        if (authResult.status === 'unauthenticated') {
           if (typeof window !== 'undefined') {
             sessionStorage.removeItem('ypti_erp_active_user');
           }
-          if (!hasLocalSession) {
-            router.replace(pathname.startsWith('/operator') ? '/operator/login' : '/login');
-          } else {
-            router.replace(pathname.startsWith('/operator') ? '/operator/login' : '/login');
+          router.replace(pathname.startsWith('/operator') ? '/login?mode=operator' : '/login');
+          return;
+        }
+
+        const user = authResult.user;
+        if (!user) {
+          if (hasLocalSession) {
+            if (active) setAuthChecked(true);
+            return;
           }
+          router.replace(pathname.startsWith('/operator') ? '/login?mode=operator' : '/login');
           return;
         }
 
@@ -128,50 +128,63 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         setAuthChecked(true);
 
-        if (user.role === 'OPERATOR') {
-          const opPromise =
-            pathname === '/operator'
-              ? fetchOperatorSummary()
-              : fetchOperatorSummary({ countOnly: true });
-          opPromise
-            .then((json) => {
-              if (active && typeof json?.pendingActionCount === 'number') {
-                setOperatorPendingCount(json.pendingActionCount);
-              }
-            })
-            .catch(() => {});
-        } else {
-          // Saat di `/`, manfaatkan full summary deduplication agar hanya 1 HTTP request berjalan
-          const dashPromise =
-            pathname === '/' ? fetchDashboardSummary() : fetchHeaderSummary();
-          dashPromise
-            .then((json) => {
-              if (active && json?.kpi && typeof json.kpi.overdueLoansCount === 'number') {
-                setOverdueCount(json.kpi.overdueLoansCount);
-              }
-            })
-            .catch(() => {});
+        const refreshCounters = (force = false) => {
+          if (!active) return;
+          if (user.role === 'OPERATOR') {
+            const opPromise =
+              pathname === '/operator'
+                ? fetchOperatorSummary({ forceRefresh: force })
+                : fetchOperatorSummary({ countOnly: true, forceRefresh: force });
+            opPromise
+              .then((json) => {
+                if (active && typeof json?.pendingActionCount === 'number') {
+                  setOperatorPendingCount(json.pendingActionCount);
+                }
+              })
+              .catch(() => {});
+          } else {
+            const dashPromise =
+              pathname === '/' ? fetchDashboardSummary(force) : fetchHeaderSummary(force);
+            dashPromise
+              .then((json) => {
+                if (active && json?.kpi && typeof json.kpi.overdueLoansCount === 'number') {
+                  setOverdueCount(json.kpi.overdueLoansCount);
+                }
+              })
+              .catch(() => {});
 
-          fetchWaitingRequestsCount()
-            .then((count) => {
-              if (active && typeof count === 'number') {
-                setPendingRequestsCount(count);
-              }
-            })
-            .catch(() => {});
-        }
+            fetchWaitingRequestsCount(force)
+              .then((count) => {
+                if (active && typeof count === 'number') {
+                  setPendingRequestsCount(count);
+                }
+              })
+              .catch(() => {});
+          }
+        };
+
+        refreshCounters(false);
+        const onSummaryRefresh = () => refreshCounters(false);
+        window.addEventListener(SUMMARY_REFRESH_EVENT, onSummaryRefresh);
+        return () => {
+          window.removeEventListener(SUMMARY_REFRESH_EVENT, onSummaryRefresh);
+        };
       } catch {
         if (active) setAuthChecked(true);
       }
     };
 
-    const timer = window.setTimeout(() => {
-      if (active) void verifyAuthAndStats();
+    let cleanupSummaryListener: (() => void) | undefined;
+    const timer = window.setTimeout(async () => {
+      if (active) {
+        cleanupSummaryListener = await verifyAuthAndStats();
+      }
     }, 0);
 
     return () => {
       active = false;
       window.clearTimeout(timer);
+      if (cleanupSummaryListener) cleanupSummaryListener();
     };
   }, [pathname, router]);
 
@@ -210,12 +223,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <div className="min-h-screen bg-[#F8FAFC] flex flex-col overflow-x-clip">
       <Sidebar
         isOpen={desktopSidebarOpen}
-        isMobileOpen={mobileMenuOpen}
-        onClose={() => setMobileMenuOpen(false)}
         overdueCount={overdueCount}
         pendingRequestsCount={pendingRequestsCount}
         operatorPendingCount={operatorPendingCount}
-        userRole={currentUser?.role || 'SUPER_ADMIN'}
+        userRole={currentUser?.role || ''}
       />
 
       <div
@@ -228,7 +239,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       >
         <Header
           onToggleSidebar={() => setDesktopSidebarOpen((prev) => !prev)}
-          onToggleMobileMenu={() => setMobileMenuOpen((prev) => !prev)}
           userName={currentUser?.name}
           userRole={currentUser?.role}
           userIdCode={currentUser?.email}
@@ -243,20 +253,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             }
           }}
         />
-        <main
-          className={`flex-1 min-w-0 px-4 sm:px-6 lg:px-8 pt-4 sm:pt-5 max-w-7xl w-full mx-auto ${
-            currentUser?.role === 'OPERATOR'
-              ? 'pb-6 sm:pb-8'
-              : 'pb-[calc(5.25rem+env(safe-area-inset-bottom))] lg:pb-8'
-          }`}
-        >
+        <main className="flex-1 min-w-0 px-4 sm:px-6 lg:px-8 pt-4 sm:pt-5 max-w-7xl w-full mx-auto pb-[calc(5.25rem+env(safe-area-inset-bottom))] lg:pb-8">
+          <PushNotificationControl variant="banner" />
           {children}
         </main>
       </div>
 
       <BottomNavbar
-        userRole={currentUser?.role || 'SUPER_ADMIN'}
+        userRole={currentUser?.role || ''}
         pendingRequestsCount={pendingRequestsCount}
+        overdueCount={overdueCount}
+        operatorPendingCount={operatorPendingCount}
       />
     </div>
   );

@@ -14,6 +14,7 @@ import { ResponsiveSelect } from '@/components/ui/ResponsiveSelect';
 import { ModalDialog } from '@/components/ui/ModalDialog';
 import { ExpandableMetaLine } from '@/components/ui/ExpandableMetaLine';
 import { invalidateDashboardSummaryCache } from '@/lib/dashboard-client';
+import { buildUnitCodePreview, normalizeCustomUnitCode, normalizeUnitSuffix } from '@/lib/tool-units';
 import type { PrintableToolUnit } from '@/components/qr/QrStickerModal';
 
 const ImportExcelModal = dynamic(
@@ -107,8 +108,15 @@ export default function MasterToolPage() {
   const [unitsList, setUnitsList] = useState<ToolUnitItem[]>([]);
   const [unitsLoading, setUnitsLoading] = useState(false);
   const [addUnitQty, setAddUnitQty] = useState('1');
+  const [addUnitSuffix, setAddUnitSuffix] = useState('');
+  const [addUnitNotes, setAddUnitNotes] = useState('');
   const [isAddingUnits, setIsAddingUnits] = useState(false);
   const [barcodePrintUnits, setBarcodePrintUnits] = useState<PrintableToolUnit[] | null>(null);
+  const [editingUnit, setEditingUnit] = useState<ToolUnitItem | null>(null);
+  const [editUnitCode, setEditUnitCode] = useState('');
+  const [editUnitNotes, setEditUnitNotes] = useState('');
+  const [editUnitSupplier, setEditUnitSupplier] = useState('');
+  const [savingUnitEdit, setSavingUnitEdit] = useState(false);
 
   // Form inputs
   const [formCode, setFormCode] = useState('');
@@ -156,49 +164,71 @@ export default function MasterToolPage() {
 
   useEffect(() => {
     fetch('/api/categories')
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.data) {
-          setCategories(data.data);
-          if (data.data.length > 0) {
-            setFormCategory((prev) => prev || data.data[0].id);
+      .then(async (res) => {
+        if (!res.ok) {
+          showToast('Gagal memuat daftar kategori tool.', 'error');
+          return;
+        }
+        const data = await res.json().catch(() => ({}));
+        if (Array.isArray(data.data)) {
+          const allCats = data.data as Array<{ id: string; name: string; itemType?: string }>;
+          const toolCats = allCats.filter((c) => !c.itemType || c.itemType === 'TOOL');
+          const effective = toolCats.length > 0 ? toolCats : allCats;
+          setCategories(effective);
+          if (effective.length > 0) {
+            setFormCategory((prev) => prev || effective[0].id);
           }
         }
       })
-      .catch(() => {});
-  }, []);
-
-  const fetchTools = useCallback(async () => {
-    setIsFetching(true);
-    try {
-      const query = new URLSearchParams({
-        search,
-        category: categoryFilter,
-        page: String(page),
-        limit: String(pageSize),
+      .catch(() => {
+        showToast('Koneksi gagal saat memuat kategori tool.', 'error');
       });
-      const res = await fetch(`/api/tools?${query.toString()}`);
-      if (res.ok) {
-        const json = await res.json();
+  }, [showToast]);
+
+  const fetchTools = useCallback(
+    async (signal?: AbortSignal) => {
+      setIsFetching(true);
+      try {
+        const query = new URLSearchParams({
+          search,
+          category: categoryFilter,
+          page: String(page),
+          limit: String(pageSize),
+        });
+        const res = await fetch(`/api/tools?${query.toString()}`, { signal });
+        if (!res.ok) {
+          const errJson = await res.json().catch(() => ({}));
+          showToast(errJson.error || 'Gagal memuat master tool.', 'error');
+          return;
+        }
+        const json = await res.json().catch(() => ({}));
+        const nextTotalPages = Math.max(1, json.pagination?.totalPages || 1);
         setTools(json.data || []);
-        setTotalPages(json.pagination?.totalPages || 1);
+        setTotalPages(nextTotalPages);
         setTotalCount(json.pagination?.total || 0);
+        if (page > nextTotalPages) {
+          setPage(nextTotalPages);
+        }
+      } catch (err) {
+        if ((err as { name?: string })?.name === 'AbortError') return;
+        showToast('Gagal memuat master tool.', 'error');
+      } finally {
+        if (!signal?.aborted) {
+          setLoading(false);
+          setIsFetching(false);
+        }
       }
-    } catch {
-      showToast('Gagal memuat master tool.', 'error');
-    } finally {
-      setLoading(false);
-      setIsFetching(false);
-    }
-  }, [search, categoryFilter, page, pageSize, showToast]);
+    },
+    [search, categoryFilter, page, pageSize, showToast]
+  );
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      if (active) void fetchTools();
+      void fetchTools(controller.signal);
     }, 0);
     return () => {
-      active = false;
+      controller.abort();
       window.clearTimeout(timer);
     };
   }, [fetchTools]);
@@ -209,10 +239,10 @@ export default function MasterToolPage() {
     setFormName('');
     setFormSpecs('');
     setFormUnit('PCS');
-    setFormStock('5');
-    setFormPrice('250000');
+    setFormStock('1');
+    setFormPrice('');
     setFormMaxLife('1200');
-    setFormLocation('Rak A-01-A');
+    setFormLocation('');
     setFormCondition('BAIK');
     setIsAddOpen(true);
   };
@@ -237,6 +267,8 @@ export default function MasterToolPage() {
     setUnitsLoading(true);
     setUnitsList([]);
     setAddUnitQty('1');
+    setAddUnitSuffix('');
+    setAddUnitNotes('');
     try {
       const res = await fetch(`/api/tool-units?toolId=${tool.id}`);
       if (res.ok) {
@@ -263,12 +295,15 @@ export default function MasterToolPage() {
 
     setIsAddingUnits(true);
     try {
+      const cleanSuffix = normalizeUnitSuffix(addUnitSuffix);
       const res = await fetch('/api/tool-units', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           toolId: unitsModalTool.id,
           quantity: qty,
+          ...(cleanSuffix ? { variantSuffix: cleanSuffix } : {}),
+          ...(addUnitNotes.trim() ? { notes: addUnitNotes.trim() } : {}),
         }),
       });
       const json = await res.json();
@@ -276,6 +311,8 @@ export default function MasterToolPage() {
         showToast(json.error || 'Gagal generate unit barcode baru.', 'error');
       } else {
         showToast(`${qty} unit barcode baru berhasil dibuat dan masuk stok.`, 'success');
+        setAddUnitSuffix('');
+        setAddUnitNotes('');
         await handleOpenUnitsModal(unitsModalTool);
         fetchTools();
       }
@@ -283,6 +320,48 @@ export default function MasterToolPage() {
       showToast('Terjadi kesalahan jaringan.', 'error');
     } finally {
       setIsAddingUnits(false);
+    }
+  };
+
+  const handleOpenEditUnit = (unit: ToolUnitItem) => {
+    setEditingUnit(unit);
+    setEditUnitCode(unit.unitCode);
+    setEditUnitNotes(unit.notes || '');
+    setEditUnitSupplier(unit.supplierCode || '');
+  };
+
+  const handleSaveUnitEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingUnit || !unitsModalTool) return;
+    const cleanCode = normalizeCustomUnitCode(editUnitCode);
+    if (cleanCode.length < 3) {
+      showToast('Kode unit minimal 3 karakter alfanumerik (A-Z, 0-9, -).', 'error');
+      return;
+    }
+
+    setSavingUnitEdit(true);
+    try {
+      const res = await fetch(`/api/tool-units/${editingUnit.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          unitCode: cleanCode,
+          notes: editUnitNotes.trim(),
+          supplierCode: editUnitSupplier.trim(),
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        showToast(json.error || 'Gagal memperbarui kode unit.', 'error');
+      } else {
+        showToast(`Unit ${cleanCode} berhasil diperbarui.`, 'success');
+        setEditingUnit(null);
+        await handleOpenUnitsModal(unitsModalTool);
+      }
+    } catch {
+      showToast('Terjadi kesalahan jaringan.', 'error');
+    } finally {
+      setSavingUnitEdit(false);
     }
   };
 
@@ -371,7 +450,7 @@ export default function MasterToolPage() {
         });
       }
 
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         showToast(json.error || 'Gagal menyimpan data tool.', 'error');
       } else {
@@ -400,7 +479,7 @@ export default function MasterToolPage() {
     setIsDeleting(toolId);
     try {
       const res = await fetch(`/api/tools/${toolId}`, { method: 'DELETE' });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         showToast(json.error || 'Gagal menghapus tool.', 'error');
       } else {
@@ -433,7 +512,7 @@ export default function MasterToolPage() {
             <button
               type="button"
               onClick={handleOpenAdd}
-              className="w-full sm:w-auto min-h-[42px] sm:min-h-0 px-3.5 py-2 sm:py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-[#1D4ED8] rounded transition-colors inline-flex items-center justify-center sm:order-last whitespace-nowrap cursor-pointer"
+              className="w-full sm:w-auto min-h-[42px] sm:min-h-0 px-3.5 py-2 sm:py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-[#1D4ED8] rounded-lg transition-colors inline-flex items-center justify-center sm:order-last whitespace-nowrap cursor-pointer"
             >
               + Tambah Tool
             </button>
@@ -443,7 +522,7 @@ export default function MasterToolPage() {
               <button
                 type="button"
                 onClick={() => setIsImportOpen(true)}
-                className="flex-1 sm:flex-initial min-h-[40px] sm:min-h-0 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
+                className="flex-1 sm:flex-initial min-h-[42px] sm:min-h-0 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
               >
                 Impor Excel
               </button>
@@ -451,7 +530,7 @@ export default function MasterToolPage() {
               <button
                 type="button"
                 onClick={() => window.open('/api/excel/export?type=tools', '_blank')}
-                className="flex-1 sm:flex-initial min-h-[40px] sm:min-h-0 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
+                className="flex-1 sm:flex-initial min-h-[42px] sm:min-h-0 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
               >
                 Ekspor Excel
               </button>
@@ -467,7 +546,7 @@ export default function MasterToolPage() {
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               placeholder="Cari kode, nama perkakas, spesifikasi..."
-              className="w-full bg-slate-50 border border-slate-200 rounded px-3 py-1.5 text-xs text-slate-800 placeholder-slate-500 focus:outline-none focus:border-[#1E40AF] focus:bg-white transition-colors"
+              className="w-full min-h-[42px] sm:min-h-0 bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs text-slate-800 placeholder-slate-500 focus:outline-none focus:border-[#1E40AF] focus:bg-white transition-colors"
             />
             {isFetching && (
               <span className="absolute right-2.5 top-2 text-[11px] text-slate-600 font-semibold">
@@ -1047,30 +1126,67 @@ export default function MasterToolPage() {
               {/* Bar Tambah Stok & Auto-Generate Unit Barcode Baru */}
               <form
                 onSubmit={handleAddMoreUnits}
-                className="flex flex-col sm:flex-row items-stretch sm:items-end justify-between gap-3 pb-3 border-b border-slate-200"
+                className="space-y-3 pb-3 border-b border-slate-200"
               >
                 <div className="space-y-1">
-                  <div className="font-semibold text-slate-800">Tambah Stok Unit Baru &amp; Generate Barcode Otomatis</div>
-                  <div className="text-[11px] text-slate-500">
-                    Unit yang ditambahkan otomatis menambah total stok tersedia dan langsung siap dicetak stiker barcode 1D-nya.
+                  <div className="font-semibold text-slate-800">Tambah Stok Unit Baru &amp; Kode Unik Tipe</div>
+                  <div className="text-[11px] text-slate-600">
+                    Isi akhiran opsional (misal <span className="font-mono font-semibold">4F</span> atau <span className="font-mono font-semibold">R05</span>) untuk membedakan varian di dalam satu alat. Kosongkan jika memakai urut standar.
                   </div>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <input
-                    type="number"
-                    min="1"
-                    max="200"
-                    value={addUnitQty}
-                    onChange={(e) => setAddUnitQty(e.target.value)}
-                    className="w-20 bg-white border border-slate-300 rounded px-2.5 py-1.5 text-xs font-bold tabular-nums focus:outline-none focus:border-[#1E40AF]"
-                  />
-                  <button
-                    type="submit"
-                    disabled={isAddingUnits}
-                    className="px-3.5 py-1.5 text-xs font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap"
-                  >
-                    {isAddingUnits ? 'Membuat...' : '+ Tambah Unit Barcode'}
-                  </button>
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                  <div className="sm:col-span-6 md:col-span-3">
+                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                      Akhiran Tipe (Opsional)
+                    </label>
+                    <input
+                      type="text"
+                      value={addUnitSuffix}
+                      onChange={(e) => setAddUnitSuffix(e.target.value.toUpperCase())}
+                      placeholder="Misal 4F, 2F, CAR"
+                      className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 font-mono text-xs font-semibold uppercase focus:outline-none focus:border-[#1E40AF]"
+                    />
+                  </div>
+                  <div className="sm:col-span-6 md:col-span-4">
+                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                      Keterangan Varian (Opsional)
+                    </label>
+                    <input
+                      type="text"
+                      value={addUnitNotes}
+                      onChange={(e) => setAddUnitNotes(e.target.value)}
+                      placeholder="Contoh 4 Flute TiAlN"
+                      className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 text-xs focus:outline-none focus:border-[#1E40AF]"
+                    />
+                  </div>
+                  <div className="sm:col-span-4 md:col-span-2">
+                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                      Jumlah
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      max="200"
+                      value={addUnitQty}
+                      onChange={(e) => setAddUnitQty(e.target.value)}
+                      className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 text-xs font-bold tabular-nums focus:outline-none focus:border-[#1E40AF]"
+                    />
+                  </div>
+                  <div className="sm:col-span-8 md:col-span-3">
+                    <button
+                      type="submit"
+                      disabled={isAddingUnits}
+                      className="w-full min-h-[40px] sm:min-h-0 px-3 py-1.5 text-xs font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                    >
+                      {isAddingUnits ? 'Membuat...' : '+ Tambah Unit'}
+                    </button>
+                  </div>
+                </div>
+                <div className="text-[11px] text-slate-600">
+                  Contoh kode terbentuk{' '}
+                  <span className="font-mono font-bold text-[#1E40AF]">
+                    {buildUnitCodePreview(unitsModalTool.code, addUnitSuffix)}
+                  </span>
                 </div>
               </form>
 
@@ -1082,96 +1198,232 @@ export default function MasterToolPage() {
                   description="Gunakan formulir di atas untuk membuat kode unit barcode pertama bagi perkakas ini."
                 />
               ) : (
-                <div className="overflow-x-auto border border-slate-200 rounded">
-                  <table className="w-full text-left text-xs min-w-[700px]">
-                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-heading font-bold uppercase tracking-wider">
-                      <tr>
-                        <th className="py-2 px-3">KODE UNIT BARCODE</th>
-                        <th className="py-2 px-3">STATUS</th>
-                        <th className="py-2 px-3">PEMEGANG / LOKASI</th>
-                        <th className="py-2 px-3 w-48">SISA UMUR PAKAI</th>
-                        <th className="py-2 px-3 text-center">ASAH KE</th>
-                        <th className="py-2 px-3 text-right">AKSI</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {unitsList.map((u) => {
-                        const pct =
-                          u.maxLifeMinutes > 0
-                            ? Math.max(0, Math.min(100, Math.round((u.remainingLifeMinutes / u.maxLifeMinutes) * 100)))
-                            : 0;
-                        const activeLoan = u.loanItems?.[0];
-                        const holder = activeLoan?.currentHolder || activeLoan?.loanTransaction?.employee;
+                <>
+                  {/* Tampilan Daftar Kartu Mobile (< 768px) agar nyaman tanpa scroll horizontal */}
+                  <div className="md:hidden border border-slate-200 rounded divide-y divide-slate-100 bg-white">
+                    {unitsList.map((u) => {
+                      const pct =
+                        u.maxLifeMinutes > 0
+                          ? Math.max(0, Math.min(100, Math.round((u.remainingLifeMinutes / u.maxLifeMinutes) * 100)))
+                          : 0;
+                      const activeLoan = u.loanItems?.[0];
+                      const holder = activeLoan?.currentHolder || activeLoan?.loanTransaction?.employee;
 
-                        return (
-                          <tr key={u.id} className="hover:bg-slate-50">
-                            <td className="py-2 px-3 font-mono font-bold text-slate-900 whitespace-nowrap">
-                              {u.unitCode}
-                            </td>
-                            <td className="py-2 px-3 whitespace-nowrap">
-                              <span
-                                className={`text-[11px] font-semibold ${
-                                  u.status === 'TERSEDIA'
-                                    ? 'text-emerald-800'
-                                    : u.status === 'PERLU_ASAH'
-                                    ? 'text-[#92400E]'
-                                    : u.status === 'RUSAK' || u.status === 'HILANG'
-                                    ? 'text-[#991B1B]'
-                                    : 'text-slate-700'
-                                }`}
-                              >
-                                {u.status}
-                              </span>
-                            </td>
-                            <td className="py-2 px-3 text-slate-700">
-                              {holder ? `${holder.name} (${holder.nik})` : unitsModalTool.location}
-                            </td>
-                            <td className="py-2 px-3">
-                              <div className="space-y-1">
-                                <div className="flex items-center justify-between text-[11px] tabular-nums">
-                                  <span className={pct <= 15 ? 'font-bold text-red-800' : 'font-semibold text-slate-800'}>
-                                    {u.remainingLifeMinutes.toLocaleString('id-ID')} / {u.maxLifeMinutes.toLocaleString('id-ID')} mnt
-                                  </span>
-                                  <span className="text-slate-500">{pct}%</span>
-                                </div>
-                                <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                                  <div
-                                    className={`h-full rounded-full ${pct <= 15 ? 'bg-red-700' : 'bg-[#1E40AF]'}`}
-                                    style={{ width: `${pct}%` }}
-                                  />
-                                </div>
+                      return (
+                        <div key={u.id} className="p-3 space-y-2 text-xs">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="font-mono font-bold text-slate-900 break-all">
+                                {u.unitCode}
                               </div>
-                            </td>
-                            <td className="py-2 px-3 text-center tabular-nums text-slate-600">
-                              {u.resharpenCount}x
-                            </td>
-                            <td className="py-2 px-3 text-right whitespace-nowrap space-x-2">
+                              {(u.notes || u.supplierCode) && (
+                                <div className="text-[11px] text-slate-600 mt-0.5 truncate">
+                                  {[u.notes, u.supplierCode ? `Sup: ${u.supplierCode}` : ''].filter(Boolean).join(' · ')}
+                                </div>
+                              )}
+                            </div>
+                            <span
+                              className={`text-[11px] font-semibold shrink-0 ${
+                                u.status === 'TERSEDIA'
+                                  ? 'text-emerald-800'
+                                  : u.status === 'PERLU_ASAH'
+                                  ? 'text-[#92400E]'
+                                  : u.status === 'RUSAK' || u.status === 'HILANG'
+                                  ? 'text-[#991B1B]'
+                                  : 'text-slate-700'
+                              }`}
+                            >
+                              {u.status}
+                            </span>
+                          </div>
+
+                          <div className="text-slate-700 flex items-center justify-between gap-2">
+                            <span className="truncate">
+                              {holder ? `${holder.name} (${holder.nik})` : unitsModalTool.location}
+                            </span>
+                            <span className="text-slate-600 tabular-nums shrink-0">
+                              Asah {u.resharpenCount}x
+                            </span>
+                          </div>
+
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between text-[11px] tabular-nums">
+                              <span
+                                className={
+                                  pct <= (unitsModalTool.lifeAlertPercent || 15)
+                                    ? 'font-bold text-red-800'
+                                    : 'font-semibold text-slate-800'
+                                }
+                              >
+                                {u.remainingLifeMinutes.toLocaleString('id-ID')} / {u.maxLifeMinutes.toLocaleString('id-ID')} mnt
+                              </span>
+                              <span className="text-slate-500">{pct}%</span>
+                            </div>
+                            <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                              <div
+                                className={`h-full rounded-full ${
+                                  pct <= (unitsModalTool.lifeAlertPercent || 15) ? 'bg-red-700' : 'bg-[#1E40AF]'
+                                }`}
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          </div>
+
+                          <div className="pt-1 flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setBarcodePrintUnits([u])}
+                              className="min-h-[40px] px-2.5 text-xs font-semibold text-[#1E40AF] border border-slate-200 rounded hover:bg-slate-50 cursor-pointer"
+                            >
+                              Cetak Barcode
+                            </button>
+                            {u.status !== 'DIPINJAM' && u.status !== 'DISIAPKAN' && (
                               <button
                                 type="button"
-                                onClick={() => setBarcodePrintUnits([u])}
-                                className="text-[#1E40AF] hover:underline font-semibold cursor-pointer"
+                                onClick={() => handleOpenEditUnit(u)}
+                                className="min-h-[40px] px-2.5 text-xs font-semibold text-slate-700 border border-slate-200 rounded hover:bg-slate-50 cursor-pointer"
                               >
-                                Cetak Barcode
+                                Ubah Kode
                               </button>
-                              {(u.status === 'PERLU_ASAH' || u.status === 'RUSAK' || pct <= 15) &&
-                                u.status !== 'DIPINJAM' &&
-                                u.status !== 'DISIAPKAN' && (
+                            )}
+                            {(u.status === 'PERLU_ASAH' ||
+                              u.status === 'RUSAK' ||
+                              pct <= (unitsModalTool.lifeAlertPercent || 15)) &&
+                              u.status !== 'DIPINJAM' &&
+                              u.status !== 'DISIAPKAN' && (
+                                <button
+                                  type="button"
+                                  disabled={busyResharpenId === u.id}
+                                  onClick={() => handleResharpenUnit(u)}
+                                  className="min-h-[40px] px-2.5 text-xs font-semibold text-slate-800 border border-slate-200 rounded hover:bg-slate-50 cursor-pointer disabled:opacity-50"
+                                >
+                                  {busyResharpenId === u.id ? 'Mereset...' : 'Reset Asah'}
+                                </button>
+                              )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Tampilan Tabel Desktop (>= 768px) */}
+                  <div className="hidden md:block overflow-x-auto border border-slate-200 rounded">
+                    <table className="w-full text-left text-xs min-w-[700px]">
+                      <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-heading font-bold uppercase tracking-wider">
+                        <tr>
+                          <th className="py-2 px-3">KODE UNIT BARCODE</th>
+                          <th className="py-2 px-3">STATUS</th>
+                          <th className="py-2 px-3">PEMEGANG / LOKASI</th>
+                          <th className="py-2 px-3 w-48">SISA UMUR PAKAI</th>
+                          <th className="py-2 px-3 text-center">ASAH KE</th>
+                          <th className="py-2 px-3 text-right">AKSI</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {unitsList.map((u) => {
+                          const pct =
+                            u.maxLifeMinutes > 0
+                              ? Math.max(0, Math.min(100, Math.round((u.remainingLifeMinutes / u.maxLifeMinutes) * 100)))
+                              : 0;
+                          const activeLoan = u.loanItems?.[0];
+                          const holder = activeLoan?.currentHolder || activeLoan?.loanTransaction?.employee;
+
+                          return (
+                            <tr key={u.id} className="hover:bg-slate-50">
+                              <td className="py-2 px-3">
+                                <div className="font-mono font-bold text-slate-900 whitespace-nowrap">
+                                  {u.unitCode}
+                                </div>
+                                {(u.notes || u.supplierCode) && (
+                                  <div className="text-[11px] text-slate-600 truncate max-w-[200px]">
+                                    {[u.notes, u.supplierCode ? `Sup: ${u.supplierCode}` : ''].filter(Boolean).join(' · ')}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="py-2 px-3 whitespace-nowrap">
+                                <span
+                                  className={`text-[11px] font-semibold ${
+                                    u.status === 'TERSEDIA'
+                                      ? 'text-emerald-800'
+                                      : u.status === 'PERLU_ASAH'
+                                      ? 'text-[#92400E]'
+                                      : u.status === 'RUSAK' || u.status === 'HILANG'
+                                      ? 'text-[#991B1B]'
+                                      : 'text-slate-700'
+                                  }`}
+                                >
+                                  {u.status}
+                                </span>
+                              </td>
+                              <td className="py-2 px-3 text-slate-700">
+                                {holder ? `${holder.name} (${holder.nik})` : unitsModalTool.location}
+                              </td>
+                              <td className="py-2 px-3">
+                                <div className="space-y-1">
+                                  <div className="flex items-center justify-between text-[11px] tabular-nums">
+                                    <span
+                                      className={
+                                        pct <= (unitsModalTool.lifeAlertPercent || 15)
+                                          ? 'font-bold text-red-800'
+                                          : 'font-semibold text-slate-800'
+                                      }
+                                    >
+                                      {u.remainingLifeMinutes.toLocaleString('id-ID')} / {u.maxLifeMinutes.toLocaleString('id-ID')} mnt
+                                    </span>
+                                    <span className="text-slate-500">{pct}%</span>
+                                  </div>
+                                  <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                                    <div
+                                      className={`h-full rounded-full ${
+                                        pct <= (unitsModalTool.lifeAlertPercent || 15) ? 'bg-red-700' : 'bg-[#1E40AF]'
+                                      }`}
+                                      style={{ width: `${pct}%` }}
+                                    />
+                                  </div>
+                                </div>
+                              </td>
+                              <td className="py-2 px-3 text-center tabular-nums text-slate-600">
+                                {u.resharpenCount}x
+                              </td>
+                              <td className="py-2 px-3 text-right whitespace-nowrap space-x-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setBarcodePrintUnits([u])}
+                                  className="text-[#1E40AF] hover:underline font-semibold cursor-pointer"
+                                >
+                                  Cetak Barcode
+                                </button>
+                                {u.status !== 'DIPINJAM' && u.status !== 'DISIAPKAN' && (
                                   <button
                                     type="button"
-                                    disabled={busyResharpenId === u.id}
-                                    onClick={() => handleResharpenUnit(u)}
-                                    className="text-slate-800 hover:underline font-semibold cursor-pointer disabled:opacity-50"
+                                    onClick={() => handleOpenEditUnit(u)}
+                                    className="text-slate-700 hover:text-slate-900 hover:underline font-semibold cursor-pointer"
                                   >
-                                    {busyResharpenId === u.id ? 'Mereset...' : 'Reset Asah'}
+                                    Ubah Kode
                                   </button>
                                 )}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                                {(u.status === 'PERLU_ASAH' ||
+                                  u.status === 'RUSAK' ||
+                                  pct <= (unitsModalTool.lifeAlertPercent || 15)) &&
+                                  u.status !== 'DIPINJAM' &&
+                                  u.status !== 'DISIAPKAN' && (
+                                    <button
+                                      type="button"
+                                      disabled={busyResharpenId === u.id}
+                                      onClick={() => handleResharpenUnit(u)}
+                                      className="text-slate-800 hover:underline font-semibold cursor-pointer disabled:opacity-50"
+                                    >
+                                      {busyResharpenId === u.id ? 'Mereset...' : 'Reset Asah'}
+                                    </button>
+                                  )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
               )}
             </div>
 
@@ -1185,6 +1437,77 @@ export default function MasterToolPage() {
               </button>
             </div>
           </>
+        )}
+      </ModalDialog>
+
+      {/* Modal Ubah Kode Unik & Keterangan Varian Unit */}
+      <ModalDialog
+        isOpen={Boolean(editingUnit)}
+        onClose={() => setEditingUnit(null)}
+        title={editingUnit ? `Ubah Kode Unit (${editingUnit.unitCode})` : undefined}
+        maxWidthClass="max-w-md"
+        preventClose={savingUnitEdit}
+      >
+        {editingUnit && (
+          <form onSubmit={handleSaveUnitEdit} className="p-4 sm:p-5 space-y-3.5 text-xs">
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">
+                Kode Barcode Unit *
+              </label>
+              <input
+                type="text"
+                required
+                value={editUnitCode}
+                onChange={(e) => setEditUnitCode(e.target.value.toUpperCase())}
+                placeholder="Contoh TOL-001-4F-01"
+                className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 font-mono font-bold uppercase focus:outline-none focus:border-[#1E40AF]"
+              />
+              <p className="text-[11px] text-slate-500 mt-1">
+                Gunakan akhiran spesifik agar tipe benda langsung dikenali saat discan maupun dipantau.
+              </p>
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">
+                Keterangan Tipe / Varian (Opsional)
+              </label>
+              <input
+                type="text"
+                value={editUnitNotes}
+                onChange={(e) => setEditUnitNotes(e.target.value)}
+                placeholder="Contoh 4 Flute Carbide TiAlN"
+                className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 focus:outline-none focus:border-[#1E40AF]"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">
+                Kode Supplier Bawaan (Opsional)
+              </label>
+              <input
+                type="text"
+                value={editUnitSupplier}
+                onChange={(e) => setEditUnitSupplier(e.target.value.toUpperCase())}
+                placeholder="Barcode bawaan kemasan jika ada"
+                className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 font-mono uppercase focus:outline-none focus:border-[#1E40AF]"
+              />
+            </div>
+            <div className="pt-3 border-t border-slate-200 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={savingUnitEdit}
+                onClick={() => setEditingUnit(null)}
+                className="px-3.5 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 border border-slate-300 rounded bg-white cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={savingUnitEdit}
+                className="px-4 py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded disabled:opacity-50 cursor-pointer"
+              >
+                {savingUnitEdit ? 'Menyimpan...' : 'Simpan Kode Unit'}
+              </button>
+            </div>
+          </form>
         )}
       </ModalDialog>
 

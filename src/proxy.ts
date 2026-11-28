@@ -4,6 +4,8 @@ import { verifySessionToken } from '@/lib/session-token';
 
 const SESSION_COOKIE = 'ypti_erp_session';
 
+const VALID_ROLES = new Set(['SUPER_ADMIN', 'ADMIN', 'OPERATOR']);
+
 const OPERATOR_ALLOWED_API_PREFIXES = [
   '/api/auth',
   '/api/operator',
@@ -30,17 +32,18 @@ export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const sessionCookie = request.cookies.get(SESSION_COOKIE)?.value;
 
-  // 1. Abaikan berkas statis, favicon, logo, manifest Operator, sw, halaman unduhan Operator, healthcheck, cron, dan API publik
+  // 1. Abaikan aset statis, manifest, service worker, halaman publik, dan endpoint token-authenticated
   const isStaticAsset =
     !pathname.startsWith('/api/') &&
-    (pathname.endsWith('.png') ||
-      pathname.endsWith('.svg') ||
-      pathname.endsWith('.ico') ||
-      pathname.endsWith('.webp') ||
-      pathname.endsWith('.jpg') ||
-      pathname.endsWith('.jpeg') ||
-      pathname.endsWith('.txt') ||
-      pathname.endsWith('.webmanifest'));
+    (pathname === '/favicon.ico' ||
+      pathname === '/manifest.json' ||
+      pathname === '/admin-manifest.json' ||
+      pathname === '/sw.js' ||
+      pathname === '/apple-icon.png' ||
+      pathname === '/icon.png' ||
+      pathname === '/ypti-logo.png' ||
+      pathname.startsWith('/icons/') ||
+      /\.(?:png|svg|ico|webp|jpg|jpeg|webmanifest)$/i.test(pathname));
 
   if (
     pathname.startsWith('/_next') ||
@@ -49,10 +52,6 @@ export async function proxy(request: NextRequest) {
     pathname === '/api/cron/overdue-push' ||
     pathname === '/api/tool-usage/telemetry' ||
     pathname === '/api/download/desktop' ||
-    pathname === '/favicon.ico' ||
-    pathname === '/manifest.json' ||
-    pathname === '/sw.js' ||
-    pathname === '/download' ||
     isStaticAsset
   ) {
     return NextResponse.next();
@@ -66,36 +65,53 @@ export async function proxy(request: NextRequest) {
       role?: string;
       status?: string;
       mustChangePassword?: boolean;
-    }>(sessionCookie);
-    if (parsed?.id && parsed?.role && parsed.status !== 'NONAKTIF') {
+    }>(sessionCookie, 'session');
+    if (
+      parsed?.id &&
+      parsed?.role &&
+      VALID_ROLES.has(parsed.role) &&
+      parsed.status !== 'NONAKTIF'
+    ) {
       parsedRole = parsed.role;
       parsedMustChangePassword = Boolean(parsed.mustChangePassword);
     }
   }
 
-  // 1B. Halaman & manifest distribusi tersembunyi Admin (/download/admin & /admin-manifest.json):
-  // Boleh diakses guest (untuk gerbang verifikasi Admin di PC baru) dan ADMIN/SUPER_ADMIN, namun tertutup total bagi OPERATOR.
-  if (pathname === '/download/admin' || pathname === '/admin-manifest.json') {
+  // 2. Paksa ganti kata sandi perdana SEBELUM akses ke halaman apa pun (/download, /download/admin, dll.)
+  if (sessionCookie && parsedRole && parsedMustChangePassword) {
+    if (pathname.startsWith('/api/')) {
+      return NextResponse.json(
+        { error: 'Wajib mengganti kata sandi awal sebelum mengakses sistem.' },
+        { status: 403 }
+      );
+    }
+    if (pathname !== '/operator/change-password' && pathname !== '/login' && pathname !== '/operator/login') {
+      return NextResponse.redirect(new URL('/operator/change-password', request.url));
+    }
+    return NextResponse.next();
+  }
+
+  // 3. Halaman distribusi publik (/download) dan distribusi admin tersembunyi (/download/admin)
+  if (pathname === '/download') {
+    return NextResponse.next();
+  }
+  if (pathname === '/download/admin') {
     if (parsedRole === 'OPERATOR') {
       return NextResponse.redirect(new URL('/operator', request.url));
     }
     return NextResponse.next();
   }
 
-  // 2. Jika sudah login dan mencoba mengakses halaman login, alihkan sesuai peran / status sandi
+  // 4. Jika sudah login dan mencoba mengakses halaman login, alihkan sesuai peran
   if (pathname === '/login' || pathname === '/operator/login') {
     if (sessionCookie && parsedRole) {
-      const dest = parsedMustChangePassword
-        ? '/operator/change-password'
-        : parsedRole === 'OPERATOR'
-        ? '/operator'
-        : '/';
+      const dest = parsedRole === 'OPERATOR' ? '/operator' : '/';
       return NextResponse.redirect(new URL(dest, request.url));
     }
     return NextResponse.next();
   }
 
-  // 3. Jika belum login dan mengakses halaman privat atau API mutasi privat
+  // 5. Jika belum login dan mengakses halaman privat atau API privat
   if (!sessionCookie || !parsedRole) {
     if (pathname.startsWith('/api/')) {
       return NextResponse.json(
@@ -111,29 +127,12 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(new URL(loginDest, request.url));
   }
 
-  // 3B. Paksa ganti kata sandi perdana sebelum mengakses fitur lain
-  if (parsedMustChangePassword) {
-    if (pathname.startsWith('/api/')) {
-      if (pathname.startsWith('/api/auth')) {
-        return NextResponse.next();
-      }
-      return NextResponse.json(
-        { error: 'Wajib mengganti kata sandi awal sebelum mengakses sistem.' },
-        { status: 403 }
-      );
-    }
-    if (pathname !== '/operator/change-password') {
-      return NextResponse.redirect(new URL('/operator/change-password', request.url));
-    }
-    return NextResponse.next();
-  }
-
   if (pathname === '/operator/change-password') {
     const dest = parsedRole === 'OPERATOR' ? '/operator' : '/';
     return NextResponse.redirect(new URL(dest, request.url));
   }
 
-  // 4. Isolasi portal khusus peran OPERATOR
+  // 6. Isolasi portal khusus peran OPERATOR
   if (parsedRole === 'OPERATOR') {
     if (pathname.startsWith('/api/')) {
       const allowed = OPERATOR_ALLOWED_API_PREFIXES.some((prefix) =>
@@ -163,7 +162,7 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // 5. Pembatasan akses khusus Super Admin (Manajemen Akun Pengguna)
+  // 7. Pembatasan akses khusus Super Admin (Manajemen Akun Pengguna)
   if (pathname.startsWith('/users') || pathname.startsWith('/api/users')) {
     if (parsedRole !== 'SUPER_ADMIN') {
       if (pathname.startsWith('/api/')) {

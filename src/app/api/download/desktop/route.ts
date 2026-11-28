@@ -1,107 +1,46 @@
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import bcrypt from 'bcryptjs';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { ensureDefaultUsers, getSession } from '@/lib/auth';
+import { getSession } from '@/lib/auth';
+import { signSessionToken, verifySessionToken } from '@/lib/session-token';
 import { checkRateLimit, clearRateLimit, recordFailedRateLimit } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 
-const TOKEN_TTL_MS = 5 * 60 * 1000;
-const GATE_TOKEN_TTL_MS = 10 * 60 * 1000;
+const TOKEN_TTL_SECONDS = 5 * 60;
+const GATE_TOKEN_TTL_SECONDS = 10 * 60;
 const DEFAULT_GITHUB_LATEST_API =
   'https://api.github.com/repos/Glenferdinza/hackathon-kembara/releases/latest';
-const DEV_FALLBACK_DOWNLOAD_SECRET = 'ypti-erp-desktop-download-fallback-secret';
 
 interface DownloadTokenPayload {
   uid: string;
   email: string;
   deviceName: string;
-  exp: number;
 }
 
 interface AdminGateTokenPayload {
   uid: string;
   email: string;
   role: string;
-  exp: number;
 }
 
-function getSigningSecret(): string | null {
-  const envSecret =
-    process.env.SESSION_SECRET?.trim() ||
-    process.env.NEXTAUTH_SECRET?.trim() ||
-    '';
-  if (envSecret) return envSecret;
-  if (process.env.NODE_ENV === 'production') {
-    return null;
-  }
-  return DEV_FALLBACK_DOWNLOAD_SECRET;
+async function createDownloadToken(payload: DownloadTokenPayload): Promise<string> {
+  return signSessionToken(payload, TOKEN_TTL_SECONDS, 'desktop-download');
 }
 
-function signToken<T extends object>(payload: T): string {
-  const secret = getSigningSecret();
-  if (!secret) {
-    throw new Error(
-      'Konfigurasi SESSION_SECRET atau NEXTAUTH_SECRET wajib disetel pada mode production.'
-    );
-  }
-  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
-  const signature = crypto
-    .createHmac('sha256', secret)
-    .update(encoded)
-    .digest('base64url');
-  return `${encoded}.${signature}`;
+async function verifyDownloadToken(token: string): Promise<DownloadTokenPayload | null> {
+  return verifySessionToken<DownloadTokenPayload>(token, 'desktop-download');
 }
 
-function verifySignedToken<T extends { exp?: number }>(token: string): T | null {
-  const secret = getSigningSecret();
-  if (!secret) return null;
-
-  const parts = token.split('.');
-  if (parts.length !== 2) return null;
-
-  const [encoded, providedSig] = parts;
-  if (!encoded || !providedSig) return null;
-
-  const expectedSig = crypto
-    .createHmac('sha256', secret)
-    .update(encoded)
-    .digest('base64url');
-
-  const bufProvided = Buffer.from(providedSig, 'utf8');
-  const bufExpected = Buffer.from(expectedSig, 'utf8');
-  if (bufProvided.length !== bufExpected.length) return null;
-  if (!crypto.timingSafeEqual(bufProvided, bufExpected)) return null;
-
-  try {
-    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as T;
-    if (!parsed || typeof parsed.exp !== 'number' || Date.now() > parsed.exp) {
-      return null;
-    }
-    return parsed;
-  } catch {
-    return null;
-  }
+async function createAdminGateToken(payload: AdminGateTokenPayload): Promise<string> {
+  return signSessionToken(payload, GATE_TOKEN_TTL_SECONDS, 'desktop-gate');
 }
 
-function createDownloadToken(payload: DownloadTokenPayload): string {
-  return signToken(payload);
-}
-
-function verifyDownloadToken(token: string): DownloadTokenPayload | null {
-  return verifySignedToken<DownloadTokenPayload>(token);
-}
-
-function createAdminGateToken(payload: AdminGateTokenPayload): string {
-  return signToken(payload);
-}
-
-function verifyAdminGateToken(token: string): AdminGateTokenPayload | null {
-  const parsed = verifySignedToken<AdminGateTokenPayload>(token);
+async function verifyAdminGateToken(token: string): Promise<AdminGateTokenPayload | null> {
+  const parsed = await verifySessionToken<AdminGateTokenPayload>(token, 'desktop-gate');
   if (!parsed) return null;
   if (parsed.role !== 'ADMIN' && parsed.role !== 'SUPER_ADMIN') return null;
   return parsed;
@@ -209,14 +148,13 @@ async function resolveRemoteInstallerUrl(): Promise<{
 
 export async function POST(request: Request) {
   try {
-    await ensureDefaultUsers();
-    const body = await request.json();
+    const body = await request.json().catch(() => ({}));
     const mode = body?.mode === 'VERIFY_ADMIN' ? 'VERIFY_ADMIN' : 'DESKTOP_EXE';
-    const email = String(body?.email || '').trim();
-    const password = String(body?.password || '');
-    const gateToken = String(body?.gateToken || '').trim();
-    const deviceName = String(body?.deviceName || '').trim();
-    const notes = String(body?.notes || '').trim();
+    const email = typeof body?.email === 'string' ? body.email.trim() : '';
+    const password = typeof body?.password === 'string' ? body.password : '';
+    const gateToken = typeof body?.gateToken === 'string' ? body.gateToken.trim() : '';
+    const deviceName = typeof body?.deviceName === 'string' ? body.deviceName.trim() : '';
+    const notes = typeof body?.notes === 'string' ? body.notes.trim() : '';
 
     if (mode === 'VERIFY_ADMIN') {
       if (!email || !password) {
@@ -226,9 +164,9 @@ export async function POST(request: Request) {
         );
       }
 
-      const limitCheck = checkRateLimit('desktop-gate', request, email, {
-        maxAttempts: 5,
-        accountMaxAttempts: 8,
+      const limitCheck = checkRateLimit('auth-login', request, email, {
+        maxAttempts: 6,
+        accountMaxAttempts: 10,
       });
       if (limitCheck.blocked) {
         return NextResponse.json(
@@ -248,38 +186,33 @@ export async function POST(request: Request) {
         where: { email: { equals: email, mode: 'insensitive' } },
       });
 
-      if (!candidate || candidate.status === 'NONAKTIF') {
-        recordFailedRateLimit('desktop-gate', request, email);
+      if (
+        !candidate ||
+        candidate.status === 'NONAKTIF' ||
+        (candidate.role !== 'SUPER_ADMIN' && candidate.role !== 'ADMIN')
+      ) {
+        recordFailedRateLimit('auth-login', request, email);
         return NextResponse.json(
-          { error: 'Akun Admin tidak ditemukan atau berstatus nonaktif.' },
+          { error: 'ID Pengguna atau kata sandi Admin tidak sesuai.' },
           { status: 401 }
-        );
-      }
-
-      if (candidate.role !== 'SUPER_ADMIN' && candidate.role !== 'ADMIN') {
-        recordFailedRateLimit('desktop-gate', request, email);
-        return NextResponse.json(
-          { error: 'Halaman distribusi internal ini hanya dapat dibuka oleh Admin atau Super Admin.' },
-          { status: 403 }
         );
       }
 
       const valid = await bcrypt.compare(password, candidate.passwordHash);
       if (!valid) {
-        recordFailedRateLimit('desktop-gate', request, email);
+        recordFailedRateLimit('auth-login', request, email);
         return NextResponse.json(
-          { error: 'Kata sandi Admin tidak sesuai.' },
+          { error: 'ID Pengguna atau kata sandi Admin tidak sesuai.' },
           { status: 401 }
         );
       }
 
-      clearRateLimit('desktop-gate', request, email);
-      const gateExp = Date.now() + GATE_TOKEN_TTL_MS;
-      const issuedGateToken = createAdminGateToken({
+      clearRateLimit('auth-login', request, email);
+      const gateExpMs = Date.now() + GATE_TOKEN_TTL_SECONDS * 1000;
+      const issuedGateToken = await createAdminGateToken({
         uid: candidate.id,
         email: candidate.email,
         role: candidate.role,
-        exp: gateExp,
       });
 
       return NextResponse.json({
@@ -288,7 +221,7 @@ export async function POST(request: Request) {
         role: candidate.role,
         verifiedBy: `${candidate.name} (${candidate.email})`,
         gateToken: issuedGateToken,
-        expiresAt: new Date(gateExp).toISOString(),
+        expiresAt: new Date(gateExpMs).toISOString(),
       });
     }
 
@@ -302,7 +235,7 @@ export async function POST(request: Request) {
     let authorizedUser: { id: string; email: string; name: string; role: string; status: string } | null = null;
 
     if (gateToken) {
-      const parsedGate = verifyAdminGateToken(gateToken);
+      const parsedGate = await verifyAdminGateToken(gateToken);
       if (parsedGate) {
         const dbUser = await prisma.user.findUnique({ where: { id: parsedGate.uid } });
         if (dbUser && dbUser.status !== 'NONAKTIF' && (dbUser.role === 'ADMIN' || dbUser.role === 'SUPER_ADMIN')) {
@@ -313,7 +246,11 @@ export async function POST(request: Request) {
 
     if (!authorizedUser) {
       const session = await getSession();
-      if (session && (session.role === 'ADMIN' || session.role === 'SUPER_ADMIN')) {
+      if (
+        session &&
+        !session.mustChangePassword &&
+        (session.role === 'ADMIN' || session.role === 'SUPER_ADMIN')
+      ) {
         const dbUser = await prisma.user.findUnique({ where: { id: session.id } });
         if (dbUser && dbUser.status !== 'NONAKTIF' && (dbUser.role === 'ADMIN' || dbUser.role === 'SUPER_ADMIN')) {
           authorizedUser = dbUser;
@@ -324,14 +261,17 @@ export async function POST(request: Request) {
     if (!authorizedUser) {
       if (!email || !password) {
         return NextResponse.json(
-          { error: 'ID Pengguna Admin dan kata sandi wajib diisi untuk verifikasi unduhan.' },
-          { status: 400 }
+          {
+            error:
+              'Sesi verifikasi Admin telah habis atau belum terautentikasi. Silakan verifikasi ulang akun Admin.',
+          },
+          { status: 401 }
         );
       }
 
-      const limitCheck = checkRateLimit('desktop-exe', request, email, {
-        maxAttempts: 5,
-        accountMaxAttempts: 8,
+      const limitCheck = checkRateLimit('auth-login', request, email, {
+        maxAttempts: 6,
+        accountMaxAttempts: 10,
       });
       if (limitCheck.blocked) {
         return NextResponse.json(
@@ -356,35 +296,28 @@ export async function POST(request: Request) {
         },
       });
 
-      if (!candidate || candidate.status === 'NONAKTIF') {
-        recordFailedRateLimit('desktop-exe', request, email);
+      if (
+        !candidate ||
+        candidate.status === 'NONAKTIF' ||
+        (candidate.role !== 'SUPER_ADMIN' && candidate.role !== 'ADMIN')
+      ) {
+        recordFailedRateLimit('auth-login', request, email);
         return NextResponse.json(
-          { error: 'Akun Admin tidak ditemukan atau berstatus nonaktif.' },
+          { error: 'ID Pengguna atau kata sandi Admin tidak sesuai.' },
           { status: 401 }
-        );
-      }
-
-      if (candidate.role !== 'SUPER_ADMIN' && candidate.role !== 'ADMIN') {
-        recordFailedRateLimit('desktop-exe', request, email);
-        return NextResponse.json(
-          {
-            error:
-              'Unduhan installer desktop (.exe) hanya diizinkan untuk Admin atau Super Admin Tool Room.',
-          },
-          { status: 403 }
         );
       }
 
       const isValidPassword = await bcrypt.compare(password, candidate.passwordHash);
       if (!isValidPassword) {
-        recordFailedRateLimit('desktop-exe', request, email);
+        recordFailedRateLimit('auth-login', request, email);
         return NextResponse.json(
-          { error: 'Kata sandi verifikasi tidak sesuai.' },
+          { error: 'ID Pengguna atau kata sandi Admin tidak sesuai.' },
           { status: 401 }
         );
       }
 
-      clearRateLimit('desktop-exe', request, email);
+      clearRateLimit('auth-login', request, email);
       authorizedUser = candidate;
     }
 
@@ -401,12 +334,11 @@ export async function POST(request: Request) {
       },
     });
 
-    const exp = Date.now() + TOKEN_TTL_MS;
-    const token = createDownloadToken({
+    const expMs = Date.now() + TOKEN_TTL_SECONDS * 1000;
+    const token = await createDownloadToken({
       uid: user.id,
       email: user.email,
       deviceName,
-      exp,
     });
 
     const localInstaller = findLocalInstaller();
@@ -415,8 +347,8 @@ export async function POST(request: Request) {
     return NextResponse.json({
       success: true,
       downloadUrl: `/api/download/desktop?token=${encodeURIComponent(token)}`,
-      expiresAt: new Date(exp).toISOString(),
-      expiresInSeconds: Math.floor(TOKEN_TTL_MS / 1000),
+      expiresAt: new Date(expMs).toISOString(),
+      expiresInSeconds: TOKEN_TTL_SECONDS,
       deviceName,
       verifiedBy: `${user.name} (${user.email})`,
       installerReady: Boolean(localInstaller || remoteInstaller),
@@ -428,8 +360,9 @@ export async function POST(request: Request) {
       fileSizeBytes: localInstaller?.sizeBytes || null,
     });
   } catch (err) {
+    console.error('[api/download/desktop POST]', err);
     return NextResponse.json(
-      { error: 'Gagal memverifikasi akses unduhan: ' + String(err) },
+      { error: 'Gagal memverifikasi akses unduhan installer.' },
       { status: 500 }
     );
   }
@@ -438,7 +371,7 @@ export async function POST(request: Request) {
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const token = searchParams.get('token') || '';
-  const verified = verifyDownloadToken(token);
+  const verified = await verifyDownloadToken(token);
 
   if (!verified) {
     return NextResponse.json(

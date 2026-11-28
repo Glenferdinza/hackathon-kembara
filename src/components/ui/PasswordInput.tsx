@@ -30,7 +30,7 @@ export function PasswordInput({
   required = false,
   minLength,
   autoComplete,
-  className = 'w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-300 rounded px-3 py-2 text-xs text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#1E40AF] transition-colors',
+  className = 'w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#1E40AF] transition-colors',
   labelClassName = 'font-semibold text-slate-700',
   showPassword,
   onToggleShow,

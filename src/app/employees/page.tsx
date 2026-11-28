@@ -86,23 +86,30 @@ export default function EmployeesPage() {
     return () => window.removeEventListener('ypti-global-search', handleGlobalSearchEvent);
   }, []);
 
-  const loadEmployeesData = useCallback(async () => {
-    const res = await fetch(`/api/employees?search=${encodeURIComponent(search)}`);
-    if (res.ok) {
-      const json = await res.json();
+  const loadEmployeesData = useCallback(
+    async (signal?: AbortSignal) => {
+      const res = await fetch(`/api/employees?search=${encodeURIComponent(search)}`, { signal });
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => ({}));
+        showToast(errJson.error || 'Gagal memuat data anggota.', 'error');
+        return;
+      }
+      const json = await res.json().catch(() => ({}));
       let list: Employee[] = json.data || [];
       if (statusFilter) {
         list = list.filter((e) => e.status === statusFilter);
       }
       setEmployees(list);
-    }
-  }, [search, statusFilter]);
+    },
+    [search, statusFilter, showToast]
+  );
 
   const fetchEmployees = useCallback(async () => {
     setLoading(true);
     try {
       await loadEmployeesData();
-    } catch {
+    } catch (err) {
+      if ((err as { name?: string })?.name === 'AbortError') return;
       showToast('Gagal memuat data anggota.', 'error');
     } finally {
       setLoading(false);
@@ -110,23 +117,23 @@ export default function EmployeesPage() {
   }, [loadEmployeesData, showToast]);
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
     const timer = window.setTimeout(async () => {
-      if (!active) return;
       setLoading(true);
       try {
-        await loadEmployeesData();
-      } catch {
-        if (active) showToast('Gagal memuat data anggota.', 'error');
+        await loadEmployeesData(controller.signal);
+      } catch (err) {
+        if ((err as { name?: string })?.name === 'AbortError') return;
+        showToast('Gagal memuat data anggota.', 'error');
       } finally {
-        if (active) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
-    }, 0);
+    }, search ? 300 : 0);
     return () => {
-      active = false;
+      controller.abort();
       window.clearTimeout(timer);
     };
-  }, [loadEmployeesData, showToast]);
+  }, [loadEmployeesData, search, showToast]);
 
   const handleOpenAdd = () => {
     setNik('');
@@ -167,11 +174,11 @@ export default function EmployeesPage() {
     e.preventDefault();
     const digitsOnlyNik = nik.replace(/\D/g, '');
     if (!digitsOnlyNik || !name || !department) {
-      showToast('NIK KTP (16 digit), Nama, dan Departemen wajib diisi.', 'error');
+      showToast('NIK Karyawan (7 digit), Nama, dan Departemen wajib diisi.', 'error');
       return;
     }
-    if (!/^\d{16}$/.test(digitsOnlyNik)) {
-      showToast('NIK wajib berupa tepat 16 digit angka sesuai KTP.', 'error');
+    if (!/^\d{7}$/.test(digitsOnlyNik)) {
+      showToast('NIK wajib berupa tepat 7 digit angka karyawan.', 'error');
       return;
     }
 
@@ -191,14 +198,17 @@ export default function EmployeesPage() {
           email,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         showToast(data.error || 'Gagal menambahkan anggota.', 'error');
         return;
       }
 
+      const issuedPass = data.temporaryPassword || data.defaultLoginInfo?.password || '';
       showToast(
-        `Anggota dengan NIK ${digitsOnlyNik} berhasil didaftarkan beserta akun login Operator (Sandi awal: operator123).`,
+        issuedPass
+          ? `Anggota NIK ${digitsOnlyNik} terdaftar. ID Login ${digitsOnlyNik} | Sandi Sementara ${issuedPass}`
+          : `Anggota dengan NIK ${digitsOnlyNik} berhasil didaftarkan beserta akun login Operator.`,
         'success'
       );
       setIsAddOpen(false);
@@ -215,8 +225,8 @@ export default function EmployeesPage() {
     const ok = await confirm({
       title: hasAccount ? 'Reset Sandi Akun Login Operator' : 'Aktifkan Akun Login Operator',
       message: hasAccount
-        ? `Reset kata sandi login Operator untuk ${emp.name} (ID ${emp.nik}) menjadi sandi standar "operator123"?`
-        : `Buatkan akun login portal Operator untuk ${emp.name} dengan ID Login "${emp.nik}" dan kata sandi awal "operator123"?`,
+        ? `Reset kata sandi login Operator untuk ${emp.name} (ID ${emp.nik}) ke kata sandi sementara acak baru? Operator wajib menggantinya saat masuk.`
+        : `Buatkan akun login portal Operator untuk ${emp.name} dengan ID Login "${emp.nik}" dan kata sandi sementara acak?`,
       confirmText: hasAccount ? 'Reset Sandi' : 'Aktifkan Akun',
       cancelText: 'Batal',
       type: 'primary',
@@ -230,7 +240,7 @@ export default function EmployeesPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'sync_operator_account', id: emp.id }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         showToast(data.error || 'Gagal mengaktifkan akun login Operator.', 'error');
         return;
@@ -342,7 +352,7 @@ export default function EmployeesPage() {
             <button
               type="button"
               onClick={handleOpenAdd}
-              className="flex-1 sm:flex-initial min-h-[40px] sm:min-h-0 px-3.5 py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-[#1D4ED8] rounded transition-colors inline-flex items-center justify-center whitespace-nowrap cursor-pointer"
+              className="flex-1 sm:flex-initial min-h-[42px] sm:min-h-0 px-3.5 py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-[#1D4ED8] rounded-lg transition-colors inline-flex items-center justify-center whitespace-nowrap cursor-pointer"
             >
               + Tambah Anggota
             </button>
@@ -357,7 +367,7 @@ export default function EmployeesPage() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Cari NIK, kode karyawan, nama, atau departemen..."
-              className="w-full bg-white border border-slate-300 rounded px-3 py-1.5 text-xs text-slate-800 placeholder-slate-500 focus:outline-none focus:border-[#1E40AF]"
+              className="w-full min-h-[42px] sm:min-h-0 bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-xs text-slate-800 placeholder-slate-500 focus:outline-none focus:border-[#1E40AF]"
             />
           </div>
 
@@ -366,7 +376,7 @@ export default function EmployeesPage() {
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="flex-1 sm:flex-initial min-w-0 max-w-full bg-white border border-slate-300 rounded px-2.5 py-2 sm:py-1.5 text-xs text-slate-700 focus:outline-none focus:border-[#1E40AF]"
+              className="flex-1 sm:flex-initial min-w-0 max-w-full min-h-[42px] sm:min-h-0 bg-white border border-slate-300 rounded-lg px-2.5 py-2 sm:py-1.5 text-xs text-slate-700 focus:outline-none focus:border-[#1E40AF]"
             >
               <option value="">Semua Status</option>
               <option value="AKTIF">Aktif</option>
@@ -397,9 +407,9 @@ export default function EmployeesPage() {
             className="border-t border-slate-200 mt-2"
           />
         ) : (
-          <div className="border-t border-slate-200 mt-2">
+          <div className="mt-2">
             {/* Mobile Card View (< 768px) */}
-            <div className="md:hidden divide-y divide-slate-200 bg-white border-x border-b border-slate-200 rounded-b">
+            <div className="md:hidden divide-y divide-slate-200 bg-white border border-slate-200 rounded-xl overflow-hidden">
               {employees.map((emp) => (
                 <div key={emp.id} className="p-3.5 space-y-2.5 text-xs">
                   <div className="flex items-start justify-between gap-2">
@@ -591,20 +601,20 @@ export default function EmployeesPage() {
                 <div>
                   <div className="flex items-center justify-between mb-1">
                     <label className="font-semibold text-slate-700">
-                      NIK KTP (16 Digit Angka) *
+                      NIK Karyawan (7 Digit Angka) *
                     </label>
                     <span className="text-[11px] font-mono tabular-nums text-slate-600">
-                      {nik.length}/16
+                      {nik.length}/7
                     </span>
                   </div>
                   <input
                     type="text"
                     inputMode="numeric"
-                    maxLength={16}
+                    maxLength={7}
                     required
                     value={nik}
-                    onChange={(e) => setNik(e.target.value.replace(/\D/g, '').slice(0, 16))}
-                    placeholder="Masukkan 16 digit NIK sesuai KTP"
+                    onChange={(e) => setNik(e.target.value.replace(/\D/g, '').slice(0, 7))}
+                    placeholder="Masukkan 7 digit NIK karyawan"
                     className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 font-mono tabular-nums focus:outline-none focus:border-[#1E40AF]"
                   />
                 </div>
@@ -761,7 +771,7 @@ export default function EmployeesPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
-                    NIK KTP (Tidak Dapat Diubah)
+                    NIK Karyawan (Tidak Dapat Diubah)
                   </label>
                   <input
                     type="text"

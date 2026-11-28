@@ -1,7 +1,16 @@
+import crypto from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
 import { dispatchPushToUsers } from '@/lib/web-push';
+
+function timingSafeSecretEqual(a?: string, b?: string): boolean {
+  if (!a || !b) return false;
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
 
 /**
  * Endpoint Kesiapan Integrasi Dashcam (Tahap Pengembangan Lanjutan)
@@ -13,8 +22,8 @@ export async function GET(request: Request) {
   const configuredKey = process.env.DASHCAM_TELEMETRY_KEY?.trim();
   const headerKey = request.headers.get('x-telemetry-key')?.trim();
 
-  const authorizedByKey = Boolean(configuredKey && headerKey && configuredKey === headerKey);
-  const authorizedByAdmin = Boolean(session && session.role !== 'OPERATOR');
+  const authorizedByKey = timingSafeSecretEqual(configuredKey, headerKey);
+  const authorizedByAdmin = Boolean(session && !session.mustChangePassword && session.role !== 'OPERATOR');
 
   if (!authorizedByKey && !authorizedByAdmin) {
     return NextResponse.json({ error: 'Akses ditolak.' }, { status: 403 });
@@ -39,7 +48,7 @@ export async function GET(request: Request) {
       usageStartAt: 'ISO-8601 DateTime',
       usageEndAt: 'ISO-8601 DateTime',
       externalEventId: 'Unique Event ID dari Dashcam',
-      employeeNik: 'Opsional (16 digit NIK atau EMP-XXXX)',
+      employeeNik: 'Opsional (7 digit NIK atau EMP-XXXX)',
       notes: 'Opsional',
     },
     data: recentTelemetry,
@@ -52,8 +61,8 @@ export async function POST(request: Request) {
     const headerKey = request.headers.get('x-telemetry-key')?.trim();
     const session = await getSession();
 
-    const authorizedByKey = Boolean(configuredKey && headerKey && configuredKey === headerKey);
-    const authorizedByAdmin = Boolean(session && session.role !== 'OPERATOR');
+    const authorizedByKey = timingSafeSecretEqual(configuredKey, headerKey);
+    const authorizedByAdmin = Boolean(session && !session.mustChangePassword && session.role !== 'OPERATOR');
 
     if (!authorizedByKey && !authorizedByAdmin) {
       return NextResponse.json(
@@ -101,6 +110,17 @@ export async function POST(request: Request) {
     const cleanUnitCode = String(unitCode).trim().toUpperCase();
     const usedMinutes = Math.max(0, Math.round((endDt.getTime() - startDt.getTime()) / 60000));
 
+    const existingGlobal = await prisma.toolUsageLog.findUnique({
+      where: { externalEventId: cleanEventId },
+    });
+    if (existingGlobal) {
+      return NextResponse.json({
+        success: true,
+        idempotentReplay: true,
+        data: existingGlobal,
+      });
+    }
+
     const txResult = await prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${cleanUnitCode}))`;
 
@@ -137,6 +157,12 @@ export async function POST(request: Request) {
         return {
           status: 404 as const,
           error: `Unit tool "${cleanUnitCode}" tidak ditemukan.`,
+        };
+      }
+      if (unit.status === 'HILANG' || unit.status === 'NONAKTIF') {
+        return {
+          status: 400 as const,
+          error: `Unit "${unit.unitCode}" berstatus ${unit.status} dan tidak dapat menerima telemetri.`,
         };
       }
 

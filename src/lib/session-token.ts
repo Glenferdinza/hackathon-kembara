@@ -1,7 +1,9 @@
 const TEXT_ENCODER = new TextEncoder();
 const TEXT_DECODER = new TextDecoder();
 const DEFAULT_SESSION_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 hari
-const DEV_FALLBACK_SECRET = 'ypti-erp-session-hmac-secret-v1';
+const DEV_FALLBACK_SECRET = 'ypti-erp-dev-ephemeral-session-key';
+
+export type TokenPurpose = 'session' | 'desktop-gate' | 'desktop-download';
 
 function getSessionSecret(): string | null {
   const envSecret =
@@ -13,6 +15,13 @@ function getSessionSecret(): string | null {
     return null;
   }
   return DEV_FALLBACK_SECRET;
+}
+
+export function isSessionSecretConfigured(): boolean {
+  if (process.env.NODE_ENV !== 'production') return true;
+  return Boolean(
+    process.env.SESSION_SECRET?.trim() || process.env.NEXTAUTH_SECRET?.trim()
+  );
 }
 
 function bytesToBase64Url(bytes: Uint8Array): string {
@@ -39,12 +48,21 @@ function base64UrlToBytes(base64Url: string): Uint8Array | null {
   }
 }
 
-async function getHmacKey(usage: 'sign' | 'verify'): Promise<CryptoKey | null> {
+async function getHmacKey(
+  usage: 'sign' | 'verify',
+  purpose: TokenPurpose
+): Promise<CryptoKey | null> {
   const secret = getSessionSecret();
   if (!secret) return null;
+
+  // Domain separation antar tujuan token agar token gate/download tidak bisa dipakai ulang sebagai cookie sesi
+  const domainMaterial = await globalThis.crypto.subtle.digest(
+    'SHA-256',
+    TEXT_ENCODER.encode(`ypti-token-v2::${purpose}::${secret}`)
+  );
   return globalThis.crypto.subtle.importKey(
     'raw',
-    TEXT_ENCODER.encode(secret),
+    domainMaterial,
     { name: 'HMAC', hash: 'SHA-256' },
     false,
     [usage]
@@ -53,9 +71,10 @@ async function getHmacKey(usage: 'sign' | 'verify'): Promise<CryptoKey | null> {
 
 export async function signSessionToken<T extends object>(
   payload: T,
-  ttlSeconds: number = DEFAULT_SESSION_TTL_SECONDS
+  ttlSeconds: number = DEFAULT_SESSION_TTL_SECONDS,
+  purpose: TokenPurpose = 'session'
 ): Promise<string> {
-  const key = await getHmacKey('sign');
+  const key = await getHmacKey('sign', purpose);
   if (!key) {
     throw new Error(
       'Konfigurasi SESSION_SECRET atau NEXTAUTH_SECRET wajib disetel pada mode production.'
@@ -67,6 +86,7 @@ export async function signSessionToken<T extends object>(
   const existingExp = (payload as { exp?: unknown }).exp;
   const enrichedPayload = {
     ...payload,
+    typ: purpose,
     iat: typeof existingIat === 'number' && Number.isFinite(existingIat) ? existingIat : nowSec,
     exp:
       typeof existingExp === 'number' && Number.isFinite(existingExp)
@@ -85,7 +105,10 @@ export async function signSessionToken<T extends object>(
   return `${payloadB64}.${sigB64}`;
 }
 
-export async function verifySessionToken<T>(token: string): Promise<T | null> {
+export async function verifySessionToken<T>(
+  token: string,
+  expectedPurpose: TokenPurpose = 'session'
+): Promise<T | null> {
   if (!token || typeof token !== 'string') return null;
   const dotIdx = token.indexOf('.');
   if (dotIdx <= 0 || dotIdx === token.length - 1) return null;
@@ -99,7 +122,7 @@ export async function verifySessionToken<T>(token: string): Promise<T | null> {
   if (!sigBytes || !payloadBytes) return null;
 
   try {
-    const key = await getHmacKey('verify');
+    const key = await getHmacKey('verify', expectedPurpose);
     if (!key) return null;
 
     const sigCopy = new Uint8Array(sigBytes.length);
@@ -113,8 +136,9 @@ export async function verifySessionToken<T>(token: string): Promise<T | null> {
     if (!valid) return null;
 
     const jsonStr = TEXT_DECODER.decode(payloadBytes);
-    const parsed = JSON.parse(jsonStr) as T & { exp?: unknown };
+    const parsed = JSON.parse(jsonStr) as T & { exp?: unknown; typ?: unknown };
     if (!parsed || typeof parsed !== 'object') return null;
+    if (parsed.typ !== expectedPurpose) return null;
     if (typeof parsed.exp !== 'number' || !Number.isFinite(parsed.exp)) {
       return null;
     }

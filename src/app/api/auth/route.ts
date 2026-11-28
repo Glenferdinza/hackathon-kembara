@@ -10,12 +10,24 @@ import { checkRateLimit, clearRateLimit, recordFailedRateLimit } from '@/lib/rat
 
 export async function POST(request: Request) {
   try {
-    const { email, password, loginScope } = await request.json();
-    if (!email || !password) {
-      return NextResponse.json({ error: 'ID Pengguna dan kata sandi wajib diisi.' }, { status: 400 });
+    const body = await request.json().catch(() => null);
+    const email = body?.email;
+    const password = body?.password;
+    const loginScope = body?.loginScope;
+
+    if (
+      typeof email !== 'string' ||
+      typeof password !== 'string' ||
+      !email.trim() ||
+      !password
+    ) {
+      return NextResponse.json(
+        { error: 'ID Pengguna dan kata sandi wajib berupa teks yang valid.' },
+        { status: 400 }
+      );
     }
 
-    const cleanIdentifier = String(email).trim();
+    const cleanIdentifier = email.trim();
     const limit = checkRateLimit('auth-login', request, cleanIdentifier, {
       maxAttempts: 6,
       accountMaxAttempts: 10,
@@ -38,7 +50,7 @@ export async function POST(request: Request) {
       loginScope === 'OPERATOR' || loginScope === 'ADMIN'
         ? (loginScope as 'OPERATOR' | 'ADMIN')
         : undefined;
-    const result = await loginAdmin(cleanIdentifier, String(password), scope);
+    const result = await loginAdmin(cleanIdentifier, password, scope);
     if (!result.success) {
       recordFailedRateLimit('auth-login', request, cleanIdentifier);
       return NextResponse.json({ error: result.error }, { status: 401 });
@@ -48,7 +60,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ success: true, user: result.user });
   } catch (err: unknown) {
     console.error('[api/auth POST]', err);
-    return NextResponse.json({ error: 'Terjadi kesalahan server saat proses autentikasi.' }, { status: 500 });
+    return NextResponse.json(
+      { error: 'Terjadi kesalahan server saat proses autentikasi.' },
+      { status: 500 }
+    );
   }
 }
 
@@ -66,12 +81,22 @@ export async function PATCH(request: Request) {
   try {
     const session = await getSession();
     if (!session || !session.id) {
-      return NextResponse.json({ error: 'Sesi login tidak ditemukan atau telah berakhir.' }, { status: 401 });
+      return NextResponse.json(
+        { error: 'Sesi login tidak ditemukan atau telah berakhir.' },
+        { status: 401 }
+      );
     }
 
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
 
     if (body?.action === 'mandatory_change') {
+      if (!session.mustChangePassword) {
+        return NextResponse.json(
+          { error: 'Akses ditolak. Akun Anda tidak berada pada mode wajib ganti sandi awal.' },
+          { status: 403 }
+        );
+      }
+
       const newPassword = typeof body?.newPassword === 'string' ? body.newPassword : '';
       const confirmPassword = typeof body?.confirmPassword === 'string' ? body.confirmPassword : '';
       if (!newPassword || !confirmPassword) {
@@ -88,9 +113,16 @@ export async function PATCH(request: Request) {
       }
       const result = await changeMandatoryOperatorPassword(session.id, newPassword);
       if (!result.success) {
-        return NextResponse.json({ error: result.error }, { status: 400 });
+        return NextResponse.json({ error: result.error }, { status: result.status || 400 });
       }
       return NextResponse.json({ success: true, user: result.user });
+    }
+
+    if (session.mustChangePassword) {
+      return NextResponse.json(
+        { error: 'Wajib menyelesaikan pengaturan kata sandi awal terlebih dahulu.' },
+        { status: 403 }
+      );
     }
 
     const result = await updateOwnAccountProfile(session.id, {

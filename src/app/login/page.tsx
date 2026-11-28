@@ -84,6 +84,7 @@ function LoginPageInner() {
 
   const handleAdminSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     setLoading(true);
     setError('');
 
@@ -98,7 +99,7 @@ function LoginPageInner() {
         }),
       });
 
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(json.error || 'Autentikasi gagal. Periksa kembali username dan kata sandi.');
       } else {
@@ -121,11 +122,12 @@ function LoginPageInner() {
 
   const handleOperatorSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     setError('');
 
     const cleanNik = operatorNik.replace(/\D/g, '').trim();
-    if (!/^\d{16}$/.test(cleanNik)) {
-      setError('NIK wajib berupa tepat 16 digit angka sesuai KTP.');
+    if (!/^\d{7}$/.test(cleanNik)) {
+      setError('NIK wajib berupa tepat 7 digit angka karyawan.');
       return;
     }
 
@@ -141,9 +143,9 @@ function LoginPageInner() {
         }),
       });
 
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(json.error || 'Autentikasi Operator gagal. Periksa NIK KTP dan kata sandi.');
+        setError(json.error || 'Autentikasi Operator gagal. Periksa NIK karyawan dan kata sandi.');
       } else {
         invalidateAuthSessionCache();
         invalidateDashboardSummaryCache();
@@ -164,8 +166,8 @@ function LoginPageInner() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] flex flex-col items-center justify-center p-4">
-      <div className="max-w-sm w-full bg-white rounded border border-slate-200 p-5 sm:p-7 space-y-5">
+    <div className="min-h-screen bg-[#F8FAFC] flex flex-col items-center justify-center p-4 sm:p-6">
+      <div className="max-w-sm w-full bg-white rounded-xl border border-slate-200 shadow-xs p-5 sm:p-7 space-y-5">
         <div className="text-center space-y-2 pb-3 border-b border-slate-100">
           <Image
             src="/ypti-logo.png"
@@ -185,28 +187,28 @@ function LoginPageInner() {
         </div>
 
         {!contextReady ? (
-          <div className="py-10 space-y-3 animate-pulse" aria-busy="true">
-            <div className="h-9 bg-slate-100 rounded" />
-            <div className="h-10 bg-slate-100 rounded" />
-            <div className="h-10 bg-slate-100 rounded" />
-            <div className="h-10 bg-slate-200 rounded" />
+          <div className="py-10 space-y-3" aria-busy="true">
+            <div className="h-10 bg-slate-100 rounded-lg" />
+            <div className="h-11 bg-slate-100 rounded-lg" />
+            <div className="h-11 bg-slate-100 rounded-lg" />
+            <div className="h-11 bg-slate-200 rounded-lg" />
           </div>
         ) : (
           <>
             <div
               role="tablist"
               aria-label="Pilih tipe akses login"
-              className="grid grid-cols-2 border-b border-slate-200"
+              className="grid grid-cols-2 bg-slate-100 p-1 rounded-lg gap-1"
             >
               <button
                 type="button"
                 role="tab"
                 aria-selected={activeTab === 'OPERATOR'}
                 onClick={() => handleSwitchTab('OPERATOR')}
-                className={`min-h-[44px] sm:min-h-0 py-2.5 text-xs font-semibold transition-colors cursor-pointer border-b-2 -mb-px ${
+                className={`min-h-[40px] py-2 text-xs font-semibold rounded-md transition-all cursor-pointer ${
                   activeTab === 'OPERATOR'
-                    ? 'border-[#1E40AF] text-[#1E40AF]'
-                    : 'border-transparent text-slate-600 hover:text-slate-900'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 Portal Operator
@@ -216,10 +218,10 @@ function LoginPageInner() {
                 role="tab"
                 aria-selected={activeTab === 'ADMIN'}
                 onClick={() => handleSwitchTab('ADMIN')}
-                className={`min-h-[44px] sm:min-h-0 py-2.5 text-xs font-semibold transition-colors cursor-pointer border-b-2 -mb-px ${
+                className={`min-h-[40px] py-2 text-xs font-semibold rounded-md transition-all cursor-pointer ${
                   activeTab === 'ADMIN'
-                    ? 'border-[#1E40AF] text-[#1E40AF]'
-                    : 'border-transparent text-slate-600 hover:text-slate-900'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 Admin Tool Room
@@ -227,13 +229,13 @@ function LoginPageInner() {
             </div>
 
         {error && (
-          <div className="py-2.5 px-3 bg-[#FEF2F2] border-y border-red-200 text-xs text-[#991B1B] font-semibold leading-snug">
+          <div className="py-2.5 px-3 rounded-lg bg-[#FEF2F2] border border-red-200 text-xs text-[#991B1B] font-semibold leading-snug">
             {error}
           </div>
         )}
 
         {pwaNotice && activeTab === 'OPERATOR' && (
-          <div className="py-2.5 px-3 bg-emerald-50 border-y border-emerald-200 text-xs text-emerald-900 font-medium leading-snug">
+          <div className="py-2.5 px-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 font-medium leading-snug">
             {pwaNotice}
           </div>
         )}
@@ -241,30 +243,30 @@ function LoginPageInner() {
         {activeTab === 'OPERATOR' ? (
           <>
             <p className="text-xs text-slate-600 leading-relaxed pb-2 border-b border-slate-100">
-              Masuk memakai <strong>16 digit NIK KTP</strong> dan kata sandi awal dari Tool Room. Pada login perdana, sistem meminta penggantian kata sandi pribadi baru.
+              Masuk memakai <strong>7 digit NIK Karyawan</strong> dan kata sandi awal dari Tool Room. Pada login perdana, sistem meminta penggantian kata sandi pribadi baru.
             </p>
 
             <form onSubmit={handleOperatorSubmit} className="space-y-4 text-xs">
               <div>
                 <div className="flex items-center justify-between mb-1.5">
                   <label htmlFor="login-op-nik" className="font-semibold text-slate-700">
-                    NIK (16 Digit KTP) *
+                    NIK Karyawan (7 Digit) *
                   </label>
                   <span className="text-xs font-mono tabular-nums text-slate-600">
-                    {operatorNik.length}/16
+                    {operatorNik.length}/7
                   </span>
                 </div>
                 <input
                   id="login-op-nik"
                   type="text"
                   inputMode="numeric"
-                  maxLength={16}
+                  maxLength={7}
                   required
                   autoComplete="username"
                   value={operatorNik}
-                  onChange={(e) => setOperatorNik(e.target.value.replace(/\D/g, '').slice(0, 16))}
-                  placeholder="Masukkan 16 digit NIK KTP"
-                  className="w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-300 rounded px-3 py-2 text-xs font-mono font-bold tabular-nums placeholder:font-sans placeholder:font-normal placeholder:text-slate-500 text-slate-900 focus:outline-none focus:border-[#1E40AF] transition-colors"
+                  onChange={(e) => setOperatorNik(e.target.value.replace(/\D/g, '').slice(0, 7))}
+                  placeholder="Contoh: 2600101"
+                  className="w-full min-h-[44px] bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs font-mono font-bold tabular-nums placeholder:font-sans placeholder:font-normal placeholder:text-slate-500 text-slate-900 focus:outline-none focus:border-[#1E40AF] transition-colors"
                 />
               </div>
 
@@ -281,7 +283,7 @@ function LoginPageInner() {
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full min-h-[44px] sm:min-h-0 py-2.5 px-4 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 disabled:bg-slate-300 rounded transition-colors cursor-pointer"
+                className="w-full min-h-[44px] py-2.5 px-4 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 disabled:bg-slate-300 rounded-lg transition-colors cursor-pointer"
               >
                 {loading ? 'Memverifikasi NIK...' : 'Masuk ke Portal Operator'}
               </button>
@@ -294,7 +296,7 @@ function LoginPageInner() {
                     type="button"
                     onClick={handleInstallOperatorPwa}
                     disabled={installingPwa}
-                    className="w-full min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-[#1E40AF] bg-white border border-slate-300 hover:bg-slate-50 rounded transition-colors cursor-pointer"
+                    className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-[#1E40AF] bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors cursor-pointer"
                   >
                     <Smartphone className="w-4 h-4 shrink-0" />
                     <span>
@@ -330,7 +332,7 @@ function LoginPageInner() {
                   value={adminUsername}
                   onChange={(e) => setAdminUsername(e.target.value.replace(/\s+/g, ''))}
                   placeholder="Masukkan username Admin / Super Admin"
-                  className="w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-300 rounded px-3 py-2 text-xs font-mono font-bold tabular-nums placeholder:font-sans placeholder:font-normal placeholder:text-slate-500 text-slate-900 focus:outline-none focus:border-[#1E40AF] transition-colors"
+                  className="w-full min-h-[44px] bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs font-mono font-bold tabular-nums placeholder:font-sans placeholder:font-normal placeholder:text-slate-500 text-slate-900 focus:outline-none focus:border-[#1E40AF] transition-colors"
                 />
               </div>
 
@@ -347,7 +349,7 @@ function LoginPageInner() {
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full min-h-[44px] sm:min-h-0 py-2.5 px-4 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 disabled:bg-slate-300 rounded transition-colors cursor-pointer"
+                className="w-full min-h-[44px] py-2.5 px-4 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 disabled:bg-slate-300 rounded-lg transition-colors cursor-pointer"
               >
                 {loading ? 'Memverifikasi Akses...' : 'Masuk ke Sistem Admin'}
               </button>
@@ -373,7 +375,13 @@ function LoginPageInner() {
 
 export default function UnifiedLoginPage() {
   return (
-    <Suspense fallback={null}>
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-4 text-xs text-slate-600">
+          Memuat halaman autentikasi PT YPTI...
+        </div>
+      }
+    >
       <LoginPageInner />
     </Suspense>
   );

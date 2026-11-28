@@ -1,15 +1,28 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { getSession } from '@/lib/auth';
+import { requireActiveSession } from '@/lib/auth';
 import { backfillToolUnitsIfEmptyTx, generateToolUnitsTx } from '@/lib/tool-units';
+
+const INT4_MAX = 2_147_483_647;
+
+function parseStrictInt(value: unknown): number | null {
+  if (typeof value === 'number') {
+    return Number.isInteger(value) ? value : null;
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!/^-?\d+$/.test(trimmed)) return null;
+    const n = Number(trimmed);
+    return Number.isSafeInteger(n) ? n : null;
+  }
+  return null;
+}
 
 export async function GET(request: Request) {
   try {
-    const session = await getSession();
-    if (!session || !session.id) {
-      return NextResponse.json({ error: 'Sesi autentikasi tidak sah.' }, { status: 401 });
-    }
-    const isOperator = session.role === 'OPERATOR';
+    const auth = await requireActiveSession();
+    if (auth.response) return auth.response;
+    const isOperator = auth.session.role === 'OPERATOR';
 
     const { searchParams } = new URL(request.url);
     const toolId = searchParams.get('toolId');
@@ -139,45 +152,57 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ data: units });
   } catch (err) {
-    return NextResponse.json(
-      { error: 'Gagal memuat data unit tool: ' + String(err) },
-      { status: 500 }
-    );
+    console.error('[api/tool-units GET]', err);
+    return NextResponse.json({ error: 'Gagal memuat data unit tool.' }, { status: 500 });
   }
 }
 
 export async function POST(request: Request) {
   try {
-    const session = await getSession();
-    if (!session || !session.id) {
-      return NextResponse.json({ error: 'Sesi autentikasi tidak sah.' }, { status: 401 });
-    }
-    if (session.role === 'OPERATOR') {
-      return NextResponse.json({ error: 'Akses ditolak.' }, { status: 403 });
-    }
+    const auth = await requireActiveSession(['SUPER_ADMIN', 'ADMIN']);
+    if (auth.response) return auth.response;
+    const session = auth.session;
 
     const body = await request.json();
-    const { toolId, quantity, maxLifeMinutes, supplierCodes } = body;
+    const { toolId, quantity, maxLifeMinutes, supplierCodes, variantSuffix, notes } = body;
 
-    const qty = parseInt(quantity, 10);
-    if (!toolId || !qty || qty <= 0 || qty > 200) {
+    const qty = parseStrictInt(quantity);
+    if (typeof toolId !== 'string' || !toolId.trim() || qty === null || qty <= 0 || qty > 200) {
       return NextResponse.json(
         { error: 'Tool dan jumlah unit tambahan (1 sampai 200) wajib valid.' },
         { status: 400 }
       );
     }
 
-    const tool = await prisma.tool.findUnique({ where: { id: toolId } });
-    if (!tool) {
-      return NextResponse.json({ error: 'Master Tool tidak ditemukan.' }, { status: 404 });
+    let customLife: number | null = null;
+    if (maxLifeMinutes !== undefined && maxLifeMinutes !== null && maxLifeMinutes !== '') {
+      const parsedLife = parseStrictInt(maxLifeMinutes);
+      if (parsedLife === null || parsedLife < 10 || parsedLife > INT4_MAX) {
+        return NextResponse.json(
+          { error: 'Batas umur pakai maksimal wajib bilangan bulat minimal 10 menit.' },
+          { status: 400 }
+        );
+      }
+      customLife = parsedLife;
     }
 
-    const unitLife =
-      maxLifeMinutes !== undefined && parseInt(maxLifeMinutes, 10) >= 10
-        ? parseInt(maxLifeMinutes, 10)
-        : tool.maxLifeMinutes;
+    const cleanToolId = toolId.trim();
 
-    const createdUnits = await prisma.$transaction(async (tx) => {
+    const outcome = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${cleanToolId}))`;
+
+      const tool = await tx.tool.findUnique({ where: { id: cleanToolId } });
+      if (!tool) {
+        return { status: 404 as const, error: 'Master Tool tidak ditemukan.' };
+      }
+      if (tool.status !== 'AKTIF') {
+        return {
+          status: 400 as const,
+          error: 'Tidak dapat menambah unit pada Master Tool yang berstatus NONAKTIF.',
+        };
+      }
+
+      const unitLife = customLife !== null ? customLife : tool.maxLifeMinutes;
       await backfillToolUnitsIfEmptyTx(tx, tool);
 
       const units = await generateToolUnitsTx(tx, {
@@ -187,6 +212,8 @@ export async function POST(request: Request) {
         count: qty,
         status: 'TERSEDIA',
         supplierCodes: Array.isArray(supplierCodes) ? supplierCodes : [],
+        variantSuffix: typeof variantSuffix === 'string' ? variantSuffix : undefined,
+        notes: typeof notes === 'string' ? notes : undefined,
       });
 
       await tx.tool.update({
@@ -202,18 +229,22 @@ export async function POST(request: Request) {
           action: 'TAMBAH_UNIT_TOOL',
           adminId: session.id,
           adminName: session.name || 'Admin',
-          details: `Menambahkan ${qty} unit barcode baru untuk ${tool.code} (${tool.name}): ${units.map((u) => u.unitCode).join(', ')}`,
+          details: `Menambahkan ${qty} unit barcode baru untuk ${tool.code} (${tool.name})${
+            typeof notes === 'string' && notes.trim() ? ` [${notes.trim()}]` : ''
+          }: ${units.map((u) => u.unitCode).join(', ')}`,
         },
       });
 
-      return units;
+      return { status: 200 as const, units };
     });
 
-    return NextResponse.json({ success: true, data: createdUnits });
+    if (outcome.status !== 200) {
+      return NextResponse.json({ error: outcome.error }, { status: outcome.status });
+    }
+
+    return NextResponse.json({ success: true, data: outcome.units });
   } catch (err) {
-    return NextResponse.json(
-      { error: 'Gagal menambahkan unit tool: ' + String(err) },
-      { status: 500 }
-    );
+    console.error('[api/tool-units POST]', err);
+    return NextResponse.json({ error: 'Gagal menambahkan unit tool.' }, { status: 500 });
   }
 }

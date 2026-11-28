@@ -10,9 +10,11 @@ interface ExportExcelModalProps {
   onClose: () => void;
 }
 
+type ExportScope = 'all' | 'tools' | 'inventories' | 'loans' | 'overdue' | 'usage' | 'lifespan';
+
 export function ExportExcelModal({ isOpen, onClose }: ExportExcelModalProps) {
   const { showToast } = useToast();
-  const [exportType, setExportType] = useState<'all' | 'tools' | 'inventories' | 'loans' | 'overdue'>('all');
+  const [exportType, setExportType] = useState<ExportScope>('all');
 
   const handleDownload = () => {
     window.open(`/api/excel/export?type=${exportType}`, '_blank');
@@ -35,27 +37,34 @@ export function ExportExcelModal({ isOpen, onClose }: ExportExcelModalProps) {
           <ResponsiveSelect
             ariaLabel="Cakupan Data Laporan Excel"
             value={exportType}
-            onChange={(val) =>
-              setExportType(val as 'all' | 'tools' | 'inventories' | 'loans' | 'overdue')
-            }
+            onChange={(val) => setExportType(val as ExportScope)}
             options={[
               { value: 'all', label: 'Laporan Komprehensif (Multi-Sheet)' },
               { value: 'tools', label: 'Master Data Tool Saja' },
               { value: 'inventories', label: 'Master Data Inventaris Saja' },
               { value: 'loans', label: 'Laporan Peminjaman & Keterlambatan' },
+              { value: 'overdue', label: 'Daftar Keterlambatan Aktif Saja' },
+              { value: 'usage', label: 'Pemakaian Live Time & Log Menit Tool' },
+              { value: 'lifespan', label: 'Rekap Umur Pakai & Servis Perkakas' },
             ]}
           />
         </div>
 
         <div className="p-3 bg-slate-50 border border-slate-200 rounded text-[11px] text-slate-600 leading-relaxed">
           {exportType === 'all' &&
-            'Mencakup Sheet Master Tool, Master Inventaris, dan Seluruh Riwayat Transaksi dalam satu file terpadu.'}
+            'Mencakup Sheet Master Tool, Master Inventaris, Riwayat Transaksi, dan Pemakaian Live Time dalam satu file terpadu.'}
           {exportType === 'tools' &&
             'Daftar seluruh perkakas mesin, spesifikasi, lokasi rak, stok total, tersedia, dan dipinjam.'}
           {exportType === 'inventories' &&
             'Daftar inventaris pabrik, serial number, merek, model, dan status pemakaian.'}
           {exportType === 'loans' &&
             'Histori peminjaman karyawan, batas waktu tenggat, status transaksi, dan audit admin.'}
+          {exportType === 'overdue' &&
+            'Daftar peminjaman aktif yang sudah melewati batas waktu pengembalian.'}
+          {exportType === 'usage' &&
+            'Log pengurangan menit pemakaian aktual operator dari loket pengembalian dan oper shift.'}
+          {exportType === 'lifespan' &&
+            'Ringkasan kondisi keausan serta log waktu pakai unit perkakas untuk evaluasi regrind.'}
         </div>
       </div>
 

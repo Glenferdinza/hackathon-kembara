@@ -150,19 +150,27 @@ export async function dispatchPushToUsers(
       })
     );
 
+    const cleanupStaleSubscriptions = async () => {
+      if (staleIds.length === 0) return;
+      const toDelete = staleIds.splice(0, staleIds.length);
+      await prisma.pushSubscription
+        .deleteMany({
+          where: { id: { in: toDelete } },
+        })
+        .catch(() => undefined);
+    };
+
     const timeoutPromise = new Promise<void>((resolve) => {
       setTimeout(resolve, 4000);
     });
 
     await Promise.race([sendAllPromise, timeoutPromise]);
+    await cleanupStaleSubscriptions();
 
-    if (staleIds.length > 0) {
-      await prisma.pushSubscription
-        .deleteMany({
-          where: { id: { in: staleIds } },
-        })
-        .catch(() => undefined);
-    }
+    // Pastikan subscription 404/410 yang tiba setelah timeout 4 detik tetap dibersihkan di latar belakang
+    void sendAllPromise.finally(() => {
+      void cleanupStaleSubscriptions();
+    });
 
     return { sent, failed, removed: staleIds.length };
   } catch {

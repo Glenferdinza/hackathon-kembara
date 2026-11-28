@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { AppShell } from '@/components/layout/AppShell';
 import { useToast } from '@/components/ui/Toast';
+import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { Pagination } from '@/components/ui/Pagination';
 import { SkeletonTable } from '@/components/ui/SkeletonTable';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -16,6 +17,7 @@ interface HistoryTxItem {
   id: string;
   quantity: number;
   tool?: { name: string } | null;
+  toolUnit?: { unitCode: string; notes?: string | null } | null;
   inventory?: { name: string } | null;
 }
 
@@ -98,6 +100,7 @@ function isLowStockItem(item: { totalStock: number; availableStock: number; minS
 
 export default function HistoryPage() {
   const { showToast } = useToast();
+  const { confirm } = useConfirm();
   const [activeTab, setActiveTab] = useState<ReportTab>(() => {
     if (typeof window !== 'undefined') {
       const t = new URLSearchParams(window.location.search).get('tab');
@@ -135,41 +138,58 @@ export default function HistoryPage() {
   } | null>(null);
   const [repairingId, setRepairingId] = useState<string | null>(null);
 
-  const loadTabData = useCallback(async () => {
-    if (activeTab === 'riwayat') {
-      const res = await fetch(`/api/history?tab=transactions&search=${encodeURIComponent(search)}&page=${page}&limit=${pageSize}`);
-      if (res.ok) {
-        const json = await res.json();
-        setTransactions(json.data || []);
-        setTotalPages(json.pagination?.totalPages || 1);
-        setTotalTransactions(json.pagination?.total || 0);
+  const loadTabData = useCallback(
+    async (signal?: AbortSignal) => {
+      let res: Response | null = null;
+      if (activeTab === 'riwayat') {
+        res = await fetch(
+          `/api/history?tab=transactions&search=${encodeURIComponent(search)}&page=${page}&limit=${pageSize}`,
+          { signal }
+        );
+        if (res.ok) {
+          const json = await res.json().catch(() => ({}));
+          const nextTotalPages = Math.max(1, json.pagination?.totalPages || 1);
+          setTransactions(json.data || []);
+          setTotalPages(nextTotalPages);
+          setTotalTransactions(json.pagination?.total || 0);
+          if (page > nextTotalPages) setPage(nextTotalPages);
+        }
+      } else if (activeTab === 'pemakaian') {
+        res = await fetch(`/api/history?tab=usage&search=${encodeURIComponent(search)}`, { signal });
+        if (res.ok) {
+          const json = await res.json().catch(() => ({}));
+          setUsageList(json.data || []);
+        }
+      } else if (activeTab === 'keterlambatan') {
+        res = await fetch(`/api/history?tab=delinquency&search=${encodeURIComponent(search)}`, {
+          signal,
+        });
+        if (res.ok) {
+          const json = await res.json().catch(() => ({}));
+          setDelinquents(json.data || []);
+        }
+      } else if (activeTab === 'umur_pakai') {
+        res = await fetch(`/api/history?tab=lifespan`, { signal });
+        if (res.ok) {
+          const json = await res.json().catch(() => ({}));
+          setLifespanData(json);
+        }
       }
-    } else if (activeTab === 'pemakaian') {
-      const res = await fetch(`/api/history?tab=usage&search=${encodeURIComponent(search)}`);
-      if (res.ok) {
-        const json = await res.json();
-        setUsageList(json.data || []);
+
+      if (res && !res.ok) {
+        const errJson = await res.json().catch(() => ({}));
+        showToast(errJson.error || 'Gagal memuat data laporan.', 'error');
       }
-    } else if (activeTab === 'keterlambatan') {
-      const res = await fetch(`/api/history?tab=delinquency&search=${encodeURIComponent(search)}`);
-      if (res.ok) {
-        const json = await res.json();
-        setDelinquents(json.data || []);
-      }
-    } else if (activeTab === 'umur_pakai') {
-      const res = await fetch(`/api/history?tab=lifespan`);
-      if (res.ok) {
-        const json = await res.json();
-        setLifespanData(json);
-      }
-    }
-  }, [activeTab, search, page, pageSize]);
+    },
+    [activeTab, search, page, pageSize, showToast]
+  );
 
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
       await loadTabData();
-    } catch {
+    } catch (err) {
+      if ((err as { name?: string })?.name === 'AbortError') return;
       showToast('Gagal memuat data laporan.', 'error');
     } finally {
       setLoading(false);
@@ -177,23 +197,23 @@ export default function HistoryPage() {
   }, [loadTabData, showToast]);
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
     const timer = window.setTimeout(async () => {
-      if (!active) return;
       setLoading(true);
       try {
-        await loadTabData();
-      } catch {
-        if (active) showToast('Gagal memuat data laporan.', 'error');
+        await loadTabData(controller.signal);
+      } catch (err) {
+        if ((err as { name?: string })?.name === 'AbortError') return;
+        showToast('Gagal memuat data laporan.', 'error');
       } finally {
-        if (active) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
-    }, 0);
+    }, search ? 300 : 0);
     return () => {
-      active = false;
+      controller.abort();
       window.clearTimeout(timer);
     };
-  }, [loadTabData, showToast]);
+  }, [loadTabData, search, showToast]);
 
   const handleTabChange = (tab: ReportTab) => {
     setActiveTab(tab);
@@ -204,7 +224,16 @@ export default function HistoryPage() {
   };
 
   const handleCompleteRepair = async (tool: MaintenanceItem) => {
-    if (!tool.id || !tool.itemType) return;
+    if (!tool.id || !tool.itemType || repairingId) return;
+    const ok = await confirm({
+      title: `Selesaikan Servis ${tool.code}`,
+      message: `Konfirmasi penyelesaian servis/regrind untuk ${tool.code} (${tool.name}) dan kembalikan unit ke stok tersedia?`,
+      confirmText: 'Ya, Selesaikan Servis',
+      cancelText: 'Batal',
+      type: 'primary',
+    });
+    if (!ok) return;
+
     setRepairingId(tool.id);
     try {
       const res = await fetch('/api/history', {
@@ -216,7 +245,7 @@ export default function HistoryPage() {
           itemType: tool.itemType,
         }),
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         showToast(json.error || 'Gagal menyelesaikan servis.', 'error');
       } else {
@@ -405,6 +434,11 @@ export default function HistoryPage() {
                         {tx.items?.map((item: HistoryTxItem) => (
                           <div key={item.id}>
                             - {item.tool?.name || item.inventory?.name} ({item.quantity}x)
+                            {item.toolUnit && (
+                              <span className="ml-1 font-mono font-semibold text-[#1E40AF]">
+                                [{item.toolUnit.unitCode}{item.toolUnit.notes ? ` · ${item.toolUnit.notes}` : ''}]
+                              </span>
+                            )}
                           </div>
                         ))}
                       </div>
@@ -448,6 +482,11 @@ export default function HistoryPage() {
                               {tx.items?.map((item: HistoryTxItem) => (
                                 <p key={item.id} className="truncate text-slate-800">
                                   - {item.tool?.name || item.inventory?.name} ({item.quantity}x)
+                                  {item.toolUnit && (
+                                    <span className="ml-1 font-mono font-semibold text-[#1E40AF]">
+                                      [{item.toolUnit.unitCode}{item.toolUnit.notes ? ` · ${item.toolUnit.notes}` : ''}]
+                                    </span>
+                                  )}
                                 </p>
                               ))}
                             </div>

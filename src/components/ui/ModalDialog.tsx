@@ -77,7 +77,7 @@ export function ModalDialog({
         aria-modal="true"
         aria-labelledby={title ? titleId : undefined}
         tabIndex={-1}
-        className={`bg-white rounded border border-slate-200 shadow-xl ${maxWidthClass} w-full max-h-[90vh] flex flex-col overflow-hidden focus:outline-none`}
+        className={`bg-white rounded-xl border border-slate-200 shadow-xl ${maxWidthClass} w-full max-h-[90vh] flex flex-col overflow-hidden focus:outline-none`}
         onClick={(e) => e.stopPropagation()}
       >
         {(title || headerRight) && (

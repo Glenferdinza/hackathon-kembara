@@ -350,7 +350,7 @@ export default function OperatorRequestPage() {
           </div>
           <Link
             href="/operator"
-            className="min-h-[44px] sm:min-h-0 inline-flex items-center px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded transition-colors self-start sm:self-auto"
+            className="min-h-[44px] sm:min-h-0 inline-flex items-center px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors self-start sm:self-auto"
           >
             &larr; Kembali ke Menu Utama
           </Link>
@@ -358,7 +358,7 @@ export default function OperatorRequestPage() {
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
           {/* Katalog Barang (Kiri - 7 kolom) */}
-          <div className="lg:col-span-7 min-w-0 bg-white border border-slate-200 rounded p-3.5 sm:p-4 space-y-3">
+          <div className="lg:col-span-7 min-w-0 bg-white border border-slate-200 rounded-xl p-3.5 sm:p-4 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-200">
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
@@ -367,7 +367,7 @@ export default function OperatorRequestPage() {
                     setActiveTab('TOOL');
                     setPage(1);
                   }}
-                  className={`min-h-[38px] sm:min-h-0 px-3 py-1.5 text-xs font-semibold rounded border cursor-pointer transition-colors ${
+                  className={`min-h-[38px] sm:min-h-0 px-3 py-1.5 text-xs font-semibold rounded-lg border cursor-pointer transition-colors ${
                     activeTab === 'TOOL'
                       ? 'bg-[#1E40AF] text-white border-[#1E40AF]'
                       : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
@@ -381,7 +381,7 @@ export default function OperatorRequestPage() {
                     setActiveTab('INVENTORY');
                     setPage(1);
                   }}
-                  className={`min-h-[38px] sm:min-h-0 px-3 py-1.5 text-xs font-semibold rounded border cursor-pointer transition-colors ${
+                  className={`min-h-[38px] sm:min-h-0 px-3 py-1.5 text-xs font-semibold rounded-lg border cursor-pointer transition-colors ${
                     activeTab === 'INVENTORY'
                       ? 'bg-[#1E40AF] text-white border-[#1E40AF]'
                       : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
@@ -399,7 +399,7 @@ export default function OperatorRequestPage() {
                   setPage(1);
                 }}
                 placeholder="Cari kode, nama, atau rak..."
-                className="sm:w-56 bg-white border border-slate-300 rounded px-3 py-2 sm:py-1.5 text-xs text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#1E40AF]"
+                className="sm:w-56 bg-white border border-slate-300 rounded-lg px-3 py-2 sm:py-1.5 text-xs text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#1E40AF]"
               />
             </div>
 
@@ -432,7 +432,7 @@ export default function OperatorRequestPage() {
                         type="button"
                         disabled={item.availableStock <= 0}
                         onClick={() => handleAddToCart(item, activeTab)}
-                        className="min-h-[44px] min-w-[76px] px-3 py-2 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded disabled:bg-slate-300 cursor-pointer disabled:cursor-not-allowed shrink-0"
+                        className="min-h-[44px] min-w-[76px] px-3 py-2 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-lg disabled:bg-slate-300 cursor-pointer disabled:cursor-not-allowed shrink-0"
                       >
                         + Pilih
                       </button>
@@ -472,7 +472,7 @@ export default function OperatorRequestPage() {
                               type="button"
                               disabled={item.availableStock <= 0}
                               onClick={() => handleAddToCart(item, activeTab)}
-                              className="px-2.5 py-1 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded disabled:bg-slate-300 cursor-pointer disabled:cursor-not-allowed"
+                              className="px-2.5 py-1 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-lg disabled:bg-slate-300 cursor-pointer disabled:cursor-not-allowed"
                             >
                               + Pilih
                             </button>
@@ -498,7 +498,7 @@ export default function OperatorRequestPage() {
           {/* Keranjang Pengajuan (Kanan - 5 kolom) */}
           <form
             onSubmit={handleSubmitRequest}
-            className="lg:col-span-5 min-w-0 bg-white border border-slate-200 rounded p-3.5 sm:p-4 space-y-4 text-xs"
+            className="lg:col-span-5 min-w-0 bg-white border border-slate-200 rounded-xl p-3.5 sm:p-4 space-y-4 text-xs"
           >
             <div className="pb-2 border-b border-slate-200 flex items-center justify-between">
               <h2 className="font-bold font-heading text-slate-900 uppercase tracking-wider">
@@ -534,7 +534,7 @@ export default function OperatorRequestPage() {
                         type="button"
                         onClick={() => handleQtyChange(c.id, c.itemType, c.requestedQty - 1)}
                         aria-label={`Kurangi ${c.name}`}
-                        className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:w-7 sm:h-7 rounded border border-slate-300 bg-white font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                        className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:w-7 sm:h-7 rounded-lg border border-slate-300 bg-white font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
                       >
                         -
                       </button>
@@ -543,7 +543,7 @@ export default function OperatorRequestPage() {
                         type="button"
                         onClick={() => handleQtyChange(c.id, c.itemType, c.requestedQty + 1)}
                         aria-label={`Tambah ${c.name}`}
-                        className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:w-7 sm:h-7 rounded border border-slate-300 bg-white font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                        className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:w-7 sm:h-7 rounded-lg border border-slate-300 bg-white font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
                       >
                         +
                       </button>
@@ -563,7 +563,7 @@ export default function OperatorRequestPage() {
                 value={purpose}
                 onChange={(e) => setPurpose(e.target.value)}
                 placeholder="Contoh CNC Milling Makino V33i - Moulding Cavity"
-                className="w-full bg-white border border-slate-300 rounded px-3 py-2 text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#1E40AF]"
+                className="w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#1E40AF]"
               />
             </div>
 
@@ -581,7 +581,7 @@ export default function OperatorRequestPage() {
                     key={p.hours}
                     type="button"
                     onClick={() => applyDeadlinePreset(p.hours)}
-                    className={`px-2.5 py-1 rounded text-[11px] font-semibold border cursor-pointer ${
+                    className={`min-h-[36px] sm:min-h-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer ${
                       activePreset === p.hours
                         ? 'bg-blue-50 text-[#1E40AF] border-[#1E40AF]'
                         : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50'
@@ -599,14 +599,14 @@ export default function OperatorRequestPage() {
                   setExpectedReturnDate(e.target.value);
                   setActivePreset(0);
                 }}
-                className="w-full bg-white border border-slate-300 rounded px-3 py-2 tabular-nums focus:outline-none focus:border-[#1E40AF]"
+                className="w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-300 rounded-lg px-3 py-2 tabular-nums focus:outline-none focus:border-[#1E40AF]"
               />
             </div>
 
             <button
               type="submit"
               disabled={submitting || cart.length === 0}
-              className="w-full py-2.5 font-bold font-heading text-white bg-[#1E40AF] hover:bg-blue-800 rounded transition-colors disabled:bg-slate-300 disabled:cursor-not-allowed cursor-pointer uppercase tracking-wider"
+              className="w-full min-h-[44px] py-2.5 font-bold font-heading text-white bg-[#1E40AF] hover:bg-blue-800 rounded-lg transition-colors disabled:bg-slate-300 disabled:cursor-not-allowed cursor-pointer uppercase tracking-wider"
             >
               {submitting ? 'Mengirim Request...' : 'Kirim Request ke Admin Tool Room'}
             </button>
@@ -614,7 +614,7 @@ export default function OperatorRequestPage() {
         </div>
 
         {(readyRequests.length > 0 || waitingRequests.length > 0) && (
-          <div className="bg-white border border-slate-200 rounded overflow-hidden">
+          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
             <div className="px-4 py-3 bg-slate-50 border-b border-slate-200">
               <h2 className="text-xs font-bold font-heading text-slate-900 uppercase tracking-wider">
                 Antrean Request Peminjaman Anda ({readyRequests.length + waitingRequests.length})
@@ -648,7 +648,7 @@ export default function OperatorRequestPage() {
                   <div className="flex items-center gap-2 shrink-0">
                     <Link
                       href="/operator"
-                      className="min-h-[44px] sm:min-h-0 inline-flex items-center px-3.5 py-2 sm:py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded transition-colors"
+                      className="min-h-[44px] sm:min-h-0 inline-flex items-center px-3.5 py-2 sm:py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-lg transition-colors"
                     >
                       Konfirmasi di Beranda Operator
                     </Link>
@@ -676,7 +676,7 @@ export default function OperatorRequestPage() {
                     type="button"
                     disabled={queueBusyId === wr.id}
                     onClick={() => handleCancelWaiting(wr.id, wr.requestNumber)}
-                    className="self-start sm:self-auto min-h-[44px] sm:min-h-0 px-3.5 py-1.5 text-xs font-semibold text-[#991B1B] bg-white border border-slate-300 hover:bg-red-50 rounded cursor-pointer disabled:opacity-50 shrink-0"
+                    className="self-start sm:self-auto min-h-[44px] sm:min-h-0 px-3.5 py-1.5 text-xs font-semibold text-[#991B1B] bg-white border border-slate-300 hover:bg-red-50 rounded-lg cursor-pointer disabled:opacity-50 shrink-0"
                   >
                     {queueBusyId === wr.id ? 'Membatalkan...' : 'Batalkan'}
                   </button>

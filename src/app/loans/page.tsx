@@ -53,6 +53,15 @@ function computePresetDateStr(hours: number): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+interface AvailableToolUnitOption {
+  id: string;
+  unitCode: string;
+  supplierCode?: string | null;
+  notes?: string | null;
+  remainingLifeMinutes: number;
+  maxLifeMinutes: number;
+}
+
 interface SelectedItem {
   id: string;
   itemType: 'TOOL' | 'INVENTORY';
@@ -63,6 +72,7 @@ interface SelectedItem {
   unit: string;
   quantity: number;
   toolUnitId?: string;
+  toolUnitIds?: string[];
 }
 
 type LoanView = 'PIC' | 'ITEMS' | 'CONFIRM';
@@ -107,6 +117,24 @@ export default function LoansPage() {
 
   // 3. Daftar Alat yang Dipinjam
   const [selectedItems, setSelectedItems] = useState<SelectedItem[]>([]);
+  const [availableUnitsByToolId, setAvailableUnitsByToolId] = useState<
+    Record<string, AvailableToolUnitOption[]>
+  >({});
+
+  const ensureToolUnitsLoaded = async (toolId: string) => {
+    try {
+      const res = await fetch(`/api/tool-units?toolId=${encodeURIComponent(toolId)}&status=TERSEDIA`);
+      if (res.ok) {
+        const json = await res.json();
+        setAvailableUnitsByToolId((prev) => ({
+          ...prev,
+          [toolId]: (json.data || []) as AvailableToolUnitOption[],
+        }));
+      }
+    } catch {
+      // silent
+    }
+  };
 
   // 4. Durasi (Dropdown 1 Warna), Tenggat, & Catatan
   const [expectedReturnDate, setExpectedReturnDate] = useState(() => computePresetDateStr(8));
@@ -234,9 +262,11 @@ export default function LoansPage() {
                   unit: matchedTool.unit || 'PCS',
                   quantity: 1,
                   toolUnitId: urlUnitId,
+                  toolUnitIds: urlUnitId ? [urlUnitId] : [],
                 },
               ];
             });
+            void ensureToolUnitsLoaded(matchedTool.id);
             setCurrentView('ITEMS');
             return;
           }
@@ -365,11 +395,11 @@ export default function LoansPage() {
     e.preventDefault();
     const digitsOnlyNik = newEmpNik.replace(/\D/g, '').trim();
     if (!digitsOnlyNik || !newEmpName.trim()) {
-      showToast('NIK KTP (16 digit) dan Nama Lengkap wajib diisi.', 'error');
+      showToast('NIK Karyawan (7 digit) dan Nama Lengkap wajib diisi.', 'error');
       return;
     }
-    if (!/^\d{16}$/.test(digitsOnlyNik)) {
-      showToast('NIK wajib berupa tepat 16 digit angka sesuai KTP.', 'error');
+    if (!/^\d{7}$/.test(digitsOnlyNik)) {
+      showToast('NIK wajib berupa tepat 7 digit angka karyawan.', 'error');
       return;
     }
     setIsSubmittingNewEmp(true);
@@ -441,8 +471,12 @@ export default function LoansPage() {
           availableStock: item.availableStock,
           unit: item.unit || 'Unit',
           quantity: 1,
+          toolUnitIds: [],
         },
       ]);
+      if (type === 'TOOL' && !availableUnitsByToolId[item.id]) {
+        void ensureToolUnitsLoaded(item.id);
+      }
     }
   };
 
@@ -458,7 +492,37 @@ export default function LoansPage() {
     }
     const updated = [...selectedItems];
     updated[index].quantity = newQty;
+    if (updated[index].toolUnitIds && updated[index].toolUnitIds.length > newQty) {
+      updated[index].toolUnitIds = updated[index].toolUnitIds.slice(0, newQty);
+    }
     setSelectedItems(updated);
+  };
+
+  const handleAddSpecificUnit = (itemIdx: number, unitId: string) => {
+    if (!unitId) return;
+    setSelectedItems((prev) =>
+      prev.map((it, idx) => {
+        if (idx !== itemIdx) return it;
+        const current = it.toolUnitIds || [];
+        if (current.includes(unitId)) return it;
+        if (current.length >= it.quantity) {
+          return { ...it, toolUnitIds: [...current.slice(0, Math.max(0, it.quantity - 1)), unitId] };
+        }
+        return { ...it, toolUnitIds: [...current, unitId] };
+      })
+    );
+  };
+
+  const handleRemoveSpecificUnit = (itemIdx: number, unitId: string) => {
+    setSelectedItems((prev) =>
+      prev.map((it, idx) => {
+        if (idx !== itemIdx) return it;
+        return {
+          ...it,
+          toolUnitIds: (it.toolUnitIds || []).filter((idVal) => idVal !== unitId),
+        };
+      })
+    );
   };
 
   const handleRemoveItem = (index: number) => {
@@ -516,7 +580,8 @@ export default function LoansPage() {
           id: i.id,
           itemType: i.itemType,
           quantity: i.quantity,
-          toolUnitId: i.toolUnitId,
+          toolUnitId: i.toolUnitIds?.[0] || i.toolUnitId,
+          toolUnitIds: i.toolUnitIds && i.toolUnitIds.length > 0 ? i.toolUnitIds : undefined,
         })),
       };
 
@@ -526,7 +591,7 @@ export default function LoansPage() {
         body: JSON.stringify(payload),
       });
 
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(json.error || 'Gagal menyimpan transaksi peminjaman.');
       }
@@ -542,6 +607,7 @@ export default function LoansPage() {
       });
 
       setSelectedItems([]);
+      setAvailableUnitsByToolId({});
       invalidateDashboardSummaryCache();
       fetchCatalog();
       showToast('Peminjaman perkakas berhasil dicatat.', 'info');
@@ -556,6 +622,7 @@ export default function LoansPage() {
   const handleStartNewTransaction = () => {
     setCompletedTx(null);
     setSelectedItems([]);
+    setAvailableUnitsByToolId({});
     setDeadlinePreset(8);
     setPurpose('');
     setNotes('');
@@ -696,7 +763,7 @@ export default function LoansPage() {
                         onChange={(val) => handleSelectEmployeeByNik(val)}
                         placeholder={`Pilih atau cari peminjam (${activeEmployeesList.length} karyawan aktif)...`}
                         searchable
-                        searchPlaceholder="Ketik nama, NIK 16 digit, kode badge, atau departemen..."
+                        searchPlaceholder="Ketik nama, NIK 7 digit, kode badge, atau departemen..."
                         options={activeEmployeesList.map((emp) => ({
                           value: emp.nik,
                           label: emp.name,
@@ -1015,58 +1082,130 @@ export default function LoansPage() {
                       Belum ada alat yang dipilih. Klik tombol &quot;+ Pilih&quot; pada tabel di atas.
                     </div>
                   ) : (
-                    <div className="divide-y divide-slate-200/70 max-h-48 overflow-y-auto">
-                      {selectedItems.map((item, idx) => (
-                        <div key={`${item.itemType}-${item.id}`} className="py-2 sm:py-1.5 flex flex-wrap items-center justify-between gap-2">
-                          <div className="min-w-0 flex-1 truncate">
-                            <span className="font-bold text-slate-900 tabular-nums">{item.code}</span>
-                            <span className="text-slate-600 mx-1.5">|</span>
-                            <span className="text-slate-800 font-medium">{item.name}</span>
+                    <div className="divide-y divide-slate-200/70">
+                      {selectedItems.map((item, idx) => {
+                        const unitPool =
+                          item.itemType === 'TOOL' ? availableUnitsByToolId[item.id] || [] : [];
+                        const chosenUnitIds = item.toolUnitIds || [];
+                        const unchosenPool = unitPool.filter((u) => !chosenUnitIds.includes(u.id));
+
+                        return (
+                          <div key={`${item.itemType}-${item.id}`} className="py-2 sm:py-2 space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="min-w-0 flex-1 truncate">
+                                <span className="font-bold text-slate-900 tabular-nums">{item.code}</span>
+                                <span className="text-slate-600 mx-1.5">|</span>
+                                <span className="text-slate-800 font-medium">{item.name}</span>
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => handleUpdateQty(idx, item.quantity - 1)}
+                                  aria-label={`Kurangi ${item.name}`}
+                                  className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:w-7 sm:h-7 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 flex items-center justify-center font-bold text-xs cursor-pointer"
+                                >
+                                  -
+                                </button>
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={item.availableStock}
+                                  value={item.quantity}
+                                  onChange={(e) => {
+                                    const val = parseInt(e.target.value, 10);
+                                    if (!isNaN(val)) {
+                                      handleUpdateQty(idx, Math.min(item.availableStock, Math.max(1, val)));
+                                    }
+                                  }}
+                                  aria-label={`Jumlah ${item.name}`}
+                                  className="w-12 min-h-[44px] sm:min-h-0 sm:w-11 sm:h-7 text-center font-bold text-[#1E40AF] bg-white border border-slate-300 rounded text-xs tabular-nums focus:outline-none focus:border-[#1E40AF]"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => handleUpdateQty(idx, item.quantity + 1)}
+                                  aria-label={`Tambah ${item.name}`}
+                                  className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:w-7 sm:h-7 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 flex items-center justify-center font-bold text-xs cursor-pointer"
+                                >
+                                  +
+                                </button>
+                                <span className="text-xs sm:text-[11px] font-semibold text-slate-600 ml-0.5">
+                                  {item.unit}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveItem(idx)}
+                                  className="min-h-[44px] sm:min-h-0 px-1.5 text-xs sm:text-[11px] text-slate-600 hover:text-[#991B1B] underline cursor-pointer ml-1"
+                                >
+                                  Hapus
+                                </button>
+                              </div>
+                            </div>
+
+                            {item.itemType === 'TOOL' && unitPool.length > 0 && (
+                              <div className="pt-1.5 border-t border-slate-200/60 space-y-1.5">
+                                <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                                  <span className="text-[11px] font-medium text-slate-600 shrink-0">
+                                    Kode Unit Spesifik ({chosenUnitIds.length}/{item.quantity})
+                                  </span>
+                                  <div className="flex-1 min-w-0">
+                                    <ResponsiveSelect
+                                      ariaLabel={`Pilih kode unit spesifik untuk ${item.name}`}
+                                      value=""
+                                      onChange={(val) => {
+                                        if (val) handleAddSpecificUnit(idx, val);
+                                      }}
+                                      placeholder={
+                                        chosenUnitIds.length >= item.quantity
+                                          ? 'Jumlah unit spesifik terpenuhi (ubah pilihan terakhir)'
+                                          : `Pilih unit spesifik atau biarkan otomatis (${unchosenPool.length} siap)...`
+                                      }
+                                      searchable={unchosenPool.length > 6}
+                                      searchPlaceholder="Cari kode unit atau varian..."
+                                      options={unchosenPool.map((u) => ({
+                                        value: u.id,
+                                        label: u.unitCode,
+                                        subLabel: [
+                                          u.notes || '',
+                                          `${u.remainingLifeMinutes.toLocaleString('id-ID')} mnt`,
+                                        ]
+                                          .filter(Boolean)
+                                          .join(' · '),
+                                        searchText: `${u.unitCode} ${u.notes || ''} ${u.supplierCode || ''}`,
+                                      }))}
+                                    />
+                                  </div>
+                                </div>
+                                {chosenUnitIds.length > 0 && (
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {chosenUnitIds.map((uid) => {
+                                      const uObj = unitPool.find((u) => u.id === uid);
+                                      return (
+                                        <span
+                                          key={uid}
+                                          className="inline-flex items-center gap-1 px-2 py-0.5 bg-white border border-slate-300 rounded font-mono text-[11px] font-semibold text-slate-800"
+                                        >
+                                          <span>
+                                            {uObj?.unitCode || uid}
+                                            {uObj?.notes ? ` (${uObj.notes})` : ''}
+                                          </span>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleRemoveSpecificUnit(idx, uid)}
+                                            aria-label={`Lepas unit ${uObj?.unitCode || uid}`}
+                                            className="text-slate-500 hover:text-[#991B1B] font-sans font-bold cursor-pointer"
+                                          >
+                                            ×
+                                          </button>
+                                        </span>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                              </div>
+                            )}
                           </div>
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => handleUpdateQty(idx, item.quantity - 1)}
-                              aria-label={`Kurangi ${item.name}`}
-                              className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:w-7 sm:h-7 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 flex items-center justify-center font-bold text-xs cursor-pointer"
-                            >
-                              -
-                            </button>
-                            <input
-                              type="number"
-                              min={1}
-                              max={item.availableStock}
-                              value={item.quantity}
-                              onChange={(e) => {
-                                const val = parseInt(e.target.value, 10);
-                                if (!isNaN(val)) {
-                                  handleUpdateQty(idx, Math.min(item.availableStock, Math.max(1, val)));
-                                }
-                              }}
-                              aria-label={`Jumlah ${item.name}`}
-                              className="w-12 min-h-[44px] sm:min-h-0 sm:w-11 sm:h-7 text-center font-bold text-[#1E40AF] bg-white border border-slate-300 rounded text-xs tabular-nums focus:outline-none focus:border-[#1E40AF]"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => handleUpdateQty(idx, item.quantity + 1)}
-                              aria-label={`Tambah ${item.name}`}
-                              className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:w-7 sm:h-7 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 flex items-center justify-center font-bold text-xs cursor-pointer"
-                            >
-                              +
-                            </button>
-                            <span className="text-xs sm:text-[11px] font-semibold text-slate-600 ml-0.5">
-                              {item.unit}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveItem(idx)}
-                              className="min-h-[44px] sm:min-h-0 px-1.5 text-xs sm:text-[11px] text-slate-600 hover:text-[#991B1B] underline cursor-pointer ml-1"
-                            >
-                              Hapus
-                            </button>
-                          </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -1135,17 +1274,28 @@ export default function LoansPage() {
                         Ubah Alat
                       </button>
                     </div>
-                    <div className="space-y-1">
-                      {selectedItems.map((item) => (
-                        <div key={`${item.itemType}-${item.id}`} className="flex items-center justify-between text-slate-800">
-                          <span>
-                            <strong className="font-mono">{item.code}</strong> | {item.name}
-                          </span>
-                          <span className="font-bold tabular-nums">
-                            {item.quantity} {item.unit}
-                          </span>
-                        </div>
-                      ))}
+                    <div className="space-y-1.5">
+                      {selectedItems.map((item) => {
+                        const unitPool = availableUnitsByToolId[item.id] || [];
+                        const chosenLabels = (item.toolUnitIds || [])
+                          .map((uid) => unitPool.find((u) => u.id === uid)?.unitCode)
+                          .filter(Boolean);
+                        return (
+                          <div key={`${item.itemType}-${item.id}`} className="flex items-start justify-between gap-2 text-slate-800">
+                            <div className="min-w-0">
+                              <strong className="font-mono">{item.code}</strong> | {item.name}
+                              {chosenLabels.length > 0 && (
+                                <div className="text-[11px] font-mono font-semibold text-[#1E40AF]">
+                                  Unit {chosenLabels.join(', ')}
+                                </div>
+                              )}
+                            </div>
+                            <span className="font-bold tabular-nums shrink-0">
+                              {item.quantity} {item.unit}
+                            </span>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 </div>
@@ -1333,19 +1483,19 @@ export default function LoansPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="font-semibold text-slate-700">NIK KTP (16 Digit) *</label>
+                    <label className="font-semibold text-slate-700">NIK Karyawan (7 Digit) *</label>
                     <span className="text-[11px] font-mono tabular-nums text-slate-600">
-                      {newEmpNik.length}/16
+                      {newEmpNik.length}/7
                     </span>
                   </div>
                   <input
                     type="text"
                     inputMode="numeric"
-                    maxLength={16}
+                    maxLength={7}
                     required
                     value={newEmpNik}
-                    onChange={(e) => setNewEmpNik(e.target.value.replace(/\D/g, '').slice(0, 16))}
-                    placeholder="16 digit NIK sesuai KTP"
+                    onChange={(e) => setNewEmpNik(e.target.value.replace(/\D/g, '').slice(0, 7))}
+                    placeholder="7 digit NIK karyawan"
                     className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 font-mono tabular-nums focus:outline-none focus:border-[#1E40AF]"
                   />
                 </div>

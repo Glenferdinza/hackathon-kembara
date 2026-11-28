@@ -141,10 +141,86 @@ function createWindow() {
   mainWindow.loadURL(TARGET_URL);
 }
 
+function mapElectronPrinterStatus(printer) {
+  const numericStatus = typeof printer?.status === 'number' ? printer.status : 0;
+  // Windows Win32 PRINTER_STATUS bitmask flags for offline/error/paused/paper-out
+  const offlineFlags = 0x00000001 | 0x00000002 | 0x00000008 | 0x00000010 | 0x00000020 | 0x00000080 | 0x00400000;
+  const stateOpt = String(printer?.options?.['printer-state'] || '').trim();
+  const stateReasons = String(printer?.options?.['printer-state-reasons'] || '').toLowerCase();
+
+  if (
+    (numericStatus & offlineFlags) !== 0 ||
+    stateOpt === '5' ||
+    stateReasons.includes('offline') ||
+    stateReasons.includes('paused')
+  ) {
+    return 'OFFLINE';
+  }
+  return 'READY';
+}
+
 ipcMain.on('ypti:retry-connection', () => {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.loadURL(TARGET_URL);
   }
+});
+
+ipcMain.handle('ypti:get-printers', async () => {
+  if (!mainWindow || mainWindow.isDestroyed()) return [];
+  try {
+    const printers = await mainWindow.webContents.getPrintersAsync();
+    return (printers || []).map((p) => {
+      const status = mapElectronPrinterStatus(p);
+      return {
+        name: String(p.name || ''),
+        displayName: String(p.displayName || p.name || ''),
+        description: String(p.description || ''),
+        isDefault: Boolean(p.isDefault),
+        status,
+        statusLabel: status === 'READY' ? 'Siap' : 'Offline',
+      };
+    });
+  } catch {
+    return [];
+  }
+});
+
+ipcMain.handle('ypti:print-direct', async (_event, payload) => {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    return { success: false, error: 'Jendela aplikasi tidak tersedia.' };
+  }
+
+  const deviceName = typeof payload?.deviceName === 'string' ? payload.deviceName.trim() : '';
+  const widthMm = typeof payload?.widthMm === 'number' && payload.widthMm > 0 ? payload.widthMm : 0;
+  const heightMm = typeof payload?.heightMm === 'number' && payload.heightMm > 0 ? payload.heightMm : 0;
+
+  return new Promise((resolve) => {
+    const printOpts = {
+      silent: Boolean(deviceName),
+      printBackground: true,
+      margins: { marginType: 'none' },
+      ...(deviceName ? { deviceName } : {}),
+      ...(widthMm > 0 && heightMm > 0
+        ? {
+            pageSize: {
+              width: Math.round(widthMm * 1000),
+              height: Math.round(heightMm * 1000),
+            },
+          }
+        : {}),
+    };
+
+    mainWindow.webContents.print(printOpts, (success, failureReason) => {
+      if (success) {
+        resolve({ success: true });
+      } else {
+        resolve({
+          success: false,
+          error: failureReason || 'Printer gagal menerima tugas cetak.',
+        });
+      }
+    });
+  });
 });
 
 app.whenReady().then(() => {

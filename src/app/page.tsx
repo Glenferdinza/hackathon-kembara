@@ -12,7 +12,7 @@ const BarChartSection = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="bg-white border border-slate-200 rounded p-4 h-[340px]" aria-hidden="true" />
+      <div className="bg-white border border-slate-200 rounded-xl p-4 h-[340px]" aria-hidden="true" />
     ),
   }
 );
@@ -21,7 +21,7 @@ const DonutChartSection = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="bg-white border border-slate-200 rounded p-4 h-[340px]" aria-hidden="true" />
+      <div className="bg-white border border-slate-200 rounded-xl p-4 h-[340px]" aria-hidden="true" />
     ),
   }
 );
@@ -116,12 +116,17 @@ export default function DashboardPage() {
   const [extendReason, setExtendReason] = useState('');
   const [isSubmittingExtend, setIsSubmittingExtend] = useState(false);
 
-  const loadDashboardData = useCallback(async (forceRefresh = false) => {
-    const json = await fetchDashboardSummary(forceRefresh);
-    if (json) {
-      setData(json);
-    }
-  }, []);
+  const loadDashboardData = useCallback(
+    async (forceRefresh = false) => {
+      const json = await fetchDashboardSummary(forceRefresh);
+      if (json) {
+        setData(json);
+      } else {
+        showToast('Gagal memuat analitik dashboard dari server.', 'error');
+      }
+    },
+    [showToast]
+  );
 
   const fetchDashboardData = useCallback(async () => {
     setLoading(true);
@@ -130,10 +135,11 @@ export default function DashboardPage() {
       await loadDashboardData(true);
     } catch (err) {
       console.error('Gagal memuat dashboard:', err);
+      showToast('Terjadi gangguan jaringan saat memuat dashboard.', 'error');
     } finally {
       setLoading(false);
     }
-  }, [loadDashboardData]);
+  }, [loadDashboardData, showToast]);
 
   useEffect(() => {
     let active = true;
@@ -142,8 +148,11 @@ export default function DashboardPage() {
       setLoading(true);
       try {
         const json = await fetchDashboardSummary();
-        if (active && json) {
+        if (!active) return;
+        if (json) {
           setData(json);
+        } else {
+          showToast('Gagal memuat analitik dashboard dari server.', 'error');
         }
       } catch (err) {
         console.error('Gagal memuat dashboard:', err);
@@ -155,7 +164,7 @@ export default function DashboardPage() {
       active = false;
       window.clearTimeout(timer);
     };
-  }, []);
+  }, [showToast]);
 
   const kpi = data?.kpi || EMPTY_DASHBOARD_KPI;
   const barChartData = useMemo(() => data?.barChartData || [], [data]);
@@ -224,8 +233,13 @@ export default function DashboardPage() {
     setExtendReason('Perpanjangan pekerjaan shift mesin lanjutan');
   };
 
-  const handleSaveExtend = async () => {
-    if (!extendingLoan || !newDueDate) return;
+  const handleSaveExtend = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!extendingLoan || !newDueDate || isSubmittingExtend) return;
+    if (!extendReason.trim()) {
+      showToast('Alasan perpanjangan tenggat wajib diisi.', 'error');
+      return;
+    }
     setIsSubmittingExtend(true);
     try {
       const res = await fetch('/api/loans', {
@@ -234,10 +248,10 @@ export default function DashboardPage() {
         body: JSON.stringify({
           loanId: extendingLoan.id,
           newExpectedReturnDate: new Date(newDueDate).toISOString(),
-          reason: extendReason,
+          reason: extendReason.trim(),
         }),
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         showToast(json.error || 'Gagal memperpanjang tenggat.', 'error');
       } else {
@@ -269,7 +283,7 @@ export default function DashboardPage() {
           <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto shrink-0">
             <Link
               href="/loans"
-              className="w-full sm:w-auto min-h-[42px] sm:min-h-0 px-3.5 py-2 sm:py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-[#1D4ED8] rounded transition-colors inline-flex items-center justify-center sm:order-last whitespace-nowrap"
+              className="w-full sm:w-auto min-h-[42px] sm:min-h-0 px-3.5 py-2 sm:py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-[#1D4ED8] rounded-lg transition-colors inline-flex items-center justify-center sm:order-last whitespace-nowrap"
             >
               + Peminjaman Baru
             </Link>
@@ -280,7 +294,7 @@ export default function DashboardPage() {
               <button
                 type="button"
                 onClick={() => setIsImportOpen(true)}
-                className="flex-1 sm:flex-initial min-h-[40px] sm:min-h-0 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
+                className="flex-1 sm:flex-initial min-h-[40px] sm:min-h-0 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
               >
                 Impor XLSX
               </button>
@@ -288,7 +302,7 @@ export default function DashboardPage() {
               <button
                 type="button"
                 onClick={() => setIsExportOpen(true)}
-                className="flex-1 sm:flex-initial min-h-[40px] sm:min-h-0 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
+                className="flex-1 sm:flex-initial min-h-[40px] sm:min-h-0 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
               >
                 Ekspor XLSX
               </button>
@@ -304,14 +318,14 @@ export default function DashboardPage() {
 
         {/* 3. Visualisasi Grafik Komposisi & Stok */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          <div className="lg:col-span-7 min-w-0 bg-white border border-slate-200 rounded p-3.5 sm:p-4">
+          <div className="lg:col-span-7 min-w-0 bg-white border border-slate-200 rounded-xl p-3.5 sm:p-4">
             {loading && !data ? (
               <div className="py-12 text-center text-xs text-slate-600">Memuat grafik stok kategori...</div>
             ) : (
               <BarChartSection data={barChartData} />
             )}
           </div>
-          <div className="lg:col-span-5 min-w-0 bg-white border border-slate-200 rounded p-3.5 sm:p-4">
+          <div className="lg:col-span-5 min-w-0 bg-white border border-slate-200 rounded-xl p-3.5 sm:p-4">
             {loading && !data ? (
               <div className="py-12 text-center text-xs text-slate-600">Memuat grafik komposisi fisik...</div>
             ) : (
@@ -342,7 +356,7 @@ export default function DashboardPage() {
                     ? 'PERHATIAN'
                     : 'INFO';
                 return (
-                  <div key={act.id} className="bg-white border border-slate-200 rounded p-3.5 space-y-2 text-xs">
+                  <div key={act.id} className="bg-white border border-slate-200 rounded-xl p-3.5 space-y-2 text-xs">
                     <div className="flex items-center justify-between gap-2">
                       <span
                         className={`text-[11px] font-bold uppercase ${
@@ -357,7 +371,7 @@ export default function DashboardPage() {
                       </span>
                       <Link
                         href={act.link}
-                        className="min-h-[38px] inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-[#1E40AF] border border-[#1E40AF]/40 rounded hover:bg-[#1E40AF] hover:text-white transition-colors"
+                        className="min-h-[38px] inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-[#1E40AF] border border-[#1E40AF]/40 rounded-lg hover:bg-[#1E40AF] hover:text-white transition-colors"
                       >
                         <span>Tindak Lanjuti</span>
                         <span aria-hidden="true">&rarr;</span>
@@ -371,7 +385,7 @@ export default function DashboardPage() {
             </div>
 
             {/* Desktop Table (>= 768px) */}
-            <div className="hidden md:block overflow-x-auto border border-slate-200 rounded bg-white">
+            <div className="hidden md:block overflow-x-auto border border-slate-200 rounded-xl bg-white">
               <table className="w-full text-left text-xs min-w-[760px]">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50 text-slate-600 font-semibold font-heading">
@@ -414,7 +428,7 @@ export default function DashboardPage() {
                         <td className="py-2.5 px-3 text-right whitespace-nowrap">
                           <Link
                             href={act.link}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-[#1E40AF] hover:text-white hover:bg-[#1E40AF] border border-[#1E40AF]/30 rounded transition-colors"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-[#1E40AF] hover:text-white hover:bg-[#1E40AF] border border-[#1E40AF]/30 rounded-lg transition-colors"
                           >
                             <span>Tindak Lanjuti</span>
                             <span aria-hidden="true">&rarr;</span>
@@ -493,7 +507,7 @@ export default function DashboardPage() {
                       setStockPage(1);
                     }}
                     placeholder="Cari kode, nama barang, kategori..."
-                    className="w-full bg-white border border-slate-300 rounded px-3 py-1.5 text-xs text-slate-800 placeholder-slate-500 focus:outline-none focus:border-[#1E40AF]"
+                    className="w-full min-h-[42px] sm:min-h-0 bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-xs text-slate-800 placeholder-slate-500 focus:outline-none focus:border-[#1E40AF]"
                   />
                 </div>
 
@@ -521,7 +535,7 @@ export default function DashboardPage() {
               </div>
 
               {/* Container Stok: Mobile Cards (<768px) + Desktop Table (>=768px) */}
-              <div className="border border-slate-200 rounded bg-white overflow-hidden">
+              <div className="border border-slate-200 rounded-xl bg-white overflow-hidden">
                 {loading ? (
                   <SkeletonTable rows={6} cols={11} className="p-2" />
                 ) : paginatedStock.length === 0 ? (
@@ -1018,6 +1032,9 @@ export default function DashboardPage() {
           onClick={() => setExtendingLoan(null)}
         >
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Perpanjang Tenggat Pengembalian"
             className="bg-white rounded border border-slate-200 shadow-xl max-w-md w-full overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
@@ -1030,7 +1047,7 @@ export default function DashboardPage() {
               </p>
             </div>
 
-            <div className="p-5 space-y-3.5 text-xs">
+            <form onSubmit={handleSaveExtend} className="p-5 space-y-3.5 text-xs">
               <div className="p-2.5 bg-slate-50 border border-slate-200 rounded text-slate-700">
                 <span className="font-semibold block">{extendingLoan.borrowerName} ({extendingLoan.borrowerNik})</span>
                 <span className="text-[11px] text-slate-500 block">{extendingLoan.itemsSummary}</span>
@@ -1072,15 +1089,14 @@ export default function DashboardPage() {
                   Batal
                 </button>
                 <button
-                  type="button"
+                  type="submit"
                   disabled={isSubmittingExtend}
-                  onClick={handleSaveExtend}
                   className="px-4 py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-[#1D4ED8] rounded transition-colors disabled:opacity-50 cursor-pointer"
                 >
                   {isSubmittingExtend ? 'Menyimpan...' : 'Simpan Perpanjangan'}
                 </button>
               </div>
-            </div>
+            </form>
           </div>
         </div>
       )}

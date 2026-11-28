@@ -1,19 +1,21 @@
 import { cookies, headers } from 'next/headers';
+import { NextResponse } from 'next/server';
 import { prisma } from './prisma';
 import bcrypt from 'bcryptjs';
 import { signSessionToken, verifySessionToken } from './session-token';
 
 const SESSION_COOKIE = 'ypti_erp_session';
+const VALID_ROLES = new Set(['SUPER_ADMIN', 'ADMIN', 'OPERATOR']);
 
 async function resolveSecureCookieFlag(): Promise<boolean> {
-  if (process.env.FORCE_SECURE_COOKIE === 'true') return true;
   if (process.env.FORCE_SECURE_COOKIE === 'false') return false;
+  if (process.env.ALLOW_INSECURE_HTTP_COOKIE === 'true') return false;
+  if (process.env.FORCE_SECURE_COOKIE === 'true') return true;
+  if (process.env.NODE_ENV === 'production') return true;
   try {
     const h = await headers();
     const proto = h.get('x-forwarded-proto') || '';
     if (proto.toLowerCase().includes('https')) return true;
-    const origin = h.get('origin') || '';
-    if (origin.startsWith('https://')) return true;
   } catch {
     // ignore headers access errors
   }
@@ -30,103 +32,36 @@ export interface AdminSession {
   mustChangePassword?: boolean;
   employeeId?: string | null;
   employeeNik?: string | null;
+  sv?: string;
 }
 
-let hasEnsuredDefaults = false;
-
-export async function ensureDefaultUsers() {
-  if (hasEnsuredDefaults) return;
-  hasEnsuredDefaults = true;
-
-  // Migrasi otomatis akun email lama ke ID angka murni (10001, 10002)
-  const legacyMigrations = [
-    { oldId: 'admin@ypti.co.id', newId: '10001' },
-    { oldId: 'operator@ypti.co.id', newId: '10002' },
-    { oldId: 'supervisor@ypti.co.id', newId: '10002' },
-  ];
-
-  for (const mig of legacyMigrations) {
-    const oldUser = await prisma.user.findUnique({ where: { email: mig.oldId } });
-    if (oldUser) {
-      const targetExists = await prisma.user.findUnique({ where: { email: mig.newId } });
-      if (!targetExists) {
-        await prisma.user
-          .update({
-            where: { id: oldUser.id },
-            data: { email: mig.newId },
-          })
-          .catch(() => {});
-      }
-    }
+export async function computeSessionVersion(user: {
+  passwordHash: string;
+  role: string;
+  status: string;
+  mustChangePassword: boolean;
+}): Promise<string> {
+  const material = new TextEncoder().encode(
+    `${user.passwordHash}|${user.role}|${user.status}|${user.mustChangePassword ? '1' : '0'}`
+  );
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', material);
+  const bytes = new Uint8Array(digest);
+  let hex = '';
+  for (let i = 0; i < 8; i++) {
+    hex += bytes[i].toString(16).padStart(2, '0');
   }
+  return hex;
+}
 
-  // Migrasi role lama (SUPERVISOR) menjadi ADMIN; pertahankan role OPERATOR untuk akun karyawan
-  await prisma.user
-    .updateMany({
-      where: { role: 'SUPERVISOR' },
-      data: { role: 'ADMIN' },
-    })
-    .catch(() => {});
-
-  const count = await prisma.user.count();
-  if (count === 0) {
-    const salt = await bcrypt.genSalt(10);
-    const passwordHash = await bcrypt.hash('admin123', salt);
-    await prisma.user.createMany({
-      data: [
-        {
-          email: '10001',
-          name: 'Agung Setiawan',
-          passwordHash,
-          role: 'SUPER_ADMIN',
-          department: 'Pimpinan & Tool Room Head',
-          status: 'AKTIF',
-        },
-        {
-          email: '10002',
-          name: 'Rizky Pratama',
-          passwordHash,
-          role: 'ADMIN',
-          department: 'Admin Tool Room & Gudang',
-          status: 'AKTIF',
-        },
-      ],
-    });
-  } else {
-    // Pastikan akun 10001 adalah SUPER_ADMIN
-    await prisma.user
-      .update({
-        where: { email: '10001' },
-        data: { role: 'SUPER_ADMIN' },
-      })
-      .catch(() => {});
-
-    // Pastikan akun 10002 terdaftar sebagai ADMIN
-    const hasAdmin = await prisma.user.findUnique({ where: { email: '10002' } });
-    if (!hasAdmin) {
-      const salt = await bcrypt.genSalt(10);
-      const passwordHash = await bcrypt.hash('admin123', salt);
-      await prisma.user
-        .create({
-          data: {
-            email: '10002',
-            name: 'Rizky Pratama',
-            passwordHash,
-            role: 'ADMIN',
-            department: 'Admin Tool Room & Gudang',
-            status: 'AKTIF',
-          },
-        })
-        .catch(() => {});
-    } else if (hasAdmin.role !== 'ADMIN' && hasAdmin.role !== 'SUPER_ADMIN') {
-      await prisma.user
-        .update({
-          where: { id: hasAdmin.id },
-          data: { role: 'ADMIN' },
-        })
-        .catch(() => {});
-    }
+export function generateTemporaryPassword(length = 8): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789abcdefghjkmnpqrstuvwxyz';
+  const bytes = new Uint8Array(length);
+  globalThis.crypto.getRandomValues(bytes);
+  let result = '';
+  for (let i = 0; i < length; i++) {
+    result += alphabet[bytes[i] % alphabet.length];
   }
+  return result;
 }
 
 export async function getSession(): Promise<AdminSession | null> {
@@ -136,10 +71,12 @@ export async function getSession(): Promise<AdminSession | null> {
   if (!sessionValue) return null;
 
   try {
-    const parsed = await verifySessionToken<AdminSession>(sessionValue);
-    if (!parsed?.id) return null;
+    const parsed = await verifySessionToken<AdminSession>(sessionValue, 'session');
+    if (!parsed?.id || !parsed.role || !VALID_ROLES.has(parsed.role) || !parsed.sv) {
+      return null;
+    }
 
-    // Timeout guard 2500ms agar tidak menggantung jika cold-start Supabase lambat di edge
+    // Timeout guard 3500ms: fail-closed agar token nonaktif / reset sandi tidak pernah lolos saat DB gangguan
     let dbUser = null;
     try {
       const dbPromise = prisma.user.findUnique({
@@ -148,29 +85,42 @@ export async function getSession(): Promise<AdminSession | null> {
           id: true,
           name: true,
           email: true,
+          passwordHash: true,
           role: true,
           department: true,
           status: true,
           mustChangePassword: true,
           employeeId: true,
           employee: {
-            select: { id: true, nik: true, department: true },
+            select: { id: true, nik: true, department: true, status: true },
           },
         },
       });
       const timeoutPromise = new Promise<null>((_, reject) =>
-        setTimeout(() => reject(new Error('DB_TIMEOUT')), 2500)
+        setTimeout(() => reject(new Error('DB_TIMEOUT')), 3500)
       );
       dbUser = await Promise.race([dbPromise, timeoutPromise]);
     } catch {
-      // Jika database timeout atau cold start serverless, gunakan data cookie valid agar user tidak mental
-      if (parsed.status !== 'NONAKTIF' && parsed.role) {
-        return parsed;
-      }
       return null;
     }
 
     if (!dbUser || dbUser.status === 'NONAKTIF') {
+      return null;
+    }
+    if (dbUser.employee && dbUser.employee.status === 'NONAKTIF') {
+      return null;
+    }
+    if (!VALID_ROLES.has(dbUser.role)) {
+      return null;
+    }
+
+    const expectedSv = await computeSessionVersion({
+      passwordHash: dbUser.passwordHash,
+      role: dbUser.role,
+      status: dbUser.status,
+      mustChangePassword: Boolean(dbUser.mustChangePassword),
+    });
+    if (parsed.sv !== expectedSv) {
       return null;
     }
 
@@ -184,10 +134,51 @@ export async function getSession(): Promise<AdminSession | null> {
       mustChangePassword: Boolean(dbUser.mustChangePassword),
       employeeId: dbUser.employeeId ?? dbUser.employee?.id ?? null,
       employeeNik: dbUser.employee?.nik ?? null,
+      sv: expectedSv,
     };
   } catch {
     return null;
   }
+}
+
+export async function requireActiveSession(
+  allowedRoles?: readonly string[]
+): Promise<
+  | { session: AdminSession; response: null }
+  | { session: null; response: NextResponse }
+> {
+  const session = await getSession();
+  if (!session) {
+    return {
+      session: null,
+      response: NextResponse.json(
+        { error: 'Akses ditolak. Sesi autentikasi tidak valid atau telah berakhir.' },
+        { status: 401 }
+      ),
+    };
+  }
+
+  if (session.mustChangePassword) {
+    return {
+      session: null,
+      response: NextResponse.json(
+        { error: 'Wajib mengganti kata sandi awal sebelum mengakses layanan sistem.' },
+        { status: 403 }
+      ),
+    };
+  }
+
+  if (allowedRoles && !allowedRoles.includes(session.role)) {
+    return {
+      session: null,
+      response: NextResponse.json(
+        { error: 'Akses ditolak. Peran akun Anda tidak memiliki otorisasi.' },
+        { status: 403 }
+      ),
+    };
+  }
+
+  return { session, response: null };
 }
 
 export async function loginAdmin(
@@ -195,14 +186,14 @@ export async function loginAdmin(
   passwordPlain: string,
   loginScope?: 'OPERATOR' | 'ADMIN'
 ): Promise<{ success: boolean; error?: string; user?: AdminSession }> {
-  await ensureDefaultUsers();
-
   const cleanUsername = usernameInput.trim();
+  const genericAuthError = 'ID Pengguna atau kata sandi tidak sesuai.';
+
   let user = await prisma.user.findUnique({
     where: { email: cleanUsername },
     include: {
       employee: {
-        select: { id: true, nik: true, department: true },
+        select: { id: true, nik: true, department: true, status: true },
       },
     },
   });
@@ -212,7 +203,7 @@ export async function loginAdmin(
       where: { email: cleanUsername.toUpperCase() },
       include: {
         employee: {
-          select: { id: true, nik: true, department: true },
+          select: { id: true, nik: true, department: true, status: true },
         },
       },
     });
@@ -223,63 +214,83 @@ export async function loginAdmin(
       where: { email: { equals: cleanUsername, mode: 'insensitive' } },
       include: {
         employee: {
-          select: { id: true, nik: true, department: true },
+          select: { id: true, nik: true, department: true, status: true },
         },
       },
     });
   }
 
-  // Jika Employee ber-NIK 16 digit sudah memiliki akun OPERATOR yang email-nya belum tersinkron ke NIK, selaraskan
-  if (!user && /^\d{16}$/.test(cleanUsername)) {
+  let pendingLegacyNikSyncEmp: { id: string; userId: string; nik: string } | null = null;
+  if (!user && /^\d{7}$/.test(cleanUsername)) {
     const matchingEmp = await prisma.employee.findUnique({
       where: { nik: cleanUsername },
-      include: { user: true },
-    });
-    if (matchingEmp && matchingEmp.status !== 'NONAKTIF' && matchingEmp.user) {
-      if (matchingEmp.user.role === 'OPERATOR' && matchingEmp.user.email !== matchingEmp.nik) {
-        user = await prisma.user
-          .update({
-            where: { id: matchingEmp.user.id },
-            data: { email: matchingEmp.nik },
-            include: {
-              employee: {
-                select: { id: true, nik: true, department: true },
-              },
+      include: {
+        user: {
+          include: {
+            employee: {
+              select: { id: true, nik: true, department: true, status: true },
             },
-          })
-          .catch(() => null);
+          },
+        },
+      },
+    });
+    if (
+      matchingEmp &&
+      matchingEmp.status !== 'NONAKTIF' &&
+      matchingEmp.user &&
+      matchingEmp.user.role === 'OPERATOR'
+    ) {
+      user = matchingEmp.user;
+      if (matchingEmp.user.email !== matchingEmp.nik) {
+        pendingLegacyNikSyncEmp = {
+          id: matchingEmp.id,
+          userId: matchingEmp.user.id,
+          nik: matchingEmp.nik,
+        };
       }
     }
   }
 
-  if (!user) {
-    return { success: false, error: 'ID Pengguna / Username tidak ditemukan dalam sistem.' };
-  }
-
-  if (user.status === 'NONAKTIF') {
-    return {
-      success: false,
-      error: 'Akses ID Pengguna ini sedang dinonaktifkan oleh Administrator.',
-    };
+  if (!user || user.status === 'NONAKTIF' || (user.employee && user.employee.status === 'NONAKTIF')) {
+    return { success: false, error: genericAuthError };
   }
 
   const isValid = await bcrypt.compare(passwordPlain, user.passwordHash);
   if (!isValid) {
-    return { success: false, error: 'Kata sandi yang dimasukkan tidak sesuai.' };
+    return { success: false, error: genericAuthError };
   }
 
   if (loginScope === 'OPERATOR' && user.role !== 'OPERATOR') {
-    return {
-      success: false,
-      error: 'Akun ini terdaftar sebagai Admin / Super Admin. Silakan masuk melalui halaman login Admin (/login).',
-    };
+    return { success: false, error: genericAuthError };
   }
   if (loginScope === 'ADMIN' && user.role === 'OPERATOR') {
-    return {
-      success: false,
-      error: 'Akun Operator Produksi masuk melalui tab Portal Operator atau halaman /operator/login.',
-    };
+    return { success: false, error: genericAuthError };
   }
+
+  // Jalankan penyelarasan ID NIK HANYA setelah verifikasi kata sandi sukses
+  if (pendingLegacyNikSyncEmp) {
+    const updatedSynced = await prisma.user
+      .update({
+        where: { id: pendingLegacyNikSyncEmp.userId },
+        data: { email: pendingLegacyNikSyncEmp.nik },
+        include: {
+          employee: {
+            select: { id: true, nik: true, department: true, status: true },
+          },
+        },
+      })
+      .catch(() => null);
+    if (updatedSynced) {
+      user = updatedSynced;
+    }
+  }
+
+  const sv = await computeSessionVersion({
+    passwordHash: user.passwordHash,
+    role: user.role,
+    status: user.status,
+    mustChangePassword: Boolean(user.mustChangePassword),
+  });
 
   const sessionData: AdminSession = {
     id: user.id,
@@ -291,11 +302,12 @@ export async function loginAdmin(
     mustChangePassword: Boolean(user.mustChangePassword),
     employeeId: user.employeeId ?? user.employee?.id ?? null,
     employeeNik: user.employee?.nik ?? null,
+    sv,
   };
 
   const [cookieStore, signedToken, isSecure] = await Promise.all([
     cookies(),
-    signSessionToken(sessionData),
+    signSessionToken(sessionData, undefined, 'session'),
     resolveSecureCookieFlag(),
   ]);
   cookieStore.set(SESSION_COOKIE, signedToken, {
@@ -357,8 +369,8 @@ export async function updateOwnAccountProfile(
     if (!isMatch) {
       return { success: false, error: 'Kata sandi saat ini tidak sesuai.' };
     }
-    if (newPassword.length < 6) {
-      return { success: false, error: 'Kata sandi baru minimal terdiri dari 6 karakter.' };
+    if (newPassword.trim().length < 6) {
+      return { success: false, error: 'Kata sandi baru minimal terdiri dari 6 karakter non-spasi.' };
     }
     if (dbUser.role === 'OPERATOR' && newPassword.trim().toLowerCase() === 'operator123') {
       return { success: false, error: 'Kata sandi baru tidak boleh sama dengan kata sandi bawaan sistem.' };
@@ -377,6 +389,13 @@ export async function updateOwnAccountProfile(
     data: updateData,
   });
 
+  const sv = await computeSessionVersion({
+    passwordHash: updated.passwordHash,
+    role: updated.role,
+    status: updated.status,
+    mustChangePassword: Boolean(updated.mustChangePassword),
+  });
+
   const sessionData: AdminSession = {
     id: updated.id,
     name: updated.name,
@@ -387,11 +406,12 @@ export async function updateOwnAccountProfile(
     mustChangePassword: Boolean(updated.mustChangePassword),
     employeeId: updated.employeeId ?? dbUser.employee?.id ?? null,
     employeeNik: dbUser.employee?.nik ?? null,
+    sv,
   };
 
   const [cookieStore, signedToken, isSecure] = await Promise.all([
     cookies(),
-    signSessionToken(sessionData),
+    signSessionToken(sessionData, undefined, 'session'),
     resolveSecureCookieFlag(),
   ]);
   cookieStore.set(SESSION_COOKIE, signedToken, {
@@ -425,7 +445,7 @@ export async function updateOwnAccountProfile(
 export async function changeMandatoryOperatorPassword(
   userId: string,
   newPasswordPlain: string
-): Promise<{ success: boolean; error?: string; user?: AdminSession }> {
+): Promise<{ success: boolean; error?: string; status?: number; user?: AdminSession }> {
   const dbUser = await prisma.user.findUnique({
     where: { id: userId },
     include: {
@@ -436,16 +456,33 @@ export async function changeMandatoryOperatorPassword(
   });
 
   if (!dbUser || dbUser.status === 'NONAKTIF') {
-    return { success: false, error: 'Akun pengguna tidak ditemukan atau berstatus nonaktif.' };
+    return {
+      success: false,
+      status: 403,
+      error: 'Akun pengguna tidak ditemukan atau berstatus nonaktif.',
+    };
+  }
+
+  if (!dbUser.mustChangePassword) {
+    return {
+      success: false,
+      status: 403,
+      error: 'Akses ditolak. Akun Anda tidak berada pada mode wajib ganti sandi awal.',
+    };
   }
 
   const cleanPass = typeof newPasswordPlain === 'string' ? newPasswordPlain : '';
-  if (cleanPass.length < 6) {
-    return { success: false, error: 'Kata sandi baru minimal terdiri dari 6 karakter.' };
+  if (cleanPass.trim().length < 6) {
+    return {
+      success: false,
+      status: 400,
+      error: 'Kata sandi baru minimal terdiri dari 6 karakter non-spasi.',
+    };
   }
   if (cleanPass.trim().toLowerCase() === 'operator123') {
     return {
       success: false,
+      status: 400,
       error: 'Kata sandi baru tidak boleh menggunakan sandi bawaan sistem. Gunakan kata sandi pribadi Anda.',
     };
   }
@@ -454,6 +491,7 @@ export async function changeMandatoryOperatorPassword(
   if (isSameAsOld) {
     return {
       success: false,
+      status: 400,
       error: 'Kata sandi baru harus berbeda dari kata sandi sementara sebelumnya.',
     };
   }
@@ -469,6 +507,13 @@ export async function changeMandatoryOperatorPassword(
     },
   });
 
+  const sv = await computeSessionVersion({
+    passwordHash: updated.passwordHash,
+    role: updated.role,
+    status: updated.status,
+    mustChangePassword: false,
+  });
+
   const sessionData: AdminSession = {
     id: updated.id,
     name: updated.name,
@@ -479,11 +524,12 @@ export async function changeMandatoryOperatorPassword(
     mustChangePassword: false,
     employeeId: updated.employeeId ?? dbUser.employee?.id ?? null,
     employeeNik: dbUser.employee?.nik ?? null,
+    sv,
   };
 
   const [cookieStore, signedToken, isSecure] = await Promise.all([
     cookies(),
-    signSessionToken(sessionData),
+    signSessionToken(sessionData, undefined, 'session'),
     resolveSecureCookieFlag(),
   ]);
   cookieStore.set(SESSION_COOKIE, signedToken, {

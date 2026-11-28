@@ -5,6 +5,23 @@ import {
   createBarcodeBufferProcessor,
   isEditableElement,
 } from '../src/lib/barcode-scanner-engine';
+import {
+  buildUnitCodePreview,
+  normalizeCustomUnitCode,
+  normalizeUnitSuffix,
+} from '../src/lib/tool-units';
+import {
+  buildTsplCommandsForUnits,
+  computeTsplBarcodeGeometry,
+  sanitizeTsplText,
+  THERMAL_LABEL_PRESETS,
+} from '../src/lib/tspl-label';
+import {
+  normalizeDiscoveredPrinters,
+  normalizeQzStatusText,
+  pickPreferredPrinter,
+} from '../src/lib/printer-discovery';
+import { computeStickerPngDimensions } from '../src/lib/sticker-png';
 
 const require = createRequire(import.meta.url);
 const ZXing = require('html5-qrcode/third_party/zxing-js.umd.js');
@@ -294,6 +311,108 @@ assert.ok(negQuiet && negQuiet.quietZoneModules === 0);
   assert.deepEqual(scanned, ['TOL-009-U04', 'TOL-009-U05']);
 }
 
+// ---------------------------------------------------------------------------
+// 4. Unit Suffix Helpers & Thermal TSPL Builder (Xprinter XP-D4601B)
+// ---------------------------------------------------------------------------
+{
+  assert.equal(normalizeUnitSuffix(' 4f / ti '), '4F-TI');
+  assert.equal(normalizeUnitSuffix(''), '');
+  assert.equal(normalizeCustomUnitCode('tol-001-4f-01!!'), 'TOL-001-4F-01');
+  assert.equal(buildUnitCodePreview('tol-001', '4f'), 'TOL-001-4F-01');
+  assert.equal(buildUnitCodePreview('tol-001', ''), 'TOL-001-U01');
+
+  assert.equal(sanitizeTsplText('Endmill "Carbide" \\ D6\n4F', 24), 'Endmill Carbide D6 4F');
+
+  const testUnits = [
+    { unitCode: 'TOL-001-4F-01', notes: '4 Flute Carbide' },
+    { unitCode: 'TOL-001-2F-01', notes: '2 Flute Carbide' },
+  ];
+
+  // 40x25 (Default): includes tool title TEXT + BARCODE + PRINT
+  const cmd40x25 = buildTsplCommandsForUnits({
+    units: testUnits,
+    toolName: 'Endmill "Carbide" D6',
+    presetKey: '40x25',
+  });
+  const joined40x25 = cmd40x25.join('');
+  assert.ok(joined40x25.includes('SIZE 40 mm, 25 mm\r\n'));
+  assert.ok(joined40x25.includes('TEXT 14,12,"2",0,1,1,"Endmill Carbide D6"\r\n'));
+  assert.ok(joined40x25.includes('"TOL-001-4F-01"'));
+  assert.ok(joined40x25.includes('"TOL-001-2F-01"'));
+
+  // 33x15 (Mini): MUST omit TEXT title so barcode keeps maximum scannable space
+  const cmd33x15 = buildTsplCommandsForUnits({
+    units: testUnits,
+    toolName: 'Endmill Carbide D6',
+    presetKey: '33x15',
+  });
+  const joined33x15 = cmd33x15.join('');
+  assert.ok(joined33x15.includes('SIZE 33 mm, 15 mm\r\n'));
+  assert.equal(joined33x15.includes('TEXT '), false);
+  assert.ok(joined33x15.includes('"TOL-001-4F-01"'));
+
+  // 40x30 & 50x30: include tool title + unit variant notes
+  const cmd40x30 = buildTsplCommandsForUnits({
+    units: testUnits,
+    toolName: 'Endmill Carbide D6',
+    presetKey: '40x30',
+  });
+  assert.ok(cmd40x30.join('').includes('4 Flute Carbide'));
+
+  // Dot-width overflow safety check across all presets with long unit codes
+  for (const preset of Object.values(THERMAL_LABEL_PRESETS)) {
+    const geom = computeTsplBarcodeGeometry('TOL-001-4F-01', preset);
+    assert.ok(
+      geom.xDots >= 8 && geom.xDots + geom.barTotalDots <= geom.widthDots - 8,
+      `TSPL barcode dots must fit inside ${preset.key} (${geom.xDots}+${geom.barTotalDots} <= ${geom.widthDots})`
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 5. Printer Discovery Status Mapping & PNG Sticker Sheet Sizing
+// ---------------------------------------------------------------------------
+{
+  assert.equal(normalizeQzStatusText('OK'), 'READY');
+  assert.equal(normalizeQzStatusText('ONLINE'), 'READY');
+  assert.equal(normalizeQzStatusText('OFFLINE'), 'OFFLINE');
+  assert.equal(normalizeQzStatusText('PAPER_OUT'), 'OFFLINE');
+  assert.equal(normalizeQzStatusText(''), 'UNKNOWN');
+
+  const merged = normalizeDiscoveredPrinters(
+    [
+      { name: 'Microsoft Print to PDF', isDefault: true, status: 'READY', source: 'ELECTRON' },
+      { name: 'Canon LBP6030', isDefault: false, status: 'OFFLINE', source: 'ELECTRON' },
+      { name: 'Xprinter XP-D4601B', isDefault: false, status: 'READY', source: 'QZ_TRAY' },
+      { name: 'xprinter xp-d4601b', isDefault: false, status: 'UNKNOWN', source: 'ELECTRON' },
+    ],
+    { canon: 'OFFLINE' }
+  );
+
+  // Deduplicates case-insensitive printer names and sorts Thermal READY printer first
+  assert.equal(merged.length, 3);
+  assert.equal(merged[0].name, 'Xprinter XP-D4601B');
+  assert.equal(merged[0].status, 'READY');
+  assert.equal(merged[0].statusLabel, 'Siap');
+
+  const preferred = pickPreferredPrinter(merged, '');
+  assert.equal(preferred?.name, 'Xprinter XP-D4601B');
+
+  const fallbackPreferred = pickPreferredPrinter(merged, 'Canon LBP6030');
+  // Since Canon is OFFLINE, prefers ready thermal printer instead
+  assert.equal(fallbackPreferred?.name, 'Xprinter XP-D4601B');
+
+  const singlePng = computeStickerPngDimensions({ presetKey: '40x25', count: 1 });
+  assert.equal(singlePng.cols, 1);
+  assert.equal(singlePng.canvasWidthPx, 480);
+  assert.equal(singlePng.canvasHeightPx, 300);
+
+  const sheetPng = computeStickerPngDimensions({ presetKey: '40x25', count: 5 });
+  assert.equal(sheetPng.cols, 3);
+  assert.equal(sheetPng.rows, 2);
+  assert.ok(sheetPng.canvasWidthPx > 480 * 3);
+}
+
 console.log(
-  `PASS: Verified 107 Code 128 patterns, ${code128TestCases.length} ZXing Code128Reader decode cases (including all 95 ASCII chars), and all USB auto-scanner engine edge cases.`
+  `PASS: Verified 107 Code 128 patterns, ${code128TestCases.length} ZXing Code128Reader decode cases (including all 95 ASCII chars), USB auto-scanner engine edge cases, unit suffix helpers, TSPL commands, printer discovery normalization, and PNG sizing.`
 );

@@ -123,6 +123,8 @@ export async function POST(request: Request) {
     }
 
     const result = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${loanTransactionId}))`;
+
       const returnNumber = await nextSequentialDocNumberTx(tx, 'RET');
       const loan = await tx.loanTransaction.findUnique({
         where: { id: loanTransactionId },
@@ -138,6 +140,16 @@ export async function POST(request: Request) {
 
       if (loan.status === 'SELESAI') {
         throw new Error('Transaksi ini sudah berstatus SELESAI.');
+      }
+
+      const lockKeys = Array.from(
+        new Set([
+          ...returnItems.map((r) => r.loanItemId).filter(Boolean),
+          ...loan.items.map((it) => it.inventoryId || it.toolId || '').filter(Boolean),
+        ])
+      ).sort();
+      for (const lockKey of lockKeys) {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
       }
 
       // Validasi & hitung rentang waktu pakai seluruh item sebelum menulis ReturnTransaction
@@ -266,15 +278,18 @@ export async function POST(request: Request) {
           itemCondition === 'RUSAK' ||
           itemCondition === 'PERBAIKAN';
 
-        // Batalkan handover pending sebelum menghitung umur pakai final agar potongan sementara dipulihkan
+        // Batalkan handover pending secara atomik sebelum memulihkan menit agar tidak terjadi double-restore
         const pendingHandovers = await tx.shiftHandover.findMany({
           where: { loanItemId: loanItem.id, status: 'PENDING' },
         });
         for (const pendingHov of pendingHandovers) {
-          await tx.shiftHandover.update({
-            where: { id: pendingHov.id },
+          const claimedHov = await tx.shiftHandover.updateMany({
+            where: { id: pendingHov.id, status: 'PENDING' },
             data: { status: 'CANCELLED', respondedAt: new Date() },
           });
+          if (claimedHov.count !== 1) {
+            continue;
+          }
           if (pendingHov.toolUnitId) {
             const hovLog = await tx.toolUsageLog.findFirst({
               where: { handoverId: pendingHov.id },

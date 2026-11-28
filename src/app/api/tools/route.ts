@@ -1,15 +1,30 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { getSession } from '@/lib/auth';
+import { requireActiveSession } from '@/lib/auth';
 import { generateToolUnitsTx } from '@/lib/tool-units';
 import { parsePaginationParams } from '@/lib/pagination';
 
+const INT4_MAX = 2_147_483_647;
+const MAX_TOOL_UNITS_CREATE = 500;
+
+function parseStrictInt(value: unknown): number | null {
+  if (typeof value === 'number') {
+    return Number.isInteger(value) ? value : null;
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!/^-?\d+$/.test(trimmed)) return null;
+    const n = Number(trimmed);
+    return Number.isSafeInteger(n) ? n : null;
+  }
+  return null;
+}
+
 export async function GET(request: Request) {
   try {
-    const session = await getSession();
-    if (!session || !session.id) {
-      return NextResponse.json({ error: 'Akses ditolak. Sesi autentikasi tidak valid.' }, { status: 401 });
-    }
+    const auth = await requireActiveSession();
+    if (auth.response) return auth.response;
+
     const { searchParams } = new URL(request.url);
     const search = searchParams.get('search') || '';
     const category = searchParams.get('category') || '';
@@ -28,17 +43,9 @@ export async function GET(request: Request) {
       ];
     }
 
-    if (category) {
-      where.categoryId = category;
-    }
-
-    if (condition) {
-      where.condition = condition;
-    }
-
-    if (status) {
-      where.status = status;
-    }
+    if (category) where.categoryId = category;
+    if (condition) where.condition = condition;
+    if (status) where.status = status;
 
     const [tools, total] = await Promise.all([
       prisma.tool.findMany({
@@ -60,7 +67,6 @@ export async function GET(request: Request) {
         totalPages: Math.ceil(total / limit),
       },
     });
-    // Selalu non-cacheable agar perubahan availableStock langsung terbaca di Vercel & lokal
     res.headers.set('Cache-Control', 'private, no-store, max-age=0');
     return res;
   } catch (err) {
@@ -71,15 +77,11 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const session = await getSession();
-    if (!session || !session.id) {
-      return NextResponse.json({ error: 'Akses ditolak. Sesi autentikasi tidak valid.' }, { status: 401 });
-    }
-    if (session.role === 'OPERATOR') {
-      return NextResponse.json({ error: 'Akses ditolak. Hanya Admin yang dapat menambah master tool.' }, { status: 403 });
-    }
-    const body = await request.json();
+    const auth = await requireActiveSession(['SUPER_ADMIN', 'ADMIN']);
+    if (auth.response) return auth.response;
+    const session = auth.session;
 
+    const body = await request.json();
     const {
       code,
       name,
@@ -94,32 +96,93 @@ export async function POST(request: Request) {
       lifeAlertPercent,
     } = body;
 
-    if (!code || !name || !categoryId || !location) {
-      return NextResponse.json({ error: 'Kode, nama tool, kategori, dan lokasi rak wajib diisi.' }, { status: 400 });
+    if (
+      typeof code !== 'string' ||
+      typeof name !== 'string' ||
+      typeof categoryId !== 'string' ||
+      typeof location !== 'string' ||
+      !code.trim() ||
+      !name.trim() ||
+      !categoryId.trim() ||
+      !location.trim()
+    ) {
+      return NextResponse.json(
+        { error: 'Kode, nama tool, kategori, dan lokasi rak wajib diisi dengan teks yang valid.' },
+        { status: 400 }
+      );
     }
 
-    const cleanCode = String(code).trim().toUpperCase();
-    const existing = await prisma.tool.findUnique({
-      where: { code: cleanCode },
-    });
+    const cleanCode = code.trim().toUpperCase();
+    const cleanCategoryId = categoryId.trim();
+
+    let stock = 1;
+    if (totalStock !== undefined && totalStock !== null && totalStock !== '') {
+      const parsedStock = parseStrictInt(totalStock);
+      if (parsedStock === null || parsedStock < 0 || parsedStock > MAX_TOOL_UNITS_CREATE) {
+        return NextResponse.json(
+          { error: `Jumlah stok awal wajib bilangan bulat antara 0 sampai ${MAX_TOOL_UNITS_CREATE}.` },
+          { status: 400 }
+        );
+      }
+      stock = parsedStock;
+    }
+
+    let parsedPrice = 0;
+    if (price !== undefined && price !== null && price !== '') {
+      const p = parseStrictInt(price);
+      if (p === null || p < 0 || p > INT4_MAX) {
+        return NextResponse.json(
+          { error: 'Harga satuan wajib bilangan bulat non-negatif.' },
+          { status: 400 }
+        );
+      }
+      parsedPrice = p;
+    }
+
+    let parsedMaxLife = 1200;
+    if (maxLifeMinutes !== undefined && maxLifeMinutes !== null && maxLifeMinutes !== '') {
+      const m = parseStrictInt(maxLifeMinutes);
+      if (m === null || m < 10 || m > INT4_MAX) {
+        return NextResponse.json(
+          { error: 'Umur pakai maksimal wajib bilangan bulat minimal 10 menit.' },
+          { status: 400 }
+        );
+      }
+      parsedMaxLife = m;
+    }
+
+    let parsedAlertPct = 15;
+    if (lifeAlertPercent !== undefined && lifeAlertPercent !== null && lifeAlertPercent !== '') {
+      const pct = parseStrictInt(lifeAlertPercent);
+      if (pct === null || pct < 5 || pct > 50) {
+        return NextResponse.json(
+          { error: 'Ambang peringatan umur pakai wajib antara 5% sampai 50%.' },
+          { status: 400 }
+        );
+      }
+      parsedAlertPct = pct;
+    }
+
+    const [existing, catExists] = await Promise.all([
+      prisma.tool.findUnique({ where: { code: cleanCode } }),
+      prisma.category.findUnique({ where: { id: cleanCategoryId }, select: { id: true } }),
+    ]);
 
     if (existing) {
-      return NextResponse.json({ error: `Kode tool "${cleanCode}" sudah terdaftar di sistem!` }, { status: 400 });
+      return NextResponse.json({ error: `Kode tool "${cleanCode}" sudah terdaftar di sistem.` }, { status: 400 });
     }
-
-    const stock = Math.max(0, parseInt(totalStock || '1', 10) || 0);
-    const parsedPrice = Math.max(0, parseInt(price ?? '0', 10) || 0);
-    const parsedMaxLife = Math.max(10, parseInt(maxLifeMinutes ?? '1200', 10) || 1200);
-    const parsedAlertPct = Math.min(50, Math.max(5, parseInt(lifeAlertPercent ?? '15', 10) || 15));
+    if (!catExists) {
+      return NextResponse.json({ error: 'Kategori yang dipilih tidak ditemukan.' }, { status: 400 });
+    }
 
     const result = await prisma.$transaction(async (tx) => {
       const tool = await tx.tool.create({
         data: {
           code: cleanCode,
           name: name.trim(),
-          categoryId,
-          specifications: specifications?.trim() || null,
-          unit: (unit || 'PCS').toUpperCase(),
+          categoryId: cleanCategoryId,
+          specifications: typeof specifications === 'string' && specifications.trim() ? specifications.trim() : null,
+          unit: (typeof unit === 'string' && unit.trim() ? unit.trim() : 'PCS').toUpperCase(),
           price: parsedPrice,
           maxLifeMinutes: parsedMaxLife,
           lifeAlertPercent: parsedAlertPct,
@@ -129,7 +192,7 @@ export async function POST(request: Request) {
           repairStock: 0,
           scrapStock: 0,
           location: location.trim(),
-          condition: condition || 'BAIK',
+          condition: typeof condition === 'string' && condition.trim() ? condition.trim() : 'BAIK',
           status: 'AKTIF',
         },
       });
@@ -156,6 +219,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ success: true, data: result.tool, units: result.units });
   } catch (err) {
-    return NextResponse.json({ error: 'Gagal menyimpan master tool: ' + String(err) }, { status: 500 });
+    console.error('[api/tools POST]', err);
+    return NextResponse.json({ error: 'Gagal menyimpan master tool baru.' }, { status: 500 });
   }
 }

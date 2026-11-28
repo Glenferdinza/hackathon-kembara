@@ -26,6 +26,7 @@ interface AvailableUnit {
   id: string;
   unitCode: string;
   supplierCode?: string | null;
+  notes?: string | null;
   remainingLifeMinutes: number;
   maxLifeMinutes: number;
   status: string;
@@ -110,24 +111,29 @@ export default function AdminRequestsQueuePage() {
   }, [loadRequestsData, showToast]);
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
     const init = async () => {
+      setLoading(true);
       try {
         const q = statusFilter ? `?status=${encodeURIComponent(statusFilter)}` : '';
-        const res = await fetch(`/api/loan-requests${q}`);
-        if (res.ok && active) {
-          const json = await res.json();
+        const res = await fetch(`/api/loan-requests${q}`, { signal: controller.signal });
+        if (res.ok) {
+          const json = await res.json().catch(() => ({}));
           setRequests(json.data || []);
+        } else {
+          const errJson = await res.json().catch(() => ({}));
+          showToast(errJson.error || 'Gagal memuat antrean request pinjam.', 'error');
         }
-      } catch {
-        if (active) showToast('Gagal memuat antrean request pinjam.', 'error');
+      } catch (err) {
+        if ((err as { name?: string })?.name === 'AbortError') return;
+        showToast('Gagal memuat antrean request pinjam.', 'error');
       } finally {
-        if (active) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     };
-    init();
+    void init();
     return () => {
-      active = false;
+      controller.abort();
     };
   }, [statusFilter, showToast]);
 
@@ -802,8 +808,14 @@ export default function AdminRequestsQueuePage() {
                               options={remainingPool.map((u) => ({
                                 value: u.unitCode,
                                 label: u.unitCode,
-                                subLabel: `${u.remainingLifeMinutes} mnt sisa${u.supplierCode ? ` · ${u.supplierCode}` : ''}`,
-                                searchText: `${u.unitCode} ${u.supplierCode || ''}`,
+                                subLabel: [
+                                  u.notes || '',
+                                  `${u.remainingLifeMinutes} mnt sisa`,
+                                  u.supplierCode || '',
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · '),
+                                searchText: `${u.unitCode} ${u.notes || ''} ${u.supplierCode || ''}`,
                               }))}
                             />
                           </div>
@@ -829,7 +841,8 @@ export default function AdminRequestsQueuePage() {
                                   className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-white border border-slate-300 font-mono text-[11px] font-bold text-slate-900"
                                 >
                                   <span>
-                                    {unitObj?.unitCode || uid} ({unitObj?.remainingLifeMinutes ?? '-'} mnt)
+                                    {unitObj?.unitCode || uid}
+                                    {unitObj?.notes ? ` · ${unitObj.notes}` : ''} ({unitObj?.remainingLifeMinutes ?? '-'} mnt)
                                   </span>
                                   <button
                                     type="button"

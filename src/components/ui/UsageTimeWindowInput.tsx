@@ -73,7 +73,7 @@ export function UsageTimeWindowInput({
             required={!isUnused}
             value={isUnused ? '' : startTime}
             onChange={(e) => onStartTimeChange(e.target.value)}
-            className="w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-300 rounded px-2.5 py-2 text-xs font-mono font-semibold text-slate-900 tabular-nums disabled:bg-slate-100 disabled:text-slate-500 focus:outline-none focus:border-[#1E40AF]"
+            className="w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-xs font-mono font-semibold text-slate-900 tabular-nums disabled:bg-slate-100 disabled:text-slate-500 focus:outline-none focus:border-[#1E40AF]"
           />
         </div>
         <div>
@@ -86,7 +86,7 @@ export function UsageTimeWindowInput({
             required={!isUnused}
             value={isUnused ? '' : endTime}
             onChange={(e) => onEndTimeChange(e.target.value)}
-            className="w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-300 rounded px-2.5 py-2 text-xs font-mono font-semibold text-slate-900 tabular-nums disabled:bg-slate-100 disabled:text-slate-500 focus:outline-none focus:border-[#1E40AF]"
+            className="w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-xs font-mono font-semibold text-slate-900 tabular-nums disabled:bg-slate-100 disabled:text-slate-500 focus:outline-none focus:border-[#1E40AF]"
           />
         </div>
       </div>

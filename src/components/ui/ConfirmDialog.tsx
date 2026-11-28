@@ -27,6 +27,7 @@ export function ConfirmDialogProvider({ children }: { children: React.ReactNode 
   });
 
   const resolverRef = useRef<((value: boolean) => void) | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
 
   const confirm = useCallback((optionsOrMessage: string | ConfirmDialogOptions): Promise<boolean> => {
     return new Promise((resolve) => {
@@ -69,6 +70,11 @@ export function ConfirmDialogProvider({ children }: { children: React.ReactNode 
   };
 
   useEffect(() => {
+    if (isOpen) {
+      window.setTimeout(() => {
+        dialogRef.current?.focus();
+      }, 0);
+    }
     const handleKeyDown = (e: KeyboardEvent) => {
       if (!isOpen) return;
       if (e.key === 'Escape') {
@@ -108,7 +114,9 @@ export function ConfirmDialogProvider({ children }: { children: React.ReactNode 
           onClick={handleCancel}
         >
           <div
-            className="bg-white rounded-lg border border-slate-200 shadow-2xl max-w-md w-full overflow-hidden animate-in zoom-in-95 duration-150"
+            ref={dialogRef}
+            tabIndex={-1}
+            className="bg-white rounded-xl border border-slate-200 shadow-2xl max-w-md w-full overflow-hidden animate-in zoom-in-95 duration-150 focus:outline-none"
             onClick={(e) => e.stopPropagation()}
             role="dialog"
             aria-modal="true"
@@ -137,14 +145,14 @@ export function ConfirmDialogProvider({ children }: { children: React.ReactNode 
               <button
                 type="button"
                 onClick={handleCancel}
-                className="px-3.5 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 rounded transition-colors cursor-pointer"
+                className="min-h-[42px] sm:min-h-0 px-3.5 py-2 sm:py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors cursor-pointer"
               >
                 {options.cancelText}
               </button>
               <button
                 type="button"
                 onClick={handleConfirm}
-                className={`px-4 py-1.5 text-xs font-semibold rounded transition-colors shadow-xs cursor-pointer ${badgeConfig.btnClass}`}
+                className={`min-h-[42px] sm:min-h-0 px-4 py-2 sm:py-1.5 text-xs font-semibold rounded-lg transition-colors shadow-xs cursor-pointer ${badgeConfig.btnClass}`}
               >
                 {options.confirmText}
               </button>

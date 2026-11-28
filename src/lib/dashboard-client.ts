@@ -181,6 +181,14 @@ export async function fetchHeaderSummary(forceRefresh = false): Promise<HeaderSu
   return req;
 }
 
+export const SUMMARY_REFRESH_EVENT = 'ypti-summary-refresh';
+
+function broadcastSummaryRefresh() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(SUMMARY_REFRESH_EVENT));
+  }
+}
+
 export function invalidateDashboardSummaryCache() {
   cachedData = null;
   cachedAt = 0;
@@ -188,12 +196,51 @@ export function invalidateDashboardSummaryCache() {
   cachedSummaryData = null;
   cachedSummaryAt = 0;
   inFlightSummaryPromise = null;
+  broadcastSummaryRefresh();
 }
 
 const AUTH_CACHE_TTL_MS = 20000;
 let cachedAuthUser: ActiveSessionUser | null = null;
 let cachedAuthAt = 0;
 let inFlightAuthPromise: Promise<ActiveSessionUser | null> | null = null;
+
+export interface AuthSessionStatusResult {
+  status: 'authenticated' | 'unauthenticated' | 'error';
+  user: ActiveSessionUser | null;
+}
+
+/**
+ * Checks `/api/auth` while distinguishing confirmed unauthenticated responses from transient network errors.
+ */
+export async function fetchAuthSessionStatus(
+  forceRefresh = false
+): Promise<AuthSessionStatusResult> {
+  const now = Date.now();
+  if (!forceRefresh && cachedAuthUser && now - cachedAuthAt < AUTH_CACHE_TTL_MS) {
+    return { status: 'authenticated', user: cachedAuthUser };
+  }
+
+  try {
+    const res = await fetch('/api/auth', { cache: 'no-store' });
+    if (res.status === 401 || res.status === 403) {
+      cachedAuthUser = null;
+      cachedAuthAt = 0;
+      return { status: 'unauthenticated', user: null };
+    }
+    if (!res.ok) {
+      return { status: 'error', user: cachedAuthUser };
+    }
+    const json = (await res.json()) as { user?: ActiveSessionUser | null };
+    const user = json.user ?? null;
+    cachedAuthUser = user;
+    cachedAuthAt = user ? Date.now() : 0;
+    return user
+      ? { status: 'authenticated', user }
+      : { status: 'unauthenticated', user: null };
+  } catch {
+    return { status: 'error', user: cachedAuthUser };
+  }
+}
 
 /**
  * Deduplicates `/api/auth` checks across AppShell route navigations and operator forms.
@@ -209,20 +256,8 @@ export async function fetchAuthSessionCached(
     return inFlightAuthPromise;
   }
 
-  const req = fetch('/api/auth')
-    .then(async (res) => {
-      if (!res.ok) {
-        cachedAuthUser = null;
-        cachedAuthAt = 0;
-        return null;
-      }
-      const json = (await res.json()) as { user?: ActiveSessionUser | null };
-      const user = json.user ?? null;
-      cachedAuthUser = user;
-      cachedAuthAt = user ? Date.now() : 0;
-      return user;
-    })
-    .catch(() => null)
+  const req = fetchAuthSessionStatus(forceRefresh)
+    .then((result) => result.user)
     .finally(() => {
       if (inFlightAuthPromise === req) {
         inFlightAuthPromise = null;
@@ -279,6 +314,7 @@ export function invalidateWaitingRequestsCountCache() {
   cachedWaitingReqCount = null;
   cachedWaitingReqAt = 0;
   inFlightWaitingReqPromise = null;
+  broadcastSummaryRefresh();
 }
 
 const OP_SUMMARY_TTL_MS = 12_000;
@@ -363,4 +399,5 @@ export function invalidateOperatorSummaryCache() {
   cachedOpCount = null;
   cachedOpCountAt = 0;
   inFlightOpCount = null;
+  broadcastSummaryRefresh();
 }

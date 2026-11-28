@@ -149,7 +149,13 @@ export default function OperatorHandoverPage() {
         if (pre && availableForHandover.some((i) => i.id === pre)) {
           setSelectedItemId(pre);
         } else if (availableForHandover.length > 0) {
-          setSelectedItemId((prev) => prev || availableForHandover[0].id);
+          setSelectedItemId((prev) =>
+            prev && availableForHandover.some((i) => i.id === prev)
+              ? prev
+              : availableForHandover[0].id
+          );
+        } else {
+          setSelectedItemId('');
         }
       }
     }
@@ -199,6 +205,7 @@ export default function OperatorHandoverPage() {
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     if (file.size > 5 * 1024 * 1024) {
       showToast('Ukuran foto mentah maksimal 5 MB.', 'error');
@@ -317,14 +324,14 @@ export default function OperatorHandoverPage() {
           </div>
           <Link
             href="/operator"
-            className="min-h-[44px] sm:min-h-0 inline-flex items-center px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded self-start sm:self-auto"
+            className="min-h-[44px] sm:min-h-0 inline-flex items-center px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg self-start sm:self-auto"
           >
             &larr; Kembali ke Menu Utama
           </Link>
         </div>
 
         {/* Formulir Pengalihan Shift */}
-        <div className="bg-white border border-slate-200 rounded p-3.5 sm:p-5 space-y-4">
+        <div className="bg-white border border-slate-200 rounded-xl p-3.5 sm:p-5 space-y-4">
           <h2 className="text-xs font-bold font-heading text-slate-900 uppercase tracking-wider pb-2 border-b border-slate-200">
             Formulir Serah Terima Shift
           </h2>
@@ -380,7 +387,7 @@ export default function OperatorHandoverPage() {
                 </div>
               </div>
 
-              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded space-y-2">
+              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
                 <UsageTimeWindowInput
                   startTime={startTime}
                   endTime={endTime}
@@ -425,7 +432,7 @@ export default function OperatorHandoverPage() {
                     value={conditionNotes}
                     onChange={(e) => setConditionNotes(e.target.value)}
                     placeholder="Contoh: Kondisi mata potong masih tajam, diletakkan di meja mesin Makino V33i"
-                    className="w-full bg-white border border-slate-300 rounded px-3 py-2 focus:outline-none focus:border-[#1E40AF]"
+                    className="w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:border-[#1E40AF]"
                   />
                 </div>
 
@@ -437,7 +444,7 @@ export default function OperatorHandoverPage() {
                     type="file"
                     accept="image/*"
                     onChange={handleFileChange}
-                    className="w-full bg-slate-50 border border-slate-300 rounded px-3 py-1.5 text-xs text-slate-700"
+                    className="w-full min-h-[44px] sm:min-h-0 bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 sm:py-1.5 text-xs text-slate-700"
                   />
                   {proofImageData && (
                     <div className="flex items-center gap-3 pt-1">
@@ -447,7 +454,7 @@ export default function OperatorHandoverPage() {
                         width={128}
                         height={96}
                         unoptimized
-                        className="h-12 w-16 object-cover rounded border border-slate-300"
+                        className="h-12 w-16 object-cover rounded-lg border border-slate-300"
                       />
                       <button
                         type="button"
@@ -465,7 +472,7 @@ export default function OperatorHandoverPage() {
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-5 py-2 font-bold font-heading text-white bg-[#1E40AF] hover:bg-blue-800 rounded transition-colors disabled:opacity-50 cursor-pointer uppercase tracking-wider"
+                  className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-5 py-2 font-bold font-heading text-white bg-[#1E40AF] hover:bg-blue-800 rounded-lg transition-colors disabled:opacity-50 cursor-pointer uppercase tracking-wider"
                 >
                   {submitting ? 'Mengirim ke Waiting List...' : 'Kirim Pengalihan ke Shift Berikutnya'}
                 </button>
@@ -475,7 +482,7 @@ export default function OperatorHandoverPage() {
         </div>
 
         {/* Tabel Riwayat Pengalihan Shift */}
-        <div className="bg-white border border-slate-200 rounded overflow-hidden">
+        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
           <div className="px-4 py-3 bg-slate-50 border-b border-slate-200">
             <h2 className="text-xs font-bold font-heading text-slate-900 uppercase tracking-wider">
               Riwayat Pengalihan Shift Terkait Anda
@@ -527,7 +534,7 @@ export default function OperatorHandoverPage() {
                         <button
                           type="button"
                           onClick={() => handleCancelHandover(h.id)}
-                          className="min-h-[40px] px-3 py-1.5 text-xs font-semibold text-[#991B1B] bg-white border border-slate-300 hover:bg-red-50 rounded cursor-pointer"
+                          className="min-h-[44px] sm:min-h-0 px-3 py-1.5 text-xs font-semibold text-[#991B1B] bg-white border border-slate-300 hover:bg-red-50 rounded-lg cursor-pointer"
                         >
                           Batalkan Pengalihan
                         </button>

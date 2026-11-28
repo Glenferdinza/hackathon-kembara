@@ -20,8 +20,10 @@ function pruneExpiredEntries(now: number): void {
 }
 
 export function extractClientIp(request: Request): string {
-  const cfIp = request.headers.get('cf-connecting-ip')?.trim();
-  if (cfIp) return cfIp;
+  if (process.env.TRUST_CLOUDFLARE_IP === 'true') {
+    const cfIp = request.headers.get('cf-connecting-ip')?.trim();
+    if (cfIp) return cfIp;
+  }
 
   const realIp = request.headers.get('x-real-ip')?.trim();
   if (realIp) return realIp;

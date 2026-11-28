@@ -96,6 +96,7 @@ function AdminDistributionContent({
 
   const handleVerifyAdminGate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (gateLoading) return;
     setGateError('');
     setGateLoading(true);
     try {
@@ -108,7 +109,7 @@ function AdminDistributionContent({
           password: gatePassword,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setGateError(data?.error || 'Verifikasi kredensial Admin gagal.');
         return;
@@ -125,6 +126,7 @@ function AdminDistributionContent({
 
   const handleGenerateExeLink = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (exeLoading) return;
     setExeError('');
     setExeLoading(true);
     try {
@@ -140,8 +142,12 @@ function AdminDistributionContent({
         }),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (res.status === 401 && gateToken) {
+          setGateToken('');
+          setGateError(data?.error || 'Sesi verifikasi Admin habis. Silakan masuk ulang.');
+        }
         setExeError(data?.error || 'Gagal menyiapkan tautan installer .exe.');
         return;
       }
@@ -167,7 +173,7 @@ function AdminDistributionContent({
 
   return (
     <div className="space-y-6">
-      <div className="bg-white border border-slate-200 rounded p-5 sm:p-6">
+      <div className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6">
         <div className="space-y-1.5">
           <div className="text-xs font-semibold uppercase tracking-wider text-[#1E40AF]">
             Distribusi Internal Admin PT YPTI
@@ -182,7 +188,7 @@ function AdminDistributionContent({
       </div>
 
       {!isUnlockedForAdmin ? (
-        <section className="max-w-md mx-auto bg-white border border-slate-200 rounded">
+        <section className="max-w-md mx-auto bg-white border border-slate-200 rounded-xl overflow-hidden">
           <div className="px-5 py-4 bg-slate-50 border-b border-slate-200 flex items-center gap-2.5">
             <KeyRound className="w-4 h-4 text-[#1E40AF]" />
             <h2 className="text-sm font-bold font-heading text-slate-900">
@@ -213,7 +219,7 @@ function AdminDistributionContent({
                 value={gateEmail}
                 onChange={(e) => setGateEmail(e.target.value.replace(/\s+/g, ''))}
                 placeholder="Masukkan username Admin atau Super Admin"
-                className="w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-300 rounded px-3 py-2 text-xs font-mono font-bold tabular-nums placeholder:font-sans placeholder:font-normal placeholder:text-slate-500 text-slate-900 focus:outline-none focus:border-[#1E40AF]"
+                className="w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs font-mono font-bold tabular-nums placeholder:font-sans placeholder:font-normal placeholder:text-slate-500 text-slate-900 focus:outline-none focus:border-[#1E40AF]"
               />
             </div>
 
@@ -230,7 +236,7 @@ function AdminDistributionContent({
             <button
               type="submit"
               disabled={gateLoading}
-              className="w-full min-h-[44px] sm:min-h-0 py-2.5 px-4 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 disabled:bg-slate-300 rounded transition-colors cursor-pointer"
+              className="w-full min-h-[44px] sm:min-h-0 py-2.5 px-4 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 disabled:bg-slate-300 rounded-lg transition-colors cursor-pointer"
             >
               {gateLoading ? 'Memverifikasi Kredensial...' : 'Verifikasi & Buka Distribusi Admin'}
             </button>
@@ -239,7 +245,7 @@ function AdminDistributionContent({
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
           {/* Panel 1: Installer Desktop Windows (.exe) */}
-          <section className="bg-white border border-slate-200 rounded flex flex-col">
+          <section className="bg-white border border-slate-200 rounded-xl flex flex-col overflow-hidden">
             <div className="px-5 py-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
                 <Monitor className="w-4 h-4 text-[#1E40AF]" />
@@ -300,7 +306,7 @@ function AdminDistributionContent({
                       <a
                         href={unlockedExe.downloadUrl}
                         download={unlockedExe.fileName}
-                        className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded transition-colors"
+                        className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-lg transition-colors"
                       >
                         <Download className="w-4 h-4 shrink-0" />
                         <span>Unduh {unlockedExe.fileName}</span>
@@ -309,7 +315,7 @@ function AdminDistributionContent({
                       <button
                         type="button"
                         disabled
-                        className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-slate-600 bg-slate-200 rounded cursor-not-allowed"
+                        className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-slate-600 bg-slate-200 rounded-lg cursor-not-allowed"
                       >
                         <Download className="w-4 h-4 shrink-0" />
                         <span>Installer .exe Belum Tersedia</span>
@@ -319,7 +325,7 @@ function AdminDistributionContent({
                     <button
                       type="button"
                       onClick={() => setUnlockedExe(null)}
-                      className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded cursor-pointer"
+                      className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg cursor-pointer"
                     >
                       <RefreshCw className="w-4 h-4 shrink-0" />
                       <span>Token Kedaluwarsa, Buat Ulang Tautan</span>
@@ -356,7 +362,7 @@ function AdminDistributionContent({
                       value={deviceName}
                       onChange={(e) => setDeviceName(e.target.value)}
                       placeholder="Contoh PC Loket Tool Room Shift 1"
-                      className="w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-300 rounded px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-[#1E40AF]"
+                      className="w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-[#1E40AF]"
                     />
                   </div>
 
@@ -370,14 +376,14 @@ function AdminDistributionContent({
                       value={notes}
                       onChange={(e) => setNotes(e.target.value)}
                       placeholder="Contoh Instalasi awal komputer loket utama"
-                      className="w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-300 rounded px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-[#1E40AF]"
+                      className="w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-[#1E40AF]"
                     />
                   </div>
 
                   <button
                     type="submit"
                     disabled={exeLoading}
-                    className="w-full min-h-[44px] inline-flex items-center justify-center px-4 py-2.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 disabled:bg-slate-300 rounded transition-colors cursor-pointer"
+                    className="w-full min-h-[44px] inline-flex items-center justify-center px-4 py-2.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 disabled:bg-slate-300 rounded-lg transition-colors cursor-pointer"
                   >
                     {exeLoading ? 'Menyiapkan Tautan Audit...' : 'Siapkan Tautan Unduh (.exe)'}
                   </button>
@@ -387,7 +393,7 @@ function AdminDistributionContent({
           </section>
 
           {/* Panel 2: Admin Web App (PWA) untuk HP / Tablet Admin */}
-          <section className="bg-white border border-slate-200 rounded flex flex-col">
+          <section className="bg-white border border-slate-200 rounded-xl flex flex-col overflow-hidden">
             <div className="px-5 py-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
                 <Smartphone className="w-4 h-4 text-[#1E40AF]" />
@@ -434,7 +440,7 @@ function AdminDistributionContent({
                     type="button"
                     onClick={handleInstallAdminPwa}
                     disabled={installingPwa}
-                    className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 disabled:bg-slate-300 rounded transition-colors cursor-pointer"
+                    className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 disabled:bg-slate-300 rounded-lg transition-colors cursor-pointer"
                   >
                     <Download className="w-4 h-4 shrink-0" />
                     <span>
@@ -442,7 +448,7 @@ function AdminDistributionContent({
                     </span>
                   </button>
                 ) : (
-                  <div className="w-full min-h-[44px] flex items-center justify-center px-4 py-2.5 text-center text-xs font-semibold text-slate-700 bg-slate-100 rounded">
+                  <div className="w-full min-h-[44px] flex items-center justify-center px-4 py-2.5 text-center text-xs font-semibold text-slate-700 bg-slate-100 rounded-lg">
                     Gunakan Menu Instalasi Browser dari Halaman Ini
                   </div>
                 )}
@@ -544,7 +550,7 @@ export default function AdminDownloadPage() {
 
         <Link
           href="/login?mode=admin"
-          className="px-3.5 py-2 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded transition-colors"
+          className="px-3.5 py-2 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-lg transition-colors"
         >
           Login Admin
         </Link>

@@ -107,7 +107,12 @@ export default function OperatorReturnPage() {
           const found = available.find((i) => i.id === pre);
           if (found) setQuantity(String(Math.max(1, found.quantity - (found.returnedQuantity || 0))));
         } else if (available.length > 0) {
-          setSelectedItemId((prev) => prev || available[0].id);
+          setSelectedItemId((prev) =>
+            prev && available.some((i) => i.id === prev) ? prev : available[0].id
+          );
+        } else {
+          setSelectedItemId('');
+          setQuantity('1');
         }
       }
 
@@ -191,7 +196,7 @@ export default function OperatorReturnPage() {
           notes,
         }),
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         showToast(json.error || 'Gagal mengajukan pengembalian.', 'error');
       } else {
@@ -200,6 +205,7 @@ export default function OperatorReturnPage() {
           'success'
         );
         setSelectedItemId('');
+        setQuantity('1');
         setStartTime('');
         setEndTime('');
         setIsUnused(false);
@@ -258,14 +264,14 @@ export default function OperatorReturnPage() {
           </div>
           <Link
             href="/operator"
-            className="min-h-[44px] sm:min-h-0 inline-flex items-center px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded self-start sm:self-auto"
+            className="min-h-[44px] sm:min-h-0 inline-flex items-center px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg self-start sm:self-auto"
           >
             &larr; Kembali ke Menu Utama
           </Link>
         </div>
 
         {/* Form Pengajuan Pengembalian */}
-        <div className="bg-white border border-slate-200 rounded p-3.5 sm:p-5 space-y-4">
+        <div className="bg-white border border-slate-200 rounded-xl p-3.5 sm:p-5 space-y-4">
           <h2 className="text-xs font-bold font-heading text-slate-900 uppercase tracking-wider pb-2 border-b border-slate-200">
             Formulir Pengembalian Alat ke Tool Room
           </h2>
@@ -288,7 +294,7 @@ export default function OperatorReturnPage() {
                     <button
                       type="button"
                       onClick={() => setIsScannerOpen(true)}
-                      className="inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-0 px-2.5 py-1.5 sm:py-1 text-xs sm:text-[11px] font-semibold text-[#1E40AF] bg-white border border-slate-300 hover:bg-slate-50 rounded cursor-pointer"
+                      className="inline-flex items-center gap-1.5 min-h-[38px] sm:min-h-0 px-2.5 py-1.5 sm:py-1 text-xs sm:text-[11px] font-semibold text-[#1E40AF] bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer"
                     >
                       <ScanBarcode className="w-3.5 h-3.5 shrink-0" />
                       <span>Scan Barcode Unit</span>
@@ -340,12 +346,12 @@ export default function OperatorReturnPage() {
                     disabled={maxReturnQty <= 1}
                     value={quantity}
                     onChange={(e) => setQuantity(e.target.value)}
-                    className="w-full bg-white border border-slate-300 rounded px-3 py-2 font-mono font-bold tabular-nums text-slate-900 disabled:bg-slate-100"
+                    className="w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-300 rounded-lg px-3 py-2 font-mono font-bold tabular-nums text-slate-900 disabled:bg-slate-100"
                   />
                 </div>
               </div>
 
-              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded">
+              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl">
                 <UsageTimeWindowInput
                   startTime={startTime}
                   endTime={endTime}
@@ -375,7 +381,7 @@ export default function OperatorReturnPage() {
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder="Contoh: Digunakan pada mesin CNC Makino, kondisi mata potong baik"
-                  className="w-full bg-white border border-slate-300 rounded px-3 py-2 text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#1E40AF]"
+                  className="w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#1E40AF]"
                 />
               </div>
 
@@ -383,7 +389,7 @@ export default function OperatorReturnPage() {
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-5 py-2 font-bold font-heading text-white bg-[#1E40AF] hover:bg-blue-800 rounded transition-colors disabled:opacity-50 cursor-pointer uppercase tracking-wider"
+                  className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-5 py-2 font-bold font-heading text-white bg-[#1E40AF] hover:bg-blue-800 rounded-lg transition-colors disabled:opacity-50 cursor-pointer uppercase tracking-wider"
                 >
                   {submitting ? 'Mengirim ke Loket...' : 'Kirim Pengajuan Pengembalian'}
                 </button>
@@ -393,7 +399,7 @@ export default function OperatorReturnPage() {
         </div>
 
         {/* Antrean & Riwayat Pengembalian Operator */}
-        <div className="bg-white border border-slate-200 rounded overflow-hidden">
+        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
           <div className="px-4 py-3 bg-slate-50 border-b border-slate-200">
             <h2 className="text-xs font-bold font-heading text-slate-900 uppercase tracking-wider">
               Status Pengembalian Anda ke Tool Room
@@ -451,7 +457,7 @@ export default function OperatorReturnPage() {
                       <button
                         type="button"
                         onClick={() => handleCancelReturn(rr.id, rr.requestNumber)}
-                        className="px-2.5 py-1 text-xs font-semibold text-[#991B1B] bg-white border border-slate-300 hover:bg-red-50 rounded cursor-pointer"
+                        className="min-h-[44px] sm:min-h-0 px-3 py-1.5 text-xs font-semibold text-[#991B1B] bg-white border border-slate-300 hover:bg-red-50 rounded-lg cursor-pointer"
                       >
                         Batalkan
                       </button>

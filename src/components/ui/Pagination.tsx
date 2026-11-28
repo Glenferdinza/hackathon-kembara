@@ -99,7 +99,7 @@ export function Pagination({
           onClick={() => onPageChange(p as number)}
           className={`${
             compact ? 'min-w-[34px] h-8' : 'min-w-[28px] h-7'
-          } px-2 flex items-center justify-center rounded text-xs transition-colors tabular-nums cursor-pointer ${
+          } px-2 flex items-center justify-center rounded-lg text-xs transition-colors tabular-nums cursor-pointer ${
             isCurrent
               ? 'bg-[#1E40AF] text-white font-bold'
               : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 hover:text-slate-900 font-medium'
@@ -136,7 +136,7 @@ export function Pagination({
                 const newSize = parseInt(e.target.value, 10);
                 onPageSizeChange(newSize);
               }}
-              className="px-2 py-1.5 sm:py-1 bg-white border border-slate-300 rounded text-xs font-semibold text-slate-800 focus:outline-none focus:border-[#1E40AF] cursor-pointer"
+              className="px-2 py-1.5 sm:py-1 bg-white border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 focus:outline-none focus:border-[#1E40AF] cursor-pointer"
             >
               {pageSizeOptions.map((opt) => (
                 <option key={opt} value={opt}>
@@ -157,7 +157,7 @@ export function Pagination({
             aria-label="Halaman Sebelumnya"
             disabled={currentPage <= 1}
             onClick={() => onPageChange(currentPage - 1)}
-            className="min-w-[34px] h-8 sm:min-w-[28px] sm:h-7 px-2 flex items-center justify-center rounded bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 disabled:opacity-35 disabled:cursor-not-allowed font-bold transition-colors cursor-pointer"
+            className="min-w-[34px] h-8 sm:min-w-[28px] sm:h-7 px-2 flex items-center justify-center rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 disabled:opacity-35 disabled:cursor-not-allowed font-bold transition-colors cursor-pointer"
           >
             &lt;
           </button>
@@ -175,7 +175,7 @@ export function Pagination({
             aria-label="Halaman Berikutnya"
             disabled={currentPage >= totalPages}
             onClick={() => onPageChange(currentPage + 1)}
-            className="min-w-[34px] h-8 sm:min-w-[28px] sm:h-7 px-2 flex items-center justify-center rounded bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 disabled:opacity-35 disabled:cursor-not-allowed font-bold transition-colors cursor-pointer"
+            className="min-w-[34px] h-8 sm:min-w-[28px] sm:h-7 px-2 flex items-center justify-center rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 disabled:opacity-35 disabled:cursor-not-allowed font-bold transition-colors cursor-pointer"
           >
             &gt;
           </button>
@@ -197,11 +197,11 @@ export function Pagination({
               max={totalPages}
               value={jumpPageInput}
               onChange={(e) => setJumpPageInput(e.target.value)}
-              className="w-14 h-8 sm:h-7 px-2 bg-white border border-slate-300 rounded text-center text-xs font-semibold text-slate-800 focus:outline-none focus:border-[#1E40AF] tabular-nums"
+              className="w-14 h-8 sm:h-7 px-2 bg-white border border-slate-300 rounded-lg text-center text-xs font-semibold text-slate-800 focus:outline-none focus:border-[#1E40AF] tabular-nums"
             />
             <button
               type="submit"
-              className="h-8 sm:h-7 px-2.5 bg-slate-800 hover:bg-slate-900 text-white font-semibold rounded text-xs transition-colors cursor-pointer"
+              className="h-8 sm:h-7 px-2.5 bg-slate-800 hover:bg-slate-900 text-white font-semibold rounded-lg text-xs transition-colors cursor-pointer"
             >
               Go
             </button>

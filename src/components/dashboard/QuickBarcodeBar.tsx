@@ -132,7 +132,7 @@ export function QuickBarcodeBar() {
   };
 
   return (
-    <div className="bg-white border border-slate-200 rounded p-3 space-y-2">
+    <div className="bg-white border border-slate-200 rounded-xl p-3.5 space-y-2.5">
       {/* Top Header Strip */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-2">
         <div className="flex items-center gap-2">
@@ -158,8 +158,8 @@ export function QuickBarcodeBar() {
                 handleScan();
               }
             }}
-            placeholder="Ketik 16 digit NIK / kode karyawan (EMP-0101), barcode unit (TOL-001-U01), atau kode barang..."
-            className="w-full bg-slate-50 border border-slate-200 rounded px-3 py-2 sm:py-1.5 text-xs text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#1E40AF] focus:bg-white transition-colors tabular-nums font-medium"
+            placeholder="Ketik 7 digit NIK / kode karyawan (EMP-0101), barcode unit (TOL-001-U01), atau kode barang..."
+            className="w-full min-h-[42px] sm:min-h-0 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 sm:py-1.5 text-xs text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#1E40AF] focus:bg-white transition-colors tabular-nums font-medium"
           />
         </div>
 
@@ -167,7 +167,7 @@ export function QuickBarcodeBar() {
           <button
             onClick={() => handleScan()}
             disabled={isScanning || !query.trim()}
-            className="flex-1 sm:flex-initial min-h-[42px] sm:min-h-0 px-3.5 py-2 sm:py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-[#1D4ED8] rounded transition-colors disabled:opacity-50 shrink-0 cursor-pointer"
+            className="flex-1 sm:flex-initial min-h-[42px] sm:min-h-0 px-3.5 py-2 sm:py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-lg transition-colors disabled:opacity-50 shrink-0 cursor-pointer"
           >
             {isScanning ? 'Mencari...' : 'Cari Data'}
           </button>
@@ -175,7 +175,7 @@ export function QuickBarcodeBar() {
           {result && (
             <button
               onClick={handleClear}
-              className="min-h-[42px] sm:min-h-0 px-3 sm:px-2.5 py-2 sm:py-1.5 text-xs font-medium text-slate-600 bg-white border border-slate-200 hover:bg-slate-50 rounded transition-colors cursor-pointer"
+              className="min-h-[42px] sm:min-h-0 px-3 sm:px-2.5 py-2 sm:py-1.5 text-xs font-medium text-slate-600 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors cursor-pointer"
             >
               Reset
             </button>

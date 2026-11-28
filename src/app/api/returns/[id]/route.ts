@@ -106,6 +106,8 @@ export async function PATCH(
         : undefined;
 
     const updated = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${id}))`;
+
       const ret = await tx.returnTransaction.findUnique({
         where: { id },
         include: {
@@ -116,7 +118,7 @@ export async function PATCH(
                 include: { tool: true, inventory: true, toolUnit: true },
               },
               returns: {
-                select: { id: true },
+                select: { id: true, condition: true, notes: true },
               },
               returnRequests: {
                 where: { returnTransactionId: id },
@@ -132,6 +134,16 @@ export async function PATCH(
 
       if (!ret) {
         throw new Error('Transaksi pengembalian tidak ditemukan.');
+      }
+
+      const lockCatalogIds = Array.from(
+        new Set([
+          ret.loanTransactionId,
+          ...ret.loanTransaction.items.map((it) => it.inventoryId || it.toolId || '').filter(Boolean),
+        ])
+      ).sort();
+      for (const lockId of lockCatalogIds) {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockId}))`;
       }
 
       const nextCondition = targetCondition || ret.condition;

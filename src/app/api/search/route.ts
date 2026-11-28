@@ -1,16 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { getSession } from '@/lib/auth';
+import { requireActiveSession } from '@/lib/auth';
 
 export async function GET(request: NextRequest) {
   try {
-    const session = await getSession();
-    if (!session || !session.id) {
-      return NextResponse.json({ error: 'Sesi autentikasi tidak valid.' }, { status: 401 });
-    }
-    if (session.role === 'OPERATOR') {
-      return NextResponse.json({ error: 'Akses ditolak.' }, { status: 403 });
-    }
+    const auth = await requireActiveSession(['SUPER_ADMIN', 'ADMIN']);
+    if (auth.response) return auth.response;
 
     const { searchParams } = new URL(request.url);
     const q = (searchParams.get('q') || '').trim();
@@ -167,7 +162,7 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     console.error('Error in global search API', error);
     return NextResponse.json(
-      { tools: [], inventories: [], employees: [], loans: [] },
+      { error: 'Gagal memproses pencarian global.', tools: [], inventories: [], employees: [], loans: [] },
       { status: 500 }
     );
   }

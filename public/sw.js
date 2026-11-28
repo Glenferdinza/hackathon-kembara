@@ -87,15 +87,25 @@ self.addEventListener('notificationclick', (event) => {
 
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
-      for (const client of clientList) {
-        if (client.url.startsWith(self.location.origin) && 'focus' in client) {
-          return client.focus().then((focusedClient) => {
+      const preferredClient =
+        clientList.find((c) => c.url.startsWith(self.location.origin) && c.focused) ||
+        clientList.find((c) => c.url.startsWith(self.location.origin) && 'focus' in c);
+
+      if (preferredClient) {
+        return preferredClient
+          .focus()
+          .then((focusedClient) => {
             if (focusedClient && 'navigate' in focusedClient) {
-              return focusedClient.navigate(targetUrl);
+              return focusedClient.navigate(targetUrl).catch(() =>
+                self.clients.openWindow ? self.clients.openWindow(targetUrl) : undefined
+              );
+            }
+            if (self.clients.openWindow) {
+              return self.clients.openWindow(targetUrl);
             }
             return focusedClient;
-          });
-        }
+          })
+          .catch(() => (self.clients.openWindow ? self.clients.openWindow(targetUrl) : undefined));
       }
       if (self.clients.openWindow) {
         return self.clients.openWindow(targetUrl);

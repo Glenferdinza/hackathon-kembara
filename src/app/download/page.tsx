@@ -24,7 +24,7 @@ function OperatorPwaContent() {
 
   return (
     <div className="space-y-6 max-w-2xl mx-auto w-full">
-      <div className="bg-white border border-slate-200 rounded p-5 sm:p-6">
+      <div className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6">
         <div className="space-y-1.5">
           <div className="text-xs font-semibold uppercase tracking-wider text-[#1E40AF]">
             Portal Mobile Produksi PT YPTI
@@ -38,7 +38,7 @@ function OperatorPwaContent() {
         </div>
       </div>
 
-      <section className="bg-white border border-slate-200 rounded flex flex-col">
+      <section className="bg-white border border-slate-200 rounded-xl flex flex-col overflow-hidden">
         <div className="px-4 sm:px-5 py-3.5 sm:py-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <Smartphone className="w-4 h-4 text-[#1E40AF]" />
@@ -90,19 +90,19 @@ function OperatorPwaContent() {
                 type="button"
                 onClick={handleInstallPwa}
                 disabled={installingPwa}
-                className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 disabled:bg-slate-300 rounded transition-colors cursor-pointer"
+                className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 disabled:bg-slate-300 rounded-lg transition-colors cursor-pointer"
               >
                 <Download className="w-4 h-4 shrink-0" />
                 <span>{installingPwa ? 'Memasang Aplikasi...' : 'Pasang Web App Operator Sekarang'}</span>
               </button>
             ) : (
-              <div className="w-full min-h-[44px] flex items-center justify-center px-4 py-2.5 text-center text-xs font-semibold text-slate-700 bg-slate-100 rounded">
+              <div className="w-full min-h-[44px] flex items-center justify-center px-4 py-2.5 text-center text-xs font-semibold text-slate-700 bg-slate-100 rounded-lg">
                 Gunakan Menu Instalasi Browser Anda (Chrome / Safari / Edge)
               </div>
             )}
 
             <p className="text-xs text-slate-600 text-center text-pretty">
-              Login menggunakan 16 digit NIK KTP karyawan produksi Anda setelah aplikasi terbuka.
+              Login menggunakan 7 digit NIK karyawan produksi Anda setelah aplikasi terbuka.
             </p>
           </div>
         </div>

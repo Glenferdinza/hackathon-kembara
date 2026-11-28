@@ -29,6 +29,7 @@ export function ImportExcelModal({ isOpen, onClose, onSuccess }: ImportExcelModa
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
 
     setSelectedFile(file);
@@ -46,7 +47,7 @@ export function ImportExcelModal({ isOpen, onClose, onSuccess }: ImportExcelModa
         body: formData,
       });
 
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         showToast(json.error || 'Gagal memproses file Excel', 'error');
       } else {
@@ -60,7 +61,7 @@ export function ImportExcelModal({ isOpen, onClose, onSuccess }: ImportExcelModa
   };
 
   const handleCommitImport = async () => {
-    if (!selectedFile) return;
+    if (!selectedFile || isCommitting) return;
 
     setIsCommitting(true);
     const formData = new FormData();
@@ -74,7 +75,7 @@ export function ImportExcelModal({ isOpen, onClose, onSuccess }: ImportExcelModa
         body: formData,
       });
 
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         showToast(json.error || 'Gagal mengimpor data ke database.', 'error');
       } else {
@@ -126,8 +127,9 @@ export function ImportExcelModal({ isOpen, onClose, onSuccess }: ImportExcelModa
           </div>
 
             <button
+              type="button"
               onClick={handleDownloadTemplate}
-              className="px-3 py-1.5 text-xs font-semibold text-[#1E40AF] bg-white border border-[#1E40AF] rounded hover:bg-blue-50 transition-colors shrink-0"
+              className="px-3 py-1.5 text-xs font-semibold text-[#1E40AF] bg-white border border-[#1E40AF] rounded hover:bg-blue-50 transition-colors shrink-0 cursor-pointer"
             >
               Unduh Template XLSX
             </button>
@@ -222,8 +224,10 @@ export function ImportExcelModal({ isOpen, onClose, onSuccess }: ImportExcelModa
         {/* Footer */}
         <div className="px-5 py-3 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2">
           <button
+            type="button"
+            disabled={isCommitting}
             onClick={onClose}
-            className="px-3.5 py-1.5 text-xs font-semibold text-slate-600 hover:text-slate-800 hover:bg-slate-200 rounded transition-colors"
+            className="px-3.5 py-1.5 text-xs font-semibold text-slate-600 hover:text-slate-800 hover:bg-slate-200 disabled:opacity-50 rounded transition-colors cursor-pointer"
           >
             Batal
           </button>

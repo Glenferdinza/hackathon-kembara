@@ -194,21 +194,42 @@ export async function POST(request: Request) {
           const totalUnitsForTool = await tx.toolUnit.count({ where: { toolId: tool.id } });
           if (totalUnitsForTool > 0) {
             let assignedUnits = [] as Array<{ id: string }>;
+            const rawUnitIds: string[] = Array.isArray(item.toolUnitIds)
+              ? item.toolUnitIds.map((idVal: unknown) => String(idVal || '').trim()).filter(Boolean)
+              : item.toolUnitId
+              ? [String(item.toolUnitId).trim()]
+              : [];
+            const explicitIds = Array.from(new Set(rawUnitIds));
 
-            if (item.toolUnitId) {
-              const specificUnit = await tx.toolUnit.findUnique({ where: { id: String(item.toolUnitId) } });
-              if (!specificUnit || specificUnit.toolId !== tool.id) {
-                throw new Error(`Unit barcode yang dipilih tidak sesuai dengan master "${tool.name}".`);
+            if (explicitIds.length > qty) {
+              throw new Error(
+                `Jumlah kode unit spesifik untuk "${tool.name}" (${explicitIds.length}) melebihi kuantitas pinjam (${qty}).`
+              );
+            }
+
+            if (explicitIds.length > 0) {
+              const specificUnits = await tx.toolUnit.findMany({
+                where: { id: { in: explicitIds } },
+                select: { id: true, toolId: true, unitCode: true, status: true },
+              });
+              if (specificUnits.length !== explicitIds.length) {
+                throw new Error(`Sebagian unit barcode yang dipilih untuk "${tool.name}" tidak ditemukan.`);
               }
-              if (specificUnit.status !== 'TERSEDIA') {
-                throw new Error(`Unit ${specificUnit.unitCode} berstatus ${specificUnit.status} dan tidak dapat dipinjam.`);
+              for (const su of specificUnits) {
+                if (su.toolId !== tool.id) {
+                  throw new Error(`Unit barcode ${su.unitCode} tidak sesuai dengan master "${tool.name}".`);
+                }
+                if (su.status !== 'TERSEDIA') {
+                  throw new Error(`Unit ${su.unitCode} berstatus ${su.status} dan tidak dapat dipinjam.`);
+                }
               }
-              assignedUnits = [{ id: specificUnit.id }];
-              if (qty > 1) {
+              assignedUnits = specificUnits.map((u) => ({ id: u.id }));
+
+              if (assignedUnits.length < qty) {
                 const extraUnits = await tx.toolUnit.findMany({
-                  where: { toolId: tool.id, status: 'TERSEDIA', id: { not: specificUnit.id } },
+                  where: { toolId: tool.id, status: 'TERSEDIA', id: { notIn: explicitIds } },
                   orderBy: { unitCode: 'asc' },
-                  take: qty - 1,
+                  take: qty - assignedUnits.length,
                   select: { id: true },
                 });
                 assignedUnits.push(...extraUnits);

@@ -18,7 +18,7 @@ const DEFAULT_CATEGORIES = [
 
 const DEFAULT_EMPLOYEES = [
   {
-    nik: '3404071504950001',
+    nik: '2600101',
     employeeCode: 'EMP-0101',
     name: 'Budi Santoso',
     role: 'Operator CNC Milling',
@@ -28,7 +28,7 @@ const DEFAULT_EMPLOYEES = [
     email: 'budi.santoso@ypti.co.id',
   },
   {
-    nik: '3404071806960002',
+    nik: '2600102',
     employeeCode: 'EMP-0102',
     name: 'Dian Pratama',
     role: 'Teknisi Mould Making',
@@ -38,7 +38,7 @@ const DEFAULT_EMPLOYEES = [
     email: 'dian.pratama@ypti.co.id',
   },
   {
-    nik: '3404072109940003',
+    nik: '2600103',
     employeeCode: 'EMP-0103',
     name: 'Eko Wahyudi',
     role: 'Quality Control Inspector',
@@ -48,7 +48,7 @@ const DEFAULT_EMPLOYEES = [
     email: 'eko.wahyudi@ypti.co.id',
   },
   {
-    nik: '3404070511970004',
+    nik: '2600104',
     employeeCode: 'EMP-0104',
     name: 'Rizky Ramadhan',
     role: 'Maintenance Engineer',
@@ -58,7 +58,7 @@ const DEFAULT_EMPLOYEES = [
     email: 'rizky.r@ypti.co.id',
   },
   {
-    nik: '3404072208990005',
+    nik: '2600105',
     employeeCode: 'EMP-0105',
     name: 'Siti Nurhaliza',
     role: 'CAD/CAM Programmer',
@@ -219,13 +219,13 @@ async function main() {
         });
         const hasLegacyOrMissingOperator = existingEmployees.some(
           (emp) =>
-            !/^\d{16}$/.test(emp.nik) ||
+            !/^\d{7}$/.test(emp.nik) ||
             !emp.user ||
             (emp.user.role === 'OPERATOR' && emp.user.email !== emp.nik)
         );
 
         if ((toolCount > 0 && toolUnitCount === 0) || hasLegacyOrMissingOperator) {
-          console.log('[VERCEL BUILD 2B] Menjalankan backfill v2 non-destruktif (NIK 16-digit, akun Operator, & ToolUnit)...');
+          console.log('[VERCEL BUILD 2B] Menjalankan backfill v2 non-destruktif (NIK 7-digit, akun Operator, & ToolUnit)...');
           runCommand('npx', ['tsx', 'prisma/backfill-v2.ts'], {
             ...childEnv,
             DATABASE_URL: pushUrl,
