@@ -1,5 +1,10 @@
 import type { NextConfig } from "next";
 
+const extraDevOrigins = (process.env.ALLOWED_DEV_ORIGINS || '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+
 const nextConfig: NextConfig = {
   /* config options here */
   poweredByHeader: false,
@@ -8,13 +13,7 @@ const nextConfig: NextConfig = {
   experimental: {
     agentUpgrade: 'security',
   },
-  allowedDevOrigins: [
-    'localhost',
-    '127.0.0.1',
-    '10.133.239.171',
-    '192.168.137.1',
-    '192.168.56.1',
-  ],
+  allowedDevOrigins: ['localhost', '127.0.0.1', ...extraDevOrigins],
   turbopack: {
     rules: {
       "*.css": {
@@ -25,6 +24,9 @@ const nextConfig: NextConfig = {
   },
   async headers() {
     const isProd = process.env.NODE_ENV === 'production';
+    const scriptSrc = isProd
+      ? "script-src 'self' 'unsafe-inline'"
+      : "script-src 'self' 'unsafe-inline' 'unsafe-eval'";
     const securityHeaders = [
       { key: 'X-Content-Type-Options', value: 'nosniff' },
       { key: 'X-Frame-Options', value: 'DENY' },
@@ -34,7 +36,7 @@ const nextConfig: NextConfig = {
         key: 'Content-Security-Policy',
         value: [
           "default-src 'self'",
-          "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+          scriptSrc,
           "style-src 'self' 'unsafe-inline'",
           "img-src 'self' data: blob:",
           "font-src 'self' data:",

@@ -17,6 +17,7 @@ import { downloadStickersAsPng } from '@/lib/sticker-png';
 import {
   buildTsplCommandsForUnits,
   computeTsplBarcodeGeometry,
+  findOverflowingUnitCodes,
   getInkProfileParams,
   resolveDefaultInkProfile,
   THERMAL_LABEL_PRESETS,
@@ -374,6 +375,10 @@ function BarcodeStickerModalContent({
   const effectiveInkProfile: ThermalInkProfile =
     inkProfileChoice === 'AUTO' ? resolveDefaultInkProfile(activePreset) : inkProfileChoice;
   const inkParams = getInkProfileParams(effectiveInkProfile);
+  const overflowingCodes = React.useMemo(
+    () => findOverflowingUnitCodes(units, activePreset),
+    [units, activePreset]
+  );
 
   const handleDownloadPng = async () => {
     if (units.length === 0) return;
@@ -706,6 +711,18 @@ function BarcodeStickerModalContent({
                 {activePreset.widthMm < 40 &&
                   ' Label <40mm dikunci ke dot 203 DPI + mode Anti-Bold; bila driver Windows masih terlalu pekat, pilih "Ekstra Tipis -36%", matikan Dithering/Halftone di Printing Preferences, atau pakai Raw TSPL.'}
               </p>
+            )}
+
+            {isThermalMode && overflowingCodes.length > 0 && (
+              <div
+                role="status"
+                className="px-3 py-1.5 rounded border border-amber-200 bg-[#FFFBEB] text-[11px] font-medium text-[#92400E]"
+              >
+                {overflowingCodes.length} kode unit ({overflowingCodes.slice(0, 2).join(', ')}
+                {overflowingCodes.length > 2 ? ', ...' : ''}) terlalu panjang untuk{' '}
+                {activePreset.widthMm}x{activePreset.heightMm}mm sehingga quiet zone menyempit.
+                Gunakan roll &ge;30 mm atau pendekkan kode (&le;12 karakter) agar scan tetap optimal.
+              </div>
             )}
 
             {feedback && (

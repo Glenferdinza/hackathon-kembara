@@ -13,6 +13,7 @@ import {
 import {
   buildTsplCommandsForUnits,
   computeTsplBarcodeGeometry,
+  findOverflowingUnitCodes,
   sanitizeTsplText,
   THERMAL_LABEL_PRESETS,
 } from '../src/lib/tspl-label';
@@ -443,6 +444,21 @@ assert.ok(negQuiet && negQuiet.quietZoneModules === 0);
       `TSPL barcode dots must fit inside ${preset.key} (${geom.xDots}+${geom.barTotalDots} <= ${geom.widthDots})`
     );
   }
+
+  assert.deepEqual(
+    findOverflowingUnitCodes(
+      [{ unitCode: 'TOL-001-U01' }, { unitCode: 'ENDMILL-CARBIDE-16MM-U01' }],
+      THERMAL_LABEL_PRESETS['25x15']
+    ),
+    ['ENDMILL-CARBIDE-16MM-U01']
+  );
+  assert.deepEqual(
+    findOverflowingUnitCodes(
+      [{ unitCode: 'TOL-001-U01' }, { unitCode: 'ENDMILL-CARBIDE-16MM-U01' }],
+      THERMAL_LABEL_PRESETS['40x25']
+    ),
+    []
+  );
 }
 
 // ---------------------------------------------------------------------------

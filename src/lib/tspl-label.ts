@@ -250,6 +250,27 @@ export function computeTsplBarcodeGeometry(
 }
 
 /**
+ * Mengembalikan daftar `unitCode` yang lebar batangnya menyisakan kurang dari 1 mm (8 dots)
+ * quiet zone di tiap sisi pada preset ukuran thermal tertentu.
+ */
+export function findOverflowingUnitCodes(
+  units: readonly Pick<TsplPrintableUnit, 'unitCode'>[],
+  preset: ThermalLabelPreset
+): string[] {
+  const minQuietDotsPerSide = THERMAL_DOTS_PER_MM; // min 1 mm (8 dots) per sisi
+  const overflow: string[] = [];
+  for (const u of units) {
+    const clean = sanitizeTsplText(u.unitCode.trim().toUpperCase(), 36);
+    if (!clean) continue;
+    const geom = computeTsplBarcodeGeometry(clean, preset);
+    if (geom.barTotalDots > geom.widthDots - minQuietDotsPerSide * 2) {
+      overflow.push(clean);
+    }
+  }
+  return overflow;
+}
+
+/**
  * Membangun array perintah TSPL siap kirim ke `qz.print(config, commands)`
  * untuk printer thermal label 203 DPI (Xprinter XP-D4601B).
  */
