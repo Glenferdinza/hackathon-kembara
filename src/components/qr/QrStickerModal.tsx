@@ -16,16 +16,22 @@ import {
 import { downloadStickersAsPng } from '@/lib/sticker-png';
 import {
   buildTsplCommandsForUnits,
+  computeTsplBarcodeGeometry,
+  getInkProfileParams,
+  resolveDefaultInkProfile,
   THERMAL_LABEL_PRESETS,
+  type ThermalInkProfile,
   type ThermalLabelSizeKey,
 } from '@/lib/tspl-label';
 
 export type BarcodeStickerLayout = 'RINGKAS' | 'STANDAR';
 export type PrintTargetMode = 'A4_GRID' | 'THERMAL_DRIVER' | 'QZ_TRAY';
+export type InkProfileChoice = 'AUTO' | ThermalInkProfile;
 
 const LS_PRINT_MODE_KEY = 'ypti_print_target_mode';
 const LS_LABEL_SIZE_KEY = 'ypti_print_label_size';
 const LS_QZ_PRINTER_KEY = 'ypti_qz_printer_name';
+const LS_INK_PROFILE_KEY = 'ypti_thermal_ink_profile';
 
 export interface PrintableToolUnit {
   id: string;
@@ -78,6 +84,12 @@ function BarcodeStickerModalContent({
   const [labelSize, setLabelSize] = useState<ThermalLabelSizeKey>(() => {
     const stored = readStoredPref(LS_LABEL_SIZE_KEY, '40x25') as ThermalLabelSizeKey;
     return stored in THERMAL_LABEL_PRESETS ? stored : '40x25';
+  });
+  const [inkProfileChoice, setInkProfileChoice] = useState<InkProfileChoice>(() => {
+    const stored = readStoredPref(LS_INK_PROFILE_KEY, 'AUTO');
+    return stored === 'NORMAL' || stored === 'THIN' || stored === 'EXTRA_THIN'
+      ? stored
+      : 'AUTO';
   });
   const [printerName, setPrinterName] = useState<string>(() =>
     readStoredPref(LS_QZ_PRINTER_KEY, 'XP-D4601B')
@@ -325,6 +337,11 @@ function BarcodeStickerModalContent({
     writeStoredPref(LS_LABEL_SIZE_KEY, nextSize);
   };
 
+  const handleChangeInkProfile = (nextChoice: InkProfileChoice) => {
+    setInkProfileChoice(nextChoice);
+    writeStoredPref(LS_INK_PROFILE_KEY, nextChoice);
+  };
+
   const handleSelectPrinter = (printer: DiscoveredPrinter) => {
     setPrinterName(printer.name);
     writeStoredPref(LS_QZ_PRINTER_KEY, printer.name);
@@ -353,6 +370,11 @@ function BarcodeStickerModalContent({
     writeStoredPref(LS_QZ_PRINTER_KEY, val);
   };
 
+  const activePreset = THERMAL_LABEL_PRESETS[labelSize];
+  const effectiveInkProfile: ThermalInkProfile =
+    inkProfileChoice === 'AUTO' ? resolveDefaultInkProfile(activePreset) : inkProfileChoice;
+  const inkParams = getInkProfileParams(effectiveInkProfile);
+
   const handleDownloadPng = async () => {
     if (units.length === 0) return;
     setDownloadingPng(true);
@@ -363,6 +385,7 @@ function BarcodeStickerModalContent({
         toolCode,
         toolName,
         presetKey: labelSize,
+        inkProfile: effectiveInkProfile,
       });
       setFeedback({
         text: `Berhasil mengunduh stiker PNG (${savedName}).`,
@@ -411,6 +434,7 @@ function BarcodeStickerModalContent({
         units: targetUnits,
         toolName,
         presetKey: labelSize,
+        inkProfile: effectiveInkProfile,
       });
 
       await qz.print(config, commands);
@@ -428,8 +452,6 @@ function BarcodeStickerModalContent({
       setActionBusy(false);
     }
   };
-
-  const activePreset = THERMAL_LABEL_PRESETS[labelSize];
 
   const handlePrintDriverOrElectron = async () => {
     if (typeof window === 'undefined' || units.length === 0) return;
@@ -633,21 +655,42 @@ function BarcodeStickerModalContent({
                   </button>
                 </div>
               ) : (
-                <div className="flex items-center gap-2 w-full sm:w-auto sm:min-w-[210px]">
-                  <label className="text-[11px] font-semibold text-slate-700 whitespace-nowrap">
-                    Ukuran Roll
-                  </label>
-                  <select
-                    value={labelSize}
-                    onChange={(e) => handleChangeLabelSize(e.target.value as ThermalLabelSizeKey)}
-                    className="flex-1 min-w-0 bg-white border border-slate-300 rounded px-2 py-1 text-xs font-medium text-slate-900 focus:outline-none focus:border-[#1E40AF]"
-                  >
-                    {Object.values(THERMAL_LABEL_PRESETS).map((preset) => (
-                      <option key={preset.key} value={preset.key}>
-                        {preset.label}
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
+                  <div className="flex items-center gap-2 min-w-0 sm:min-w-[205px]">
+                    <label className="text-[11px] font-semibold text-slate-700 whitespace-nowrap">
+                      Ukuran Roll
+                    </label>
+                    <select
+                      value={labelSize}
+                      onChange={(e) => handleChangeLabelSize(e.target.value as ThermalLabelSizeKey)}
+                      className="flex-1 min-w-0 bg-white border border-slate-300 rounded px-2 py-1 text-xs font-medium text-slate-900 focus:outline-none focus:border-[#1E40AF]"
+                    >
+                      {Object.values(THERMAL_LABEL_PRESETS).map((preset) => (
+                        <option key={preset.key} value={preset.key}>
+                          {preset.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <label className="text-[11px] font-semibold text-slate-700 whitespace-nowrap">
+                      Tinta Thermal
+                    </label>
+                    <select
+                      value={inkProfileChoice}
+                      onChange={(e) => handleChangeInkProfile(e.target.value as InkProfileChoice)}
+                      className="flex-1 min-w-0 bg-white border border-slate-300 rounded px-2 py-1 text-xs font-medium text-slate-900 focus:outline-none focus:border-[#1E40AF]"
+                    >
+                      <option value="AUTO">
+                        {activePreset.widthMm < 40
+                          ? 'Otomatis (Tipis -25% Anti-Bold)'
+                          : 'Otomatis (Normal Standar)'}
                       </option>
-                    ))}
-                  </select>
+                      <option value="THIN">Tipis -25% (Anti-Bold Label Kecil)</option>
+                      <option value="EXTRA_THIN">Ekstra Tipis -36% (Tinta Sangat Pekat)</option>
+                      <option value="NORMAL">Normal 0% (Standar)</option>
+                    </select>
+                  </div>
                 </div>
               )}
             </div>
@@ -660,6 +703,8 @@ function BarcodeStickerModalContent({
                 </strong>{' '}
                 skala <strong className="text-slate-900">100%</strong>, atau klik{' '}
                 <strong className="text-slate-900">Unduh PNG</strong>.
+                {activePreset.widthMm < 40 &&
+                  ' Label <40mm dikunci ke dot 203 DPI + mode Anti-Bold; bila driver Windows masih terlalu pekat, pilih "Ekstra Tipis -36%", matikan Dithering/Halftone di Printing Preferences, atau pakai Raw TSPL.'}
               </p>
             )}
 
@@ -689,29 +734,72 @@ function BarcodeStickerModalContent({
               className="flex flex-wrap justify-center gap-3 print:block print:p-0"
             >
               {units.map((u) => {
+                const isSmallRoll = activePreset.widthMm < 40;
                 const isCompactRoll = activePreset.heightMm <= 16;
                 const isNarrowRoll = activePreset.widthMm <= 28;
                 const isShortRoll = activePreset.heightMm <= 21;
                 const isLargeRoll = activePreset.heightMm >= 38;
-                const quietZones = isNarrowRoll ? 6 : 10;
-                const svgHeightClass = isCompactRoll
-                  ? isNarrowRoll
-                    ? 'w-full h-6'
-                    : 'w-full h-7'
-                  : isLargeRoll
+
+                if (isSmallRoll) {
+                  const geom = computeTsplBarcodeGeometry(u.unitCode, activePreset);
+                  const maxBarcodeMm = activePreset.widthMm - 1.6;
+                  const fitsDotLocked = geom.barWidthMm <= maxBarcodeMm;
+                  const barWidthMm = fitsDotLocked ? geom.barWidthMm : maxBarcodeMm;
+                  const leftMm = fitsDotLocked
+                    ? geom.leftOffsetMm
+                    : Number(((activePreset.widthMm - barWidthMm) / 2).toFixed(3));
+                  const barHeightMm = isCompactRoll
+                    ? 8.5
+                    : activePreset.includeTitle
+                    ? 8.0
+                    : 9.5;
+
+                  return (
+                    <div
+                      key={u.id}
+                      style={{
+                        width: `${activePreset.widthMm}mm`,
+                        height: `${activePreset.heightMm}mm`,
+                      }}
+                      className="ypti-thermal-label bg-white border border-slate-300 flex flex-col items-start justify-center overflow-hidden break-after-page print:border-0 px-0 py-0.5"
+                    >
+                      {activePreset.includeTitle && (
+                        <div className="w-full px-1 text-center font-medium text-[6.5px] text-slate-950 truncate leading-tight">
+                          {toolName}
+                        </div>
+                      )}
+                      <div className="w-full flex-1 flex flex-col items-start justify-center min-h-0">
+                        <Code128Svg
+                          value={u.unitCode}
+                          barHeight={72}
+                          quietZoneModules={0}
+                          barWidthReduction={inkParams.barWidthReduction}
+                          className="block"
+                          style={{
+                            width: `${barWidthMm}mm`,
+                            height: `${barHeightMm}mm`,
+                            marginLeft: `${leftMm}mm`,
+                          }}
+                          ariaLabel={`Barcode ${u.unitCode}`}
+                        />
+                        <div
+                          className={`w-full mt-0.5 font-mono font-medium text-slate-950 leading-none text-center ${
+                            isNarrowRoll ? 'text-[7px] tracking-normal' : 'text-[8px] tracking-wide'
+                          }`}
+                        >
+                          {u.unitCode}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                }
+
+                const svgHeightClass = isLargeRoll
                   ? 'w-full h-12'
                   : isShortRoll
                   ? 'w-full h-8'
                   : 'w-full h-9';
-                const barPixelHeight = isCompactRoll
-                  ? isNarrowRoll
-                    ? 24
-                    : 30
-                  : isLargeRoll
-                  ? 48
-                  : isShortRoll
-                  ? 32
-                  : 38;
+                const barPixelHeight = isLargeRoll ? 48 : isShortRoll ? 32 : 38;
 
                 return (
                   <div
@@ -720,9 +808,7 @@ function BarcodeStickerModalContent({
                       width: `${activePreset.widthMm}mm`,
                       height: `${activePreset.heightMm}mm`,
                     }}
-                    className={`ypti-thermal-label bg-white border border-slate-300 flex flex-col items-center justify-center overflow-hidden break-after-page print:border-0 ${
-                      isNarrowRoll ? 'px-1 py-0.5' : 'px-1.5 py-1'
-                    }`}
+                    className="ypti-thermal-label bg-white border border-slate-300 flex flex-col items-center justify-center overflow-hidden break-after-page print:border-0 px-1.5 py-1"
                   >
                     {activePreset.includeTitle && (
                       <div
@@ -746,19 +832,14 @@ function BarcodeStickerModalContent({
                       <Code128Svg
                         value={u.unitCode}
                         barHeight={barPixelHeight}
-                        quietZoneModules={quietZones}
+                        quietZoneModules={10}
+                        barWidthReduction={inkParams.barWidthReduction}
                         className={svgHeightClass}
                         ariaLabel={`Barcode ${u.unitCode}`}
                       />
                       <div
                         className={`mt-0.5 font-mono font-bold text-slate-950 tracking-wider leading-none text-center ${
-                          isCompactRoll
-                            ? isNarrowRoll
-                              ? 'text-[7px] tracking-normal'
-                              : 'text-[8px]'
-                            : isLargeRoll
-                            ? 'text-[10px]'
-                            : 'text-[9px]'
+                          isLargeRoll ? 'text-[10px]' : 'text-[9px]'
                         }`}
                       >
                         {u.unitCode}

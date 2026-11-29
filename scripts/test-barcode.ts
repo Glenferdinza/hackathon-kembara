@@ -129,6 +129,40 @@ assert.ok(infQuiet && Number.isFinite(infQuiet.totalModules) && infQuiet.quietZo
 const negQuiet = encodeCode128('TOL-001-U01', -5);
 assert.ok(negQuiet && negQuiet.quietZoneModules === 0);
 
+// 2b. Verify Bar Width Reduction (anti-bold thermal ink compensation) decodes cleanly
+// even under simulated physical thermal ink spread / bleed (+0.32 module bloat on bars)
+{
+  const supersample = 25; // 25 subpixels per module
+  const enc = encodeCode128('TOL-001-U01', 10);
+  if (enc) {
+    for (const trimRatio of [0.25, 0.36]) {
+      for (const simulatedThermalBleed of [0, 0.32]) {
+        const bitWidth: number = enc.totalModules * supersample;
+        const bitRow = new ZXing.BitArray(bitWidth);
+        for (const bar of enc.bars) {
+          const trimmedW = Math.max(0.45, bar.width - trimRatio);
+          const startM = bar.x + (bar.width - trimmedW) / 2;
+          const printedW = trimmedW + simulatedThermalBleed;
+          const startPx = Math.max(0, Math.round((startM - simulatedThermalBleed / 2) * supersample));
+          const endPx = Math.min(
+            bitWidth,
+            Math.round((startM + printedW - simulatedThermalBleed / 2) * supersample)
+          );
+          for (let x = startPx; x < endPx; x++) {
+            bitRow.set(x);
+          }
+        }
+        const decodedText = String(reader.decodeRow(0, bitRow, null).getText());
+        assert.equal(
+          decodedText,
+          'TOL-001-U01',
+          `Failed ZXing decode with trim=${trimRatio}, bleed=${simulatedThermalBleed}`
+        );
+      }
+    }
+  }
+}
+
 // ---------------------------------------------------------------------------
 // 3. Global USB Keyboard-Wedge Scanner Engine Edge Cases
 // ---------------------------------------------------------------------------
@@ -340,7 +374,7 @@ assert.ok(negQuiet && negQuiet.quietZoneModules === 0);
   assert.ok(joined40x25.includes('"TOL-001-4F-01"'));
   assert.ok(joined40x25.includes('"TOL-001-2F-01"'));
 
-  // 25x15 (Super Mini) & 33x15 (Mini): MUST omit TEXT title so barcode keeps maximum scannable space
+  // 25x15 (Super Mini) & 33x15 (Mini): MUST omit TEXT title & default to low thermal DENSITY 6 (anti-bold)
   const cmd25x15 = buildTsplCommandsForUnits({
     units: testUnits,
     toolName: 'Endmill Carbide D6',
@@ -348,8 +382,20 @@ assert.ok(negQuiet && negQuiet.quietZoneModules === 0);
   });
   const joined25x15 = cmd25x15.join('');
   assert.ok(joined25x15.includes('SIZE 25 mm, 15 mm\r\n'));
+  assert.ok(joined25x15.includes('DENSITY 6\r\n'));
+  assert.ok(joined25x15.includes('SPEED 3\r\n'));
   assert.equal(joined25x15.includes('TEXT '), false);
   assert.ok(joined25x15.includes('"TOL-001-4F-01"'));
+
+  const cmd25x15ExtraThin = buildTsplCommandsForUnits({
+    units: testUnits,
+    toolName: 'Endmill Carbide D6',
+    presetKey: '25x15',
+    inkProfile: 'EXTRA_THIN',
+  });
+  assert.ok(cmd25x15ExtraThin.join('').includes('DENSITY 4\r\n'));
+
+  assert.ok(joined40x25.includes('DENSITY 8\r\n'));
 
   const cmd33x15 = buildTsplCommandsForUnits({
     units: testUnits,
@@ -390,14 +436,17 @@ assert.ok(negQuiet && negQuiet.quietZoneModules === 0);
   for (const preset of Object.values(THERMAL_LABEL_PRESETS)) {
     const geom = computeTsplBarcodeGeometry('TOL-001-4F-01', preset);
     assert.ok(
-      geom.xDots >= 8 && geom.xDots + geom.barTotalDots <= geom.widthDots - 8,
+      geom.xDots >= 8 &&
+        geom.xDots + geom.barTotalDots <= geom.widthDots - 8 &&
+        geom.barWidthMm > 0 &&
+        geom.leftOffsetMm >= 1,
       `TSPL barcode dots must fit inside ${preset.key} (${geom.xDots}+${geom.barTotalDots} <= ${geom.widthDots})`
     );
   }
 }
 
 // ---------------------------------------------------------------------------
-// 5. Printer Discovery Status Mapping & PNG Sticker Sheet Sizing
+// 5. Printer Discovery Status Mapping & PNG Sticker Sheet Sizing (24 px/mm = 3x 203 DPI)
 // ---------------------------------------------------------------------------
 {
   assert.equal(normalizeQzStatusText('OK'), 'READY');
@@ -431,17 +480,17 @@ assert.ok(negQuiet && negQuiet.quietZoneModules === 0);
 
   const singlePng = computeStickerPngDimensions({ presetKey: '40x25', count: 1 });
   assert.equal(singlePng.cols, 1);
-  assert.equal(singlePng.canvasWidthPx, 480);
-  assert.equal(singlePng.canvasHeightPx, 300);
+  assert.equal(singlePng.canvasWidthPx, 960);
+  assert.equal(singlePng.canvasHeightPx, 600);
 
   const miniPng = computeStickerPngDimensions({ presetKey: '25x15', count: 1 });
-  assert.equal(miniPng.canvasWidthPx, 300);
-  assert.equal(miniPng.canvasHeightPx, 180);
+  assert.equal(miniPng.canvasWidthPx, 600);
+  assert.equal(miniPng.canvasHeightPx, 360);
 
   const sheetPng = computeStickerPngDimensions({ presetKey: '40x25', count: 5 });
   assert.equal(sheetPng.cols, 3);
   assert.equal(sheetPng.rows, 2);
-  assert.ok(sheetPng.canvasWidthPx > 480 * 3);
+  assert.ok(sheetPng.canvasWidthPx > 960 * 3);
 }
 
 console.log(

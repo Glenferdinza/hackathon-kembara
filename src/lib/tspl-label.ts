@@ -37,7 +37,7 @@ export const THERMAL_LABEL_PRESETS: Record<ThermalLabelSizeKey, ThermalLabelPres
     includeNotes: false,
     maxTitleChars: 0,
     maxNotesChars: 0,
-    barcodeHeightDots: 52,
+    barcodeHeightDots: 64,
     titleFont: '1',
   },
   '30x15': {
@@ -50,7 +50,7 @@ export const THERMAL_LABEL_PRESETS: Record<ThermalLabelSizeKey, ThermalLabelPres
     includeNotes: false,
     maxTitleChars: 0,
     maxNotesChars: 0,
-    barcodeHeightDots: 54,
+    barcodeHeightDots: 66,
     titleFont: '1',
   },
   '33x15': {
@@ -63,7 +63,7 @@ export const THERMAL_LABEL_PRESETS: Record<ThermalLabelSizeKey, ThermalLabelPres
     includeNotes: false,
     maxTitleChars: 0,
     maxNotesChars: 0,
-    barcodeHeightDots: 56,
+    barcodeHeightDots: 66,
     titleFont: '1',
   },
   '30x20': {
@@ -161,6 +161,30 @@ export const THERMAL_LABEL_PRESETS: Record<ThermalLabelSizeKey, ThermalLabelPres
 
 export const THERMAL_DOTS_PER_MM = 8; // Standar Xprinter XP-D4601B = 203 DPI
 
+export type ThermalInkProfile = 'NORMAL' | 'THIN' | 'EXTRA_THIN';
+
+export interface ThermalInkProfileParams {
+  barWidthReduction: number;
+  density: number;
+  speed: number;
+}
+
+export function resolveDefaultInkProfile(preset: ThermalLabelPreset): ThermalInkProfile {
+  return preset.widthMm < 40 ? 'THIN' : 'NORMAL';
+}
+
+export function getInkProfileParams(profile: ThermalInkProfile): ThermalInkProfileParams {
+  switch (profile) {
+    case 'EXTRA_THIN':
+      return { barWidthReduction: 0.36, density: 4, speed: 3 };
+    case 'THIN':
+      return { barWidthReduction: 0.25, density: 6, speed: 3 };
+    case 'NORMAL':
+    default:
+      return { barWidthReduction: 0, density: 8, speed: 3 };
+  }
+}
+
 export interface TsplPrintableUnit {
   unitCode: string;
   notes?: string | null;
@@ -173,6 +197,8 @@ export interface TsplBarcodeGeometry {
   narrow: 1 | 2;
   barTotalDots: number;
   xDots: number;
+  barWidthMm: number;
+  leftOffsetMm: number;
 }
 
 /**
@@ -218,6 +244,8 @@ export function computeTsplBarcodeGeometry(
     narrow,
     barTotalDots,
     xDots,
+    barWidthMm: barTotalDots / THERMAL_DOTS_PER_MM,
+    leftOffsetMm: xDots / THERMAL_DOTS_PER_MM,
   };
 }
 
@@ -229,8 +257,11 @@ export function buildTsplCommandsForUnits(params: {
   units: TsplPrintableUnit[];
   toolName: string;
   presetKey: ThermalLabelSizeKey;
+  inkProfile?: ThermalInkProfile;
 }): string[] {
   const preset = THERMAL_LABEL_PRESETS[params.presetKey] || THERMAL_LABEL_PRESETS['40x25'];
+  const effectiveProfile = params.inkProfile ?? resolveDefaultInkProfile(preset);
+  const { density, speed } = getInkProfileParams(effectiveProfile);
   const commands: string[] = [];
 
   for (const unit of params.units) {
@@ -254,6 +285,8 @@ export function buildTsplCommandsForUnits(params: {
       `SIZE ${preset.widthMm} mm, ${preset.heightMm} mm\r\n`,
       `GAP ${preset.gapMm} mm, 0 mm\r\n`,
       `DIRECTION 1\r\n`,
+      `SPEED ${speed}\r\n`,
+      `DENSITY ${density}\r\n`,
       `CLS\r\n`
     );
 

@@ -1,12 +1,15 @@
 import { encodeCode128 } from '@/lib/code128';
 import {
+  getInkProfileParams,
+  resolveDefaultInkProfile,
   THERMAL_LABEL_PRESETS,
+  type ThermalInkProfile,
   type ThermalLabelPreset,
   type ThermalLabelSizeKey,
   type TsplPrintableUnit,
 } from '@/lib/tspl-label';
 
-export const PNG_PIXELS_PER_MM = 12; // ~305 DPI untuk hasil PNG tajam
+export const PNG_PIXELS_PER_MM = 24; // ~609.6 DPI = kelipatan tepat 3x dari 203 DPI (8 dots/mm)
 
 export interface StickerPngDimensions {
   labelWidthPx: number;
@@ -43,15 +46,21 @@ export function computeStickerPngDimensions(params: {
 
   const cols = safeCount > 100 ? 5 : safeCount > 30 ? 4 : Math.min(3, safeCount);
   const rows = Math.ceil(safeCount / cols);
-  const gapPx = 20;
-  const paddingPx = 28;
+  const gapPx = 32;
+  const paddingPx = 44;
+  const rawLabelW = Math.round(preset.widthMm * PNG_PIXELS_PER_MM);
   const rawLabelH = Math.round(preset.heightMm * PNG_PIXELS_PER_MM);
+  const rawCanvasW = paddingPx * 2 + cols * rawLabelW + (cols - 1) * gapPx;
   const rawCanvasH = paddingPx * 2 + rows * rawLabelH + (rows - 1) * gapPx;
 
-  // Jaga agar tinggi kanvas selalu aman di bawah batas 14.000 px browser
-  const scaleFactor = rawCanvasH > 12000 ? 12000 / rawCanvasH : 1;
-  const labelWidthPx = Math.max(180, Math.round(preset.widthMm * PNG_PIXELS_PER_MM * scaleFactor));
-  const labelHeightPx = Math.max(90, Math.round(preset.heightMm * PNG_PIXELS_PER_MM * scaleFactor));
+  // Jaga agar lebar & tinggi kanvas selalu aman di bawah batas 12.000 px browser
+  const scaleFactor = Math.min(
+    1,
+    rawCanvasH > 12000 ? 12000 / rawCanvasH : 1,
+    rawCanvasW > 12000 ? 12000 / rawCanvasW : 1
+  );
+  const labelWidthPx = Math.max(180, Math.round(rawLabelW * scaleFactor));
+  const labelHeightPx = Math.max(90, Math.round(rawLabelH * scaleFactor));
 
   return {
     labelWidthPx,
@@ -90,10 +99,12 @@ function drawSingleStickerOnCanvas(
     unit: TsplPrintableUnit;
     toolName: string;
     preset: ThermalLabelPreset;
+    inkProfile: ThermalInkProfile;
     drawBorder: boolean;
   }
 ) {
-  const { x, y, w, h, unit, toolName, preset, drawBorder } = params;
+  const { x, y, w, h, unit, toolName, preset, inkProfile, drawBorder } = params;
+  const { barWidthReduction } = getInkProfileParams(inkProfile);
 
   ctx.save();
   ctx.fillStyle = '#FFFFFF';
@@ -105,68 +116,80 @@ function drawSingleStickerOnCanvas(
     ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
   }
 
-  const padX = Math.max(10, Math.round(w * 0.045));
+  const isSmallLabel = preset.widthMm < 40;
+  const padX = isSmallLabel
+    ? Math.max(24, Math.round(w * 0.04))
+    : Math.max(24, Math.round(w * 0.045));
   const innerW = w - padX * 2;
-  let cursorY = Math.round(h * 0.07);
+  let cursorY = Math.round(h * 0.06);
 
   ctx.fillStyle = '#0F172A';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
 
   if (preset.includeTitle && toolName.trim()) {
-    const titlePx = Math.max(14, Math.round(h * 0.078));
-    ctx.font = `700 ${titlePx}px "Segoe UI", system-ui, -apple-system, sans-serif`;
+    const titlePx = Math.max(24, Math.round(h * 0.085));
+    ctx.font = `600 ${titlePx}px "Segoe UI", system-ui, -apple-system, sans-serif`;
     const fittedTitle = fitTextTruncated(ctx, toolName, innerW);
     ctx.fillText(fittedTitle, x + w / 2, y + cursorY);
-    cursorY += titlePx + 6;
+    cursorY += titlePx + 10;
   }
 
   if (preset.includeNotes && unit.notes?.trim()) {
-    const notePx = Math.max(12, Math.round(h * 0.058));
+    const notePx = Math.max(20, Math.round(h * 0.062));
     ctx.font = `500 ${notePx}px "Segoe UI", system-ui, -apple-system, sans-serif`;
     ctx.fillStyle = '#334155';
     const fittedNote = fitTextTruncated(ctx, unit.notes, innerW);
     ctx.fillText(fittedNote, x + w / 2, y + cursorY);
-    cursorY += notePx + 6;
+    cursorY += notePx + 10;
   }
 
-  const codeLabelPx =
-    preset.heightMm <= 16
-      ? preset.widthMm <= 28
-        ? 15
-        : 18
-      : preset.heightMm <= 21
-      ? 19
-      : preset.widthMm >= 50
-      ? 24
-      : 22;
-  const bottomMargin = Math.max(10, Math.round(h * 0.06));
-  const barAreaTop = y + cursorY + (preset.heightMm <= 16 ? 2 : 4);
-  const barHeight = Math.max(36, y + h - bottomMargin - codeLabelPx - 8 - barAreaTop);
+  const codeLabelPx = Math.max(
+    24,
+    Math.round(h * (preset.heightMm <= 16 ? 0.115 : preset.heightMm <= 21 ? 0.1 : 0.09))
+  );
+  const bottomMargin = Math.max(16, Math.round(h * 0.055));
+  const barAreaTop = y + cursorY + (preset.heightMm <= 16 ? 4 : 8);
+  const barHeight = Math.max(72, y + h - bottomMargin - codeLabelPx - 12 - barAreaTop);
 
-  const encoded = encodeCode128(unit.unitCode.trim().toUpperCase(), 10);
+  // Gunakan quietZone=0 saat menghitung bar agar area putih di kiri/kanan stiker menjadi quiet zone alami
+  // dan mengunci moduleWidth ke kelipatan integer pixel (pada 24 px/mm: 3 px = tepat 1 dot 203 DPI).
+  const encoded = encodeCode128(unit.unitCode.trim().toUpperCase(), 0);
   if (encoded) {
-    const moduleWidth = Math.max(1, Math.floor(innerW / encoded.totalModules));
+    const rawModulePx = Math.max(1, Math.floor(innerW / encoded.totalModules));
+    // Snap ke kelipatan 3 px (= 1 dot 203 DPI) saat muat agar anti-aliasing nol saat cetak driver thermal
+    const moduleWidth =
+      rawModulePx >= 6
+        ? Math.floor(rawModulePx / 3) * 3
+        : rawModulePx >= 3
+        ? 3
+        : rawModulePx;
     const totalBarPx = encoded.totalModules * moduleWidth;
     const barStartX = Math.round(x + (w - totalBarPx) / 2);
 
+    const trimPx =
+      barWidthReduction > 0 && moduleWidth >= 3
+        ? Math.min(moduleWidth - 1, Math.max(1, Math.round(moduleWidth * barWidthReduction)))
+        : 0;
+
     ctx.fillStyle = '#000000';
     for (const bar of encoded.bars) {
-      ctx.fillRect(
-        barStartX + bar.x * moduleWidth,
-        barAreaTop,
-        bar.width * moduleWidth,
-        barHeight
-      );
+      const fullW = bar.width * moduleWidth;
+      const drawW = trimPx > 0 ? Math.max(1, fullW - trimPx) : fullW;
+      const drawX =
+        trimPx > 0
+          ? barStartX + bar.x * moduleWidth + Math.floor((fullW - drawW) / 2)
+          : barStartX + bar.x * moduleWidth;
+      ctx.fillRect(drawX, barAreaTop, drawW, barHeight);
     }
   }
 
   ctx.fillStyle = '#0F172A';
-  ctx.font = `700 ${codeLabelPx}px "Consolas", "Courier New", monospace`;
+  ctx.font = `${isSmallLabel ? 500 : 600} ${codeLabelPx}px "Segoe UI", "Consolas", sans-serif`;
   ctx.fillText(
     unit.unitCode.trim().toUpperCase(),
     x + w / 2,
-    barAreaTop + barHeight + 6
+    barAreaTop + barHeight + 8
   );
 
   ctx.restore();
@@ -176,11 +199,13 @@ export async function renderStickersToPngBlob(params: {
   units: TsplPrintableUnit[];
   toolName: string;
   presetKey: ThermalLabelSizeKey;
+  inkProfile?: ThermalInkProfile;
 }): Promise<Blob> {
   if (typeof document === 'undefined') {
     throw new Error('Pembuatan gambar PNG hanya tersedia di browser.');
   }
   const preset = THERMAL_LABEL_PRESETS[params.presetKey] || THERMAL_LABEL_PRESETS['40x25'];
+  const effectiveProfile = params.inkProfile ?? resolveDefaultInkProfile(preset);
   const dims = computeStickerPngDimensions({
     presetKey: preset.key,
     count: params.units.length,
@@ -211,6 +236,7 @@ export async function renderStickersToPngBlob(params: {
       unit,
       toolName: params.toolName,
       preset,
+      inkProfile: effectiveProfile,
       drawBorder: isSheet,
     });
   });
@@ -228,6 +254,7 @@ export async function downloadStickersAsPng(params: {
   toolCode: string;
   toolName: string;
   presetKey: ThermalLabelSizeKey;
+  inkProfile?: ThermalInkProfile;
 }): Promise<string> {
   const blob = await renderStickersToPngBlob(params);
   const preset = THERMAL_LABEL_PRESETS[params.presetKey] || THERMAL_LABEL_PRESETS['40x25'];
