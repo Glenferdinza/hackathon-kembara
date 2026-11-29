@@ -1,6 +1,16 @@
 import { encodeCode128 } from '@/lib/code128';
 
-export type ThermalLabelSizeKey = '40x25' | '40x30' | '33x15' | '50x30';
+export type ThermalLabelSizeKey =
+  | '25x15'
+  | '30x15'
+  | '33x15'
+  | '30x20'
+  | '40x20'
+  | '40x25'
+  | '40x30'
+  | '50x30'
+  | '50x40'
+  | '60x40';
 
 export interface ThermalLabelPreset {
   key: ThermalLabelSizeKey;
@@ -17,6 +27,71 @@ export interface ThermalLabelPreset {
 }
 
 export const THERMAL_LABEL_PRESETS: Record<ThermalLabelSizeKey, ThermalLabelPreset> = {
+  '25x15': {
+    key: '25x15',
+    label: '25 x 15 mm (Super Mini - Barcode & Kode)',
+    widthMm: 25,
+    heightMm: 15,
+    gapMm: 2,
+    includeTitle: false,
+    includeNotes: false,
+    maxTitleChars: 0,
+    maxNotesChars: 0,
+    barcodeHeightDots: 52,
+    titleFont: '1',
+  },
+  '30x15': {
+    key: '30x15',
+    label: '30 x 15 mm (Mini Ringkas - Barcode & Kode)',
+    widthMm: 30,
+    heightMm: 15,
+    gapMm: 2,
+    includeTitle: false,
+    includeNotes: false,
+    maxTitleChars: 0,
+    maxNotesChars: 0,
+    barcodeHeightDots: 54,
+    titleFont: '1',
+  },
+  '33x15': {
+    key: '33x15',
+    label: '33 x 15 mm (Mini - Barcode & Kode Saja)',
+    widthMm: 33,
+    heightMm: 15,
+    gapMm: 2,
+    includeTitle: false,
+    includeNotes: false,
+    maxTitleChars: 0,
+    maxNotesChars: 0,
+    barcodeHeightDots: 56,
+    titleFont: '1',
+  },
+  '30x20': {
+    key: '30x20',
+    label: '30 x 20 mm (Kecil + Nama Alat)',
+    widthMm: 30,
+    heightMm: 20,
+    gapMm: 2,
+    includeTitle: true,
+    includeNotes: false,
+    maxTitleChars: 18,
+    maxNotesChars: 0,
+    barcodeHeightDots: 70,
+    titleFont: '1',
+  },
+  '40x20': {
+    key: '40x20',
+    label: '40 x 20 mm (Standar Pendek + Nama)',
+    widthMm: 40,
+    heightMm: 20,
+    gapMm: 2,
+    includeTitle: true,
+    includeNotes: false,
+    maxTitleChars: 24,
+    maxNotesChars: 0,
+    barcodeHeightDots: 72,
+    titleFont: '1',
+  },
   '40x25': {
     key: '40x25',
     label: '40 x 25 mm (Standar 1 Line - Default)',
@@ -43,19 +118,6 @@ export const THERMAL_LABEL_PRESETS: Record<ThermalLabelSizeKey, ThermalLabelPres
     barcodeHeightDots: 96,
     titleFont: '2',
   },
-  '33x15': {
-    key: '33x15',
-    label: '33 x 15 mm (Mini - Barcode & Kode Saja)',
-    widthMm: 33,
-    heightMm: 15,
-    gapMm: 2,
-    includeTitle: false,
-    includeNotes: false,
-    maxTitleChars: 0,
-    maxNotesChars: 0,
-    barcodeHeightDots: 56,
-    titleFont: '1',
-  },
   '50x30': {
     key: '50x30',
     label: '50 x 30 mm (Lebar + Catatan Tipe)',
@@ -67,6 +129,32 @@ export const THERMAL_LABEL_PRESETS: Record<ThermalLabelSizeKey, ThermalLabelPres
     maxTitleChars: 30,
     maxNotesChars: 36,
     barcodeHeightDots: 102,
+    titleFont: '2',
+  },
+  '50x40': {
+    key: '50x40',
+    label: '50 x 40 mm (Ekstra Tinggi + Detail)',
+    widthMm: 50,
+    heightMm: 40,
+    gapMm: 2,
+    includeTitle: true,
+    includeNotes: true,
+    maxTitleChars: 30,
+    maxNotesChars: 36,
+    barcodeHeightDots: 132,
+    titleFont: '2',
+  },
+  '60x40': {
+    key: '60x40',
+    label: '60 x 40 mm (Label Rak / Box Besar)',
+    widthMm: 60,
+    heightMm: 40,
+    gapMm: 2,
+    includeTitle: true,
+    includeNotes: true,
+    maxTitleChars: 36,
+    maxNotesChars: 44,
+    barcodeHeightDots: 136,
     titleFont: '2',
   },
 };
@@ -158,8 +246,8 @@ export function buildTsplCommandsForUnits(params: {
         ? sanitizeTsplText(unit.notes, preset.maxNotesChars)
         : '';
 
-    const marginX = preset.widthMm >= 50 ? 20 : 14;
-    let barcodeY = 20;
+    const marginX = preset.widthMm >= 50 ? 20 : preset.widthMm <= 28 ? 8 : 14;
+    let barcodeY = preset.heightMm <= 16 ? 12 : 20;
     let barcodeH = preset.barcodeHeightDots;
 
     commands.push(
@@ -170,13 +258,14 @@ export function buildTsplCommandsForUnits(params: {
     );
 
     if (preset.includeTitle && cleanTitle) {
-      commands.push(`TEXT ${marginX},12,"${preset.titleFont}",0,1,1,"${cleanTitle}"\r\n`);
+      const titleY = preset.heightMm <= 20 ? 8 : 12;
+      commands.push(`TEXT ${marginX},${titleY},"${preset.titleFont}",0,1,1,"${cleanTitle}"\r\n`);
       if (cleanNotes) {
         commands.push(`TEXT ${marginX},38,"1",0,1,1,"${cleanNotes}"\r\n`);
         barcodeY = 60;
         barcodeH = Math.max(64, preset.barcodeHeightDots - 8);
       } else {
-        barcodeY = 44;
+        barcodeY = preset.heightMm <= 20 ? 28 : 44;
       }
     }
 

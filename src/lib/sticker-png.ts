@@ -105,7 +105,7 @@ function drawSingleStickerOnCanvas(
     ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
   }
 
-  const padX = Math.max(14, Math.round(w * 0.05));
+  const padX = Math.max(10, Math.round(w * 0.045));
   const innerW = w - padX * 2;
   let cursorY = Math.round(h * 0.07);
 
@@ -114,7 +114,7 @@ function drawSingleStickerOnCanvas(
   ctx.textBaseline = 'top';
 
   if (preset.includeTitle && toolName.trim()) {
-    const titlePx = Math.max(16, Math.round(h * 0.08));
+    const titlePx = Math.max(14, Math.round(h * 0.078));
     ctx.font = `700 ${titlePx}px "Segoe UI", system-ui, -apple-system, sans-serif`;
     const fittedTitle = fitTextTruncated(ctx, toolName, innerW);
     ctx.fillText(fittedTitle, x + w / 2, y + cursorY);
@@ -122,7 +122,7 @@ function drawSingleStickerOnCanvas(
   }
 
   if (preset.includeNotes && unit.notes?.trim()) {
-    const notePx = Math.max(13, Math.round(h * 0.06));
+    const notePx = Math.max(12, Math.round(h * 0.058));
     ctx.font = `500 ${notePx}px "Segoe UI", system-ui, -apple-system, sans-serif`;
     ctx.fillStyle = '#334155';
     const fittedNote = fitTextTruncated(ctx, unit.notes, innerW);
@@ -130,9 +130,18 @@ function drawSingleStickerOnCanvas(
     cursorY += notePx + 6;
   }
 
-  const codeLabelPx = preset.key === '33x15' ? 18 : 22;
+  const codeLabelPx =
+    preset.heightMm <= 16
+      ? preset.widthMm <= 28
+        ? 15
+        : 18
+      : preset.heightMm <= 21
+      ? 19
+      : preset.widthMm >= 50
+      ? 24
+      : 22;
   const bottomMargin = Math.max(10, Math.round(h * 0.06));
-  const barAreaTop = y + cursorY + 4;
+  const barAreaTop = y + cursorY + (preset.heightMm <= 16 ? 2 : 4);
   const barHeight = Math.max(36, y + h - bottomMargin - codeLabelPx - 8 - barAreaTop);
 
   const encoded = encodeCode128(unit.unitCode.trim().toUpperCase(), 10);

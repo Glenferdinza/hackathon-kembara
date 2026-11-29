@@ -340,7 +340,17 @@ assert.ok(negQuiet && negQuiet.quietZoneModules === 0);
   assert.ok(joined40x25.includes('"TOL-001-4F-01"'));
   assert.ok(joined40x25.includes('"TOL-001-2F-01"'));
 
-  // 33x15 (Mini): MUST omit TEXT title so barcode keeps maximum scannable space
+  // 25x15 (Super Mini) & 33x15 (Mini): MUST omit TEXT title so barcode keeps maximum scannable space
+  const cmd25x15 = buildTsplCommandsForUnits({
+    units: testUnits,
+    toolName: 'Endmill Carbide D6',
+    presetKey: '25x15',
+  });
+  const joined25x15 = cmd25x15.join('');
+  assert.ok(joined25x15.includes('SIZE 25 mm, 15 mm\r\n'));
+  assert.equal(joined25x15.includes('TEXT '), false);
+  assert.ok(joined25x15.includes('"TOL-001-4F-01"'));
+
   const cmd33x15 = buildTsplCommandsForUnits({
     units: testUnits,
     toolName: 'Endmill Carbide D6',
@@ -350,6 +360,23 @@ assert.ok(negQuiet && negQuiet.quietZoneModules === 0);
   assert.ok(joined33x15.includes('SIZE 33 mm, 15 mm\r\n'));
   assert.equal(joined33x15.includes('TEXT '), false);
   assert.ok(joined33x15.includes('"TOL-001-4F-01"'));
+
+  // 30x20 & 60x40 variations
+  const cmd30x20 = buildTsplCommandsForUnits({
+    units: testUnits,
+    toolName: 'Endmill Carbide D6',
+    presetKey: '30x20',
+  });
+  assert.ok(cmd30x20.join('').includes('SIZE 30 mm, 20 mm\r\n'));
+  assert.ok(cmd30x20.join('').includes('TEXT '));
+
+  const cmd60x40 = buildTsplCommandsForUnits({
+    units: testUnits,
+    toolName: 'Endmill Carbide D6',
+    presetKey: '60x40',
+  });
+  assert.ok(cmd60x40.join('').includes('SIZE 60 mm, 40 mm\r\n'));
+  assert.ok(cmd60x40.join('').includes('4 Flute Carbide'));
 
   // 40x30 & 50x30: include tool title + unit variant notes
   const cmd40x30 = buildTsplCommandsForUnits({
@@ -406,6 +433,10 @@ assert.ok(negQuiet && negQuiet.quietZoneModules === 0);
   assert.equal(singlePng.cols, 1);
   assert.equal(singlePng.canvasWidthPx, 480);
   assert.equal(singlePng.canvasHeightPx, 300);
+
+  const miniPng = computeStickerPngDimensions({ presetKey: '25x15', count: 1 });
+  assert.equal(miniPng.canvasWidthPx, 300);
+  assert.equal(miniPng.canvasHeightPx, 180);
 
   const sheetPng = computeStickerPngDimensions({ presetKey: '40x25', count: 5 });
   assert.equal(sheetPng.cols, 3);

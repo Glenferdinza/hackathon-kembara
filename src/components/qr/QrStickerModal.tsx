@@ -688,43 +688,85 @@ function BarcodeStickerModalContent({
               id="ypti-barcode-print-area"
               className="flex flex-wrap justify-center gap-3 print:block print:p-0"
             >
-              {units.map((u) => (
-                <div
-                  key={u.id}
-                  style={{
-                    width: `${activePreset.widthMm}mm`,
-                    height: `${activePreset.heightMm}mm`,
-                  }}
-                  className="ypti-thermal-label bg-white border border-slate-300 px-1.5 py-1 flex flex-col items-center justify-center overflow-hidden break-after-page print:border-0"
-                >
-                  {activePreset.includeTitle && (
-                    <div className="w-full text-center text-[8px] font-bold text-slate-950 truncate leading-tight">
-                      {toolName}
-                    </div>
-                  )}
-                  {activePreset.includeNotes && u.notes && (
-                    <div className="w-full text-center text-[7px] text-slate-700 truncate leading-tight">
-                      {u.notes}
-                    </div>
-                  )}
-                  <div className="w-full flex-1 flex flex-col items-center justify-center min-h-0 mt-0.5">
-                    <Code128Svg
-                      value={u.unitCode}
-                      barHeight={activePreset.key === '33x15' ? 30 : 38}
-                      quietZoneModules={10}
-                      className={activePreset.key === '33x15' ? 'w-full h-7' : 'w-full h-9'}
-                      ariaLabel={`Barcode ${u.unitCode}`}
-                    />
-                    <div
-                      className={`mt-0.5 font-mono font-bold text-slate-950 tracking-wider leading-none text-center ${
-                        activePreset.key === '33x15' ? 'text-[8px]' : 'text-[9px]'
-                      }`}
-                    >
-                      {u.unitCode}
+              {units.map((u) => {
+                const isCompactRoll = activePreset.heightMm <= 16;
+                const isNarrowRoll = activePreset.widthMm <= 28;
+                const isShortRoll = activePreset.heightMm <= 21;
+                const isLargeRoll = activePreset.heightMm >= 38;
+                const quietZones = isNarrowRoll ? 6 : 10;
+                const svgHeightClass = isCompactRoll
+                  ? isNarrowRoll
+                    ? 'w-full h-6'
+                    : 'w-full h-7'
+                  : isLargeRoll
+                  ? 'w-full h-12'
+                  : isShortRoll
+                  ? 'w-full h-8'
+                  : 'w-full h-9';
+                const barPixelHeight = isCompactRoll
+                  ? isNarrowRoll
+                    ? 24
+                    : 30
+                  : isLargeRoll
+                  ? 48
+                  : isShortRoll
+                  ? 32
+                  : 38;
+
+                return (
+                  <div
+                    key={u.id}
+                    style={{
+                      width: `${activePreset.widthMm}mm`,
+                      height: `${activePreset.heightMm}mm`,
+                    }}
+                    className={`ypti-thermal-label bg-white border border-slate-300 flex flex-col items-center justify-center overflow-hidden break-after-page print:border-0 ${
+                      isNarrowRoll ? 'px-1 py-0.5' : 'px-1.5 py-1'
+                    }`}
+                  >
+                    {activePreset.includeTitle && (
+                      <div
+                        className={`w-full text-center font-bold text-slate-950 truncate leading-tight ${
+                          isShortRoll ? 'text-[7px]' : isLargeRoll ? 'text-[9px]' : 'text-[8px]'
+                        }`}
+                      >
+                        {toolName}
+                      </div>
+                    )}
+                    {activePreset.includeNotes && u.notes && (
+                      <div
+                        className={`w-full text-center text-slate-700 truncate leading-tight ${
+                          isLargeRoll ? 'text-[8px]' : 'text-[7px]'
+                        }`}
+                      >
+                        {u.notes}
+                      </div>
+                    )}
+                    <div className="w-full flex-1 flex flex-col items-center justify-center min-h-0 mt-0.5">
+                      <Code128Svg
+                        value={u.unitCode}
+                        barHeight={barPixelHeight}
+                        quietZoneModules={quietZones}
+                        className={svgHeightClass}
+                        ariaLabel={`Barcode ${u.unitCode}`}
+                      />
+                      <div
+                        className={`mt-0.5 font-mono font-bold text-slate-950 tracking-wider leading-none text-center ${
+                          isCompactRoll
+                            ? isNarrowRoll
+                              ? 'text-[7px] tracking-normal'
+                              : 'text-[8px]'
+                            : isLargeRoll
+                            ? 'text-[10px]'
+                            : 'text-[9px]'
+                        }`}
+                      >
+                        {u.unitCode}
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           ) : (
             <div
