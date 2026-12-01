@@ -4,20 +4,33 @@
 # ==============================================================================
 
 # --- WiFi ---
+# Isi satu atau beberapa jaringan. Alat mencoba berurutan dari atas, jadi letakkan WiFi
+# pabrik di atas dan hotspot HP sebagai cadangan. ESP32 hanya mendukung WiFi 2.4 GHz.
 # JANGAN commit kredensial WiFi asli. Isi hanya di salinan yang diupload ke ESP32.
-WIFI_SSID = "ISI_NAMA_WIFI"
-WIFI_PASS = "ISI_PASSWORD_WIFI"
+WIFI_NETWORKS = [
+    ("ISI_NAMA_WIFI", "ISI_PASSWORD_WIFI"),
+    # ("NAMA_HOTSPOT_HP", "PASSWORD_HOTSPOT"),
+]
 
 # --- MQTT Broker ---
-# Default publik: "broker.emqx.io" (port 1883 untuk TCP MicroPython)
-# Untuk lokal Mosquitto di PC Windows: ganti ke IP PC Anda (misal "192.168.1.100")
+# Paling mudah: buka menu Stasiun RFID di web, atur broker dan topic, lalu tekan "Salin" pada
+# bagian "Pengaturan untuk config.py Alat" dan tempel menggantikan baris-baris di bawah ini.
+#
+# Contoh broker:
+#   EMQX publik   : MQTT_BROKER = "broker.emqx.io",   MQTT_PORT = 1883, MQTT_SSL = False
+#   HiveMQ publik : MQTT_BROKER = "broker.hivemq.com", MQTT_PORT = 1883, MQTT_SSL = False
+#   HiveMQ Cloud  : MQTT_BROKER = "xxxx.s1.eu.hivemq.cloud", MQTT_PORT = 8883, MQTT_SSL = True (+ user/pass)
+#   Mosquitto LAN : MQTT_BROKER = "192.168.1.100", MQTT_PORT = 1883, MQTT_SSL = False
 MQTT_BROKER = "broker.emqx.io"
 MQTT_PORT = 1883
+MQTT_SSL = False
 MQTT_USER = None
 MQTT_PASS = None
 
+# Topic harus sama persis dengan yang tertulis di halaman Stasiun RFID.
 MQTT_TOPIC_SCAN = b"ypti/rfid/scan"
 MQTT_TOPIC_RESP = b"ypti/rfid/response"
+MQTT_TOPIC_STATUS = b"ypti/rfid/status"
 DEVICE_ID = "ESP32-YPTI-01"
 
 # --- Pemetaan Pin (SESUAI GAMBAR RANGKAIAN FRITZING LOLIN32 LITE) ---

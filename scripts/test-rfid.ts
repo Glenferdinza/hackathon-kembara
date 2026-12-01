@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import {
+  RFID_BROKER_PRESETS,
+  buildEsp32MqttConfigSnippet,
   buildRfidResponsePayload,
+  buildUniqueRfidTopics,
+  deriveDeviceBroker,
+  deriveRfidStatusTopic,
+  hasBrokerPlaceholder,
+  parseRfidStatusPayload,
   buildRfidSetModePayload,
   isRfidMode,
   isValidMqttTopic,
@@ -76,4 +83,61 @@ assert.ok(!isValidMqttTopic('ypti/#'));
 assert.ok(!isValidMqttTopic('ypti/+/scan'));
 assert.ok(!isValidMqttTopic('  '));
 
-console.log('PASS: RFID UID normalization, ESP32 MQTT scan/response payload contract, and broker/topic validation.');
+// ---------------------------------------------------------------------------
+// 5. Status alat, preset broker, dan potongan config.py untuk ESP32
+// ---------------------------------------------------------------------------
+assert.equal(deriveRfidStatusTopic('ypti/rfid/scan'), 'ypti/rfid/status');
+assert.equal(deriveRfidStatusTopic('pabrik/rfid'), 'pabrik/rfid/status');
+assert.deepEqual(
+  parseRfidStatusPayload('{"online":true,"device_id":"ESP32-YPTI-01","ip":"192.168.1.20","mode":"checkin"}'),
+  { online: true, deviceId: 'ESP32-YPTI-01', ip: '192.168.1.20', mode: 'checkin' }
+);
+assert.deepEqual(parseRfidStatusPayload('{"online":false,"device_id":"ESP32-YPTI-01"}'), {
+  online: false,
+  deviceId: 'ESP32-YPTI-01',
+  ip: null,
+  mode: null,
+});
+assert.equal(parseRfidStatusPayload('online'), null);
+assert.equal(parseRfidStatusPayload('{"uid":"A3 4F 2B 11"}'), null);
+
+for (const preset of RFID_BROKER_PRESETS) {
+  assert.ok(isValidMqttWsUrl(preset.webUrl), `preset ${preset.id} harus URL ws/wss`);
+}
+assert.ok(hasBrokerPlaceholder('wss://ISI-CLUSTER.s1.eu.hivemq.cloud:8884/mqtt'));
+assert.ok(!hasBrokerPlaceholder('wss://broker.hivemq.com:8884/mqtt'));
+
+assert.deepEqual(deriveDeviceBroker('wss://broker.emqx.io:8084/mqtt'), { host: 'broker.emqx.io', port: 1883, ssl: false });
+assert.deepEqual(deriveDeviceBroker('wss://abc123.s1.eu.hivemq.cloud:8884/mqtt'), {
+  host: 'abc123.s1.eu.hivemq.cloud',
+  port: 8883,
+  ssl: true,
+});
+assert.deepEqual(deriveDeviceBroker('ws://192.168.1.100:9001'), { host: '192.168.1.100', port: 1883, ssl: false });
+assert.equal(deriveDeviceBroker('http://broker.emqx.io'), null);
+
+const unique = buildUniqueRfidTopics('3FA9C1d2');
+assert.deepEqual(unique, { topicScan: 'ypti-3fa9c1/rfid/scan', topicResponse: 'ypti-3fa9c1/rfid/response' });
+assert.ok(isValidMqttTopic(unique.topicScan) && isValidMqttTopic(unique.topicResponse));
+
+const snippet = buildEsp32MqttConfigSnippet({
+  url: 'wss://abc123.s1.eu.hivemq.cloud:8884/mqtt',
+  topicScan: unique.topicScan,
+  topicResponse: unique.topicResponse,
+  username: 'ypti-alat',
+});
+assert.ok(snippet);
+assert.ok(snippet.includes('MQTT_BROKER = "abc123.s1.eu.hivemq.cloud"'));
+assert.ok(snippet.includes('MQTT_PORT = 8883') && snippet.includes('MQTT_SSL = True'));
+assert.ok(snippet.includes('MQTT_USER = "ypti-alat"') && snippet.includes('MQTT_PASS = "ISI_PASSWORD_BROKER"'));
+assert.ok(snippet.includes('MQTT_TOPIC_STATUS = b"ypti-3fa9c1/rfid/status"'));
+const publicSnippet = buildEsp32MqttConfigSnippet({
+  url: 'wss://broker.emqx.io:8084/mqtt',
+  topicScan: 'ypti/rfid/scan',
+  topicResponse: 'ypti/rfid/response',
+});
+assert.ok(publicSnippet?.includes('MQTT_USER = None') && publicSnippet.includes('MQTT_PASS = None'));
+assert.equal(buildEsp32MqttConfigSnippet({ url: 'ftp://x', topicScan: 'a', topicResponse: 'b' }), null);
+assert.equal(buildEsp32MqttConfigSnippet({ url: 'wss://x.io/mqtt', topicScan: 'a/#', topicResponse: 'b' }), null);
+
+console.log('PASS: RFID UID normalization, ESP32 MQTT payload contract, device status, broker presets, and config.py snippet.');

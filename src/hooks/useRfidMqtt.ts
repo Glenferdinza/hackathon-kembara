@@ -3,11 +3,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MqttClient } from 'mqtt';
 import {
+  deriveRfidStatusTopic,
   isValidMqttTopic,
   isValidMqttWsUrl,
   parseRfidScanPayload,
+  parseRfidStatusPayload,
+  type RfidDeviceStatus,
   type RfidScanEvent,
 } from '@/lib/rfid';
+
+export interface RfidDeviceState extends RfidDeviceStatus {
+  seenAt: Date;
+}
 
 export type RfidMqttStatus = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'error';
 
@@ -26,6 +33,7 @@ export interface RfidMqttConfig {
 export function useRfidMqtt(onScan: (event: RfidScanEvent) => void) {
   const [status, setStatus] = useState<RfidMqttStatus>('idle');
   const [errorText, setErrorText] = useState('');
+  const [device, setDevice] = useState<RfidDeviceState | null>(null);
   const clientRef = useRef<MqttClient | null>(null);
   const topicResponseRef = useRef('');
   const onScanRef = useRef(onScan);
@@ -42,6 +50,7 @@ export function useRfidMqtt(onScan: (event: RfidScanEvent) => void) {
       client.end(true);
     }
     setStatus('idle');
+    setDevice(null);
   }, []);
 
   const connect = useCallback(
@@ -65,6 +74,7 @@ export function useRfidMqtt(onScan: (event: RfidScanEvent) => void) {
 
       setStatus('connecting');
       setErrorText('');
+      setDevice(null);
 
       try {
         const { connect: mqttConnect } = await import('mqtt');
@@ -80,10 +90,11 @@ export function useRfidMqtt(onScan: (event: RfidScanEvent) => void) {
         clientRef.current = client;
         topicResponseRef.current = config.topicResponse.trim();
         const topicScan = config.topicScan.trim();
+        const topicStatus = deriveRfidStatusTopic(topicScan);
 
         client.on('connect', () => {
           if (clientRef.current !== client) return;
-          client.subscribe(topicScan, { qos: 0 }, (err) => {
+          client.subscribe([topicScan, topicStatus], { qos: 0 }, (err) => {
             if (clientRef.current !== client) return;
             if (err) {
               setStatus('error');
@@ -106,9 +117,24 @@ export function useRfidMqtt(onScan: (event: RfidScanEvent) => void) {
           if (clientRef.current === client) setStatus('reconnecting');
         });
         client.on('message', (topic, payload) => {
-          if (clientRef.current !== client || topic !== topicScan) return;
+          if (clientRef.current !== client) return;
+          if (topic === topicStatus) {
+            const deviceStatus = parseRfidStatusPayload(payload.toString());
+            if (deviceStatus) setDevice({ ...deviceStatus, seenAt: new Date() });
+            return;
+          }
+          if (topic !== topicScan) return;
           const event = parseRfidScanPayload(payload.toString());
-          if (event) onScanRef.current(event);
+          if (!event) return;
+          // Tap membuktikan alat sedang online walau pesan status retained belum diterima.
+          setDevice((prev) => ({
+            online: true,
+            deviceId: event.deviceId ?? prev?.deviceId ?? null,
+            ip: prev?.ip ?? null,
+            mode: event.mode ?? prev?.mode ?? null,
+            seenAt: new Date(),
+          }));
+          onScanRef.current(event);
         });
       } catch (err) {
         setStatus('error');
@@ -136,5 +162,5 @@ export function useRfidMqtt(onScan: (event: RfidScanEvent) => void) {
     };
   }, []);
 
-  return { status, errorText, connect, disconnect, publish };
+  return { status, errorText, device, connect, disconnect, publish };
 }

@@ -9,15 +9,24 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { SkeletonTable } from '@/components/ui/SkeletonTable';
 import { ResponsiveSelect, type ResponsiveSelectOption } from '@/components/ui/ResponsiveSelect';
 import { useBarcodeScanner } from '@/hooks/useBarcodeScanner';
-import { useRfidMqtt, type RfidMqttConfig, type RfidMqttStatus } from '@/hooks/useRfidMqtt';
+import {
+  useRfidMqtt,
+  type RfidDeviceState,
+  type RfidMqttConfig,
+  type RfidMqttStatus,
+} from '@/hooks/useRfidMqtt';
 import { invalidateDashboardSummaryCache } from '@/lib/dashboard-client';
 import {
   DEFAULT_RFID_MQTT_URL,
   DEFAULT_RFID_TOPIC_RESPONSE,
   DEFAULT_RFID_TOPIC_SCAN,
+  RFID_BROKER_PRESETS,
   RFID_MODES,
   RFID_MODE_LABELS,
+  buildEsp32MqttConfigSnippet,
   buildRfidResponsePayload,
+  buildUniqueRfidTopics,
+  hasBrokerPlaceholder,
   buildRfidSetModePayload,
   normalizeRfidUid,
   type RfidMode,
@@ -125,6 +134,38 @@ function readStoredConfig(): RfidMqttConfig {
   } catch {
     return fallback;
   }
+}
+
+function findPresetId(url: string): string {
+  const exact = RFID_BROKER_PRESETS.find((p) => p.webUrl === url);
+  if (exact) return exact.id;
+  try {
+    const { hostname, protocol } = new URL(url);
+    if (/\.hivemq\.cloud$/i.test(hostname)) return 'hivemq-cloud';
+    if (protocol === 'ws:' && !/emqx|hivemq/i.test(hostname)) return 'mosquitto-lan';
+  } catch {
+    // URL belum lengkap saat diketik
+  }
+  return 'custom';
+}
+
+function describeDevice(
+  brokerConnected: boolean,
+  device: RfidDeviceState | null
+): { label: string; className: string } {
+  if (!brokerConnected) return { label: 'Belum terhubung ke broker', className: 'text-slate-600' };
+  if (!device) return { label: 'Belum terdeteksi', className: 'text-[#92400E]' };
+  if (!device.online) {
+    return { label: `Offline${device.deviceId ? ` (${device.deviceId})` : ''}`, className: 'text-[#991B1B]' };
+  }
+  const parts = [device.deviceId, device.ip].filter(Boolean).join(' · ');
+  return { label: `Online${parts ? ` · ${parts}` : ''}`, className: 'text-[#1E40AF]' };
+}
+
+function randomHex(bytes: number): string {
+  const buf = new Uint8Array(bytes);
+  window.crypto.getRandomValues(buf);
+  return Array.from(buf, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 function toLocalDateTimeInput(date: Date): string {
@@ -310,7 +351,7 @@ function RfidStation() {
     [appendLog, replyToDevice, resetForms]
   );
 
-  const { status, errorText, connect, disconnect, publish } = useRfidMqtt(handleScan);
+  const { status, errorText, device, connect, disconnect, publish } = useRfidMqtt(handleScan);
 
   useEffect(() => {
     publishRef.current = publish;
@@ -339,6 +380,10 @@ function RfidStation() {
 
   const handleConnect = (e: React.FormEvent) => {
     e.preventDefault();
+    if (hasBrokerPlaceholder(config.url)) {
+      showToast('Ganti bagian ISI-... pada URL broker dengan alamat broker yang sebenarnya.', 'error');
+      return;
+    }
     const clean: RfidMqttConfig = {
       url: config.url.trim(),
       topicScan: config.topicScan.trim(),
@@ -351,6 +396,30 @@ function RfidStation() {
       // penyimpanan lokal opsional
     }
     void connect({ ...clean, password: mqttPassword });
+  };
+
+  const deviceSnippet = hasBrokerPlaceholder(config.url)
+    ? null
+    : buildEsp32MqttConfigSnippet({
+        url: config.url.trim(),
+        topicScan: config.topicScan,
+        topicResponse: config.topicResponse,
+        username: config.username,
+      });
+
+  const handleGenerateTopics = () => {
+    setConfig((c) => ({ ...c, ...buildUniqueRfidTopics(randomHex(3)) }));
+    showToast('Topic unik dibuat. Tekan Hubungkan, lalu salin pengaturan alat ke config.py.', 'success');
+  };
+
+  const handleCopySnippet = async () => {
+    if (!deviceSnippet) return;
+    try {
+      await navigator.clipboard.writeText(deviceSnippet);
+      showToast('Pengaturan alat disalin. Tempel ke bagian MQTT di config.py.', 'success');
+    } catch {
+      showToast('Browser menolak akses clipboard. Salin teks secara manual.', 'error');
+    }
   };
 
   const handleSimulate = (e: React.FormEvent) => {
@@ -554,6 +623,9 @@ function RfidStation() {
 
   const statusInfo = STATUS_TEXT[status];
   const isConnected = status === 'connected' || status === 'reconnecting';
+  const deviceInfo = describeDevice(status === 'connected', device);
+  const presetId = findPresetId(config.url);
+  const activePreset = RFID_BROKER_PRESETS.find((p) => p.id === presetId);
 
   return (
     <div className="max-w-7xl mx-auto space-y-4">
@@ -564,8 +636,13 @@ function RfidStation() {
             Tap tag RFID pada alat ESP32 (MFRC522) untuk pinjam, kembali, atau memasangkan tag ke unit tool.
           </p>
         </div>
-        <div className="text-xs text-slate-600">
-          Alat: <span className={`font-semibold ${statusInfo.className}`}>{statusInfo.label}</span>
+        <div className="text-xs text-slate-600 space-y-0.5 sm:text-right">
+          <div>
+            Broker: <span className={`font-semibold ${statusInfo.className}`}>{statusInfo.label}</span>
+          </div>
+          <div>
+            Alat: <span className={`font-semibold ${deviceInfo.className}`}>{deviceInfo.label}</span>
+          </div>
         </div>
       </div>
 
@@ -708,6 +785,28 @@ function RfidStation() {
           </div>
           <form onSubmit={handleConnect} className="p-4 sm:p-5 space-y-3">
             <div>
+              <label htmlFor="mqtt-preset" className={labelClass}>
+                Pilihan Broker
+              </label>
+              <select
+                id="mqtt-preset"
+                value={presetId}
+                onChange={(e) => {
+                  const preset = RFID_BROKER_PRESETS.find((p) => p.id === e.target.value);
+                  if (preset) setConfig((c) => ({ ...c, url: preset.webUrl }));
+                }}
+                className={inputClass}
+              >
+                {RFID_BROKER_PRESETS.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label}
+                  </option>
+                ))}
+                <option value="custom">Alamat Lain (isi manual)</option>
+              </select>
+              {activePreset && <p className="mt-1 text-[12px] text-slate-600 leading-relaxed">{activePreset.note}</p>}
+            </div>
+            <div>
               <label htmlFor="mqtt-url" className={labelClass}>
                 URL Broker WebSocket
               </label>
@@ -775,6 +874,10 @@ function RfidStation() {
               </div>
             </div>
 
+            <button type="button" onClick={handleGenerateTopics} className={secondaryBtn}>
+              Buat Topic Unik
+            </button>
+
             <div className="text-xs text-slate-700">
               Status: <span className={`font-semibold ${statusInfo.className}`}>{statusInfo.label}</span>
               {errorText && <span className="block mt-1 text-[#991B1B]">{errorText}</span>}
@@ -790,11 +893,34 @@ function RfidStation() {
                 </button>
               )}
             </div>
-            <p className="text-[12px] text-slate-600 leading-relaxed">
-              Broker publik hanya untuk uji coba. Untuk produksi, jalankan Mosquitto di server pabrik dan isi
-              alamatnya di sini serta di <span className="font-mono">config.py</span> alat.
-            </p>
           </form>
+
+          <div className="px-4 sm:px-5 pb-4 pt-4 border-t border-slate-100 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-bold text-slate-900">Pengaturan untuk config.py Alat</h3>
+              <button
+                type="button"
+                onClick={() => void handleCopySnippet()}
+                disabled={!deviceSnippet}
+                className={secondaryBtn}
+              >
+                Salin
+              </button>
+            </div>
+            {deviceSnippet ? (
+              <pre className="text-[12px] leading-relaxed font-mono text-slate-900 bg-slate-50 px-3 py-2 overflow-x-auto whitespace-pre">
+                {deviceSnippet}
+              </pre>
+            ) : (
+              <p className="text-[12px] text-[#92400E]">
+                Lengkapi URL broker dan topic terlebih dahulu agar pengaturan alat dapat dibuat.
+              </p>
+            )}
+            <p className="text-[12px] text-slate-600 leading-relaxed">
+              Ganti baris MQTT di <span className="font-mono">config.py</span> dengan teks ini. Alat dan halaman ini
+              harus memakai broker dan topic yang sama. Password broker tidak ikut disalin.
+            </p>
+          </div>
 
           <form onSubmit={handleSimulate} className="px-4 sm:px-5 pb-5 pt-4 border-t border-slate-100 space-y-2">
             <label htmlFor="rfid-sim-uid" className={labelClass}>

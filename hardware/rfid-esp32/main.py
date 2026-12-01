@@ -85,6 +85,13 @@ DEBOUNCE_MS = 250
 last_status_line1 = "Siap Scan RFID"
 last_status_line2 = "Tap Kartu..."
 
+device_ip = ""
+last_ping_ms = 0
+last_retry_ms = 0
+PING_INTERVAL_MS = 20000   # jaga koneksi broker tetap hidup saat tidak ada tap
+RETRY_INTERVAL_MS = 15000  # coba sambung ulang WiFi/MQTT otomatis bila putus
+MQTT_KEEPALIVE_S = 60
+
 # ==============================================================================
 # HELPER DISPLAY & BUZZER
 # ==============================================================================
@@ -149,38 +156,99 @@ def oled_update(line1="", line2=""):
 # ==============================================================================
 # WIFI & MQTT
 # ==============================================================================
+def wifi_networks():
+    nets = getattr(config, "WIFI_NETWORKS", None)
+    if not nets:
+        # Kompatibel dengan config.py lama yang hanya punya WIFI_SSID / WIFI_PASS
+        nets = [(getattr(config, "WIFI_SSID", ""), getattr(config, "WIFI_PASS", ""))]
+    return [(ssid, pwd) for (ssid, pwd) in nets if ssid and not ssid.startswith("ISI_")]
+
+
+def wifi_connected():
+    return network.WLAN(network.STA_IF).isconnected()
+
+
 def connect_wifi():
-    global wifi_ok
+    global wifi_ok, device_ip
     wlan = network.WLAN(network.STA_IF)
     wlan.active(True)
 
     if wlan.isconnected():
         wifi_ok = True
-        return wlan.ifconfig()[0]
+        device_ip = wlan.ifconfig()[0]
+        return device_ip
 
-    lcd_show("Connecting WiFi", config.WIFI_SSID[:16])
-    oled_update("Connecting WiFi", config.WIFI_SSID[:16])
-
-    wlan.connect(config.WIFI_SSID, config.WIFI_PASS)
-    timeout = 20
-    while not wlan.isconnected() and timeout > 0:
-        lcd_show("WiFi Wait...", "Timeout: {}s".format(timeout))
-        time.sleep(1)
-        timeout -= 1
-
-    if wlan.isconnected():
-        ip = wlan.ifconfig()[0]
-        wifi_ok = True
-        lcd_show("WiFi Connected", ip)
-        print("[OK] WiFi IP:", ip)
-        time.sleep(1)
-        return ip
-    else:
+    nets = wifi_networks()
+    if not nets:
         wifi_ok = False
-        lcd_show("WiFi Timeout", "Mode Offline")
-        print("[ERR] WiFi gagal terhubung")
+        lcd_show("WiFi belum diisi", "Edit config.py")
+        oled_update("WiFi belum diisi", "Edit config.py")
+        print("[ERR] WIFI_NETWORKS di config.py belum diisi")
         time.sleep(1.5)
         return None
+
+    for ssid, pwd in nets:
+        lcd_show("Connecting WiFi", ssid[:16])
+        oled_update("Connecting WiFi", ssid[:16])
+        try:
+            wlan.disconnect()
+        except Exception:
+            pass
+        try:
+            wlan.connect(ssid, pwd)
+        except Exception as e:
+            print("[ERR] WiFi connect", ssid, e)
+            continue
+
+        timeout = 12
+        while not wlan.isconnected() and timeout > 0:
+            lcd_show(ssid[:16], "Tunggu {}s".format(timeout))
+            time.sleep(1)
+            timeout -= 1
+
+        if wlan.isconnected():
+            device_ip = wlan.ifconfig()[0]
+            wifi_ok = True
+            lcd_show("WiFi Connected", device_ip)
+            print("[OK] WiFi", ssid, "IP:", device_ip)
+            time.sleep(1)
+            return device_ip
+        print("[ERR] WiFi gagal:", ssid)
+
+    wifi_ok = False
+    lcd_show("WiFi Gagal", "Mode Offline")
+    oled_update("WiFi Gagal", "Mode Offline")
+    print("[ERR] Semua jaringan WiFi gagal")
+    time.sleep(1.5)
+    return None
+
+
+def status_topic():
+    topic = getattr(config, "MQTT_TOPIC_STATUS", None)
+    if topic:
+        return topic
+    scan = config.MQTT_TOPIC_SCAN
+    return scan[:-5] + b"/status" if scan.endswith(b"/scan") else scan + b"/status"
+
+
+def publish_status():
+    global mqtt_ok
+    if not mqtt_ok or not mqtt_client:
+        return
+    try:
+        mqtt_client.publish(
+            status_topic(),
+            ujson.dumps({
+                "online": True,
+                "device_id": config.DEVICE_ID,
+                "ip": device_ip,
+                "mode": MODES[mode_idx],
+            }),
+            True,  # retain: web yang baru terhubung langsung tahu alat online
+        )
+    except Exception as e:
+        print("[ERR] MQTT status:", e)
+        mqtt_ok = False
 
 
 def on_mqtt_message(topic, msg):
@@ -197,6 +265,7 @@ def on_mqtt_message(topic, msg):
                 beep(3000, 60)
                 lcd_show("Mode Web:", MODE_LABELS[new_mode])
                 oled_update("Mode diubah Web", MODE_LABELS[new_mode])
+                publish_status()
             return
 
         # Balasan hasil scan dari Web
@@ -218,26 +287,68 @@ def on_mqtt_message(topic, msg):
         print("[ERR] Parse MQTT:", e)
 
 
+def make_mqtt_client():
+    kwargs = {
+        "port": config.MQTT_PORT,
+        "user": config.MQTT_USER,
+        "password": config.MQTT_PASS,
+        "keepalive": MQTT_KEEPALIVE_S,
+    }
+    if not getattr(config, "MQTT_SSL", False):
+        return MQTTClient(config.DEVICE_ID, config.MQTT_BROKER, **kwargs)
+
+    # TLS (wajib untuk HiveMQ Cloud port 8883). server_hostname diperlukan untuk SNI.
+    # umqtt.simple versi lama: ssl=True + ssl_params.
+    try:
+        return MQTTClient(
+            config.DEVICE_ID,
+            config.MQTT_BROKER,
+            ssl=True,
+            ssl_params={"server_hostname": config.MQTT_BROKER},
+            **kwargs
+        )
+    except TypeError:
+        pass
+    # umqtt.simple versi baru (MicroPython 1.23+): ssl berupa SSLContext dan SNI otomatis.
+    # ESP32 tidak membawa bundle sertifikat CA, jadi sertifikat server tidak diverifikasi;
+    # koneksi tetap terenkripsi dan broker tetap mewajibkan username/password.
+    import ssl
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    ctx.verify_mode = ssl.CERT_NONE
+    return MQTTClient(config.DEVICE_ID, config.MQTT_BROKER, ssl=ctx, **kwargs)
+
+
 def connect_mqtt():
-    global mqtt_client, mqtt_ok
+    global mqtt_client, mqtt_ok, last_ping_ms
     if not HAS_UMQTT or not wifi_ok:
         mqtt_ok = False
         return False
 
+    if mqtt_client:
+        try:
+            mqtt_client.sock.close()
+        except Exception:
+            pass
+        mqtt_client = None
+
+    lcd_show("Connecting MQTT", config.MQTT_BROKER[:16])
+    oled_update("Connecting MQTT", config.MQTT_BROKER[:16])
     try:
         gc.collect()
-        mqtt_client = MQTTClient(
-            config.DEVICE_ID,
-            config.MQTT_BROKER,
-            port=config.MQTT_PORT,
-            user=config.MQTT_USER,
-            password=config.MQTT_PASS,
-            keepalive=30,
+        client = make_mqtt_client()
+        client.set_callback(on_mqtt_message)
+        # Last Will: broker mengumumkan alat offline bila koneksi putus tanpa pamit
+        client.set_last_will(
+            status_topic(),
+            ujson.dumps({"online": False, "device_id": config.DEVICE_ID}),
+            retain=True,
         )
-        mqtt_client.set_callback(on_mqtt_message)
-        mqtt_client.connect()
-        mqtt_client.subscribe(config.MQTT_TOPIC_RESP)
+        client.connect()
+        client.subscribe(config.MQTT_TOPIC_RESP)
+        mqtt_client = client
         mqtt_ok = True
+        last_ping_ms = time.ticks_ms()
+        publish_status()
         print("[OK] MQTT Connected:", config.MQTT_BROKER)
         lcd_show("MQTT Connected", MODE_LABELS[MODES[mode_idx]])
         time.sleep(1)
@@ -246,8 +357,20 @@ def connect_mqtt():
         mqtt_ok = False
         print("[ERR] MQTT Connect:", e)
         lcd_show("MQTT Gagal", str(e)[:16])
+        oled_update("MQTT Gagal", str(e)[:16])
         time.sleep(1.5)
         return False
+
+
+def reconnect_all():
+    global wifi_ok
+    wifi_ok = wifi_connected()
+    if not wifi_ok:
+        connect_wifi()
+    if wifi_ok:
+        connect_mqtt()
+    lcd_show(MODE_LABELS[MODES[mode_idx]], "Tap Kartu RFID")
+    oled_update(last_status_line1, last_status_line2)
 
 
 def publish_scan(uid_str):
@@ -290,6 +413,7 @@ def pressed(pin_obj, key):
 def main():
     global mode_idx, mute_buzzer, last_uid, last_scan_ms
     global last_status_line1, last_status_line2, mqtt_ok
+    global last_ping_ms, last_retry_ms
 
     lcd_show("SmartTool YPTI", "Init System...")
     oled_update("Booting...", "Lolin32 + RFID")
@@ -298,6 +422,7 @@ def main():
 
     connect_wifi()
     connect_mqtt()
+    last_retry_ms = time.ticks_ms()
 
     last_status_line1 = "Siap Scan RFID"
     last_status_line2 = "Tap Kartu..."
@@ -316,6 +441,7 @@ def main():
             last_status_line2 = m_label
             lcd_show("Mode: " + m_label, "Tap Kartu RFID")
             oled_update(last_status_line1, last_status_line2)
+            publish_status()
 
         # 2. Tombol 2 (Pin 27): Mute / Unmute Buzzer
         if pressed(btn_mute, "mute"):
@@ -329,18 +455,25 @@ def main():
         # 3. Tombol 3 (Pin 26): Reconnect WiFi & MQTT
         if pressed(btn_reset, "reset"):
             beep(2500, 90)
-            connect_wifi()
-            connect_mqtt()
-            lcd_show(MODE_LABELS[MODES[mode_idx]], "Tap Kartu RFID")
-            oled_update("Siap Scan RFID", "Tap Kartu...")
+            reconnect_all()
+            last_retry_ms = time.ticks_ms()
 
-        # 4. Cek pesan masuk dari Web via MQTT
+        # 4. Cek pesan masuk dari Web via MQTT + ping keepalive
         if mqtt_ok and mqtt_client:
             try:
                 mqtt_client.check_msg()
+                if time.ticks_diff(time.ticks_ms(), last_ping_ms) > PING_INTERVAL_MS:
+                    mqtt_client.ping()
+                    last_ping_ms = time.ticks_ms()
             except Exception as e:
-                print("[WARN] MQTT check_msg:", e)
+                print("[WARN] MQTT putus:", e)
                 mqtt_ok = False
+
+        # 4b. Sambung ulang otomatis bila WiFi/MQTT putus
+        if not mqtt_ok and HAS_UMQTT and time.ticks_diff(time.ticks_ms(), last_retry_ms) > RETRY_INTERVAL_MS:
+            print("[INFO] Mencoba sambung ulang WiFi/MQTT...")
+            reconnect_all()
+            last_retry_ms = time.ticks_ms()
 
         # 5. Scan Kartu RFID MFRC522
         stat, _ = rfid.request(rfid.REQIDL)
