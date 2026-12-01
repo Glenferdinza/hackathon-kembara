@@ -8,7 +8,7 @@
     "start": "next start -H 0.0.0.0",
     "postinstall": "prisma generate",
     "lint": "eslint",
-    "test": "tsx scripts/test-barcode.ts",
+    "test": "tsx scripts/test-barcode.ts && tsx scripts/test-rfid.ts",
     "check": "npx impeccable detect src/ && npm run lint && npm run test && npm run build",
     "db:export-snapshot": "node scripts/db-snapshot.mjs export",
     "db:bootstrap": "node scripts/bootstrap-db.mjs"
@@ -20,6 +20,7 @@
     "clsx": "^2.1.1",
     "html5-qrcode": "^2.3.8",
     "lucide-react": "^1.57.0",
+    "mqtt": "^5.17.0",
     "next": "^16.4.6",
     "pg": "^8.23.1",
     "prisma": "^6.19.3",

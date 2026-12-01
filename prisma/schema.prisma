@@ -115,6 +115,7 @@ model ToolUnit {
   tool                 Tool            @relation(fields: [toolId], references: [id], onDelete: Cascade)
   unitCode             String          @unique // Contoh: TOL-001-U01
   supplierCode         String?         // Kode unit bawaan supplier (opsional)
+  rfidUid              String?         @unique // UID tag RFID MFRC522 terpasang, format "A3 4F 2B 11"
   maxLifeMinutes       Int             @default(1200)
   usedLifeMinutes      Int             @default(0)
   remainingLifeMinutes Int             @default(1200)
