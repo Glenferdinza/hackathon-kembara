@@ -95,6 +95,30 @@ async function ensureDefaultAdminUsers(prisma) {
   });
 }
 
+// Maintenance sekali jalan: aktif HANYA bila env RESET_OPERATOR_PASSWORDS=1 diset di Vercel.
+// Hapus env tersebut setelah build selesai agar build berikutnya tidak mereset ulang.
+async function resetOperatorPasswords(prisma) {
+  const salt = await bcrypt.genSalt(10);
+  const passwordHash = await bcrypt.hash('operator123', salt);
+  const result = await prisma.$transaction(async (tx) => {
+    const updated = await tx.user.updateMany({
+      where: { role: 'OPERATOR' },
+      data: { passwordHash, mustChangePassword: true },
+    });
+    await tx.auditLog.create({
+      data: {
+        action: 'RESET_SANDI_OPERATOR_MASSAL',
+        adminName: 'Sistem (build maintenance)',
+        details: `Reset ${updated.count} akun Operator ke sandi bawaan dengan wajib ganti sandi.`,
+      },
+    });
+    return updated;
+  });
+  console.log(
+    `[VERCEL BUILD 2C] RESET_OPERATOR_PASSWORDS=1 — ${result.count} akun Operator direset ke sandi bawaan (wajib ganti sandi).`
+  );
+}
+
 function runCommand(command, args, env) {
   const isWin = process.platform === 'win32';
   const res = spawnSync(command, args, {
@@ -232,6 +256,10 @@ async function main() {
             DIRECT_URL: pushUrl,
           });
         }
+      }
+
+      if (process.env.RESET_OPERATOR_PASSWORDS === '1') {
+        await resetOperatorPasswords(prisma);
       }
     } finally {
       await prisma.$disconnect();
