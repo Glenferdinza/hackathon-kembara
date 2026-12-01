@@ -255,7 +255,13 @@ export async function loginAdmin(
     return { success: false, error: genericAuthError };
   }
 
-  const isValid = await bcrypt.compare(passwordPlain, user.passwordHash);
+  // Keyboard HP (Gboard/autocorrect) sering menyisipkan spasi tak terlihat di awal/akhir.
+  // Coba sandi apa adanya dulu, lalu versi ter-trim bila berbeda.
+  let isValid = await bcrypt.compare(passwordPlain, user.passwordHash);
+  const trimmedPassword = passwordPlain.trim();
+  if (!isValid && trimmedPassword && trimmedPassword !== passwordPlain) {
+    isValid = await bcrypt.compare(trimmedPassword, user.passwordHash);
+  }
   if (!isValid) {
     return { success: false, error: genericAuthError };
   }
@@ -376,7 +382,7 @@ export async function updateOwnAccountProfile(
       return { success: false, error: 'Kata sandi baru tidak boleh sama dengan kata sandi bawaan sistem.' };
     }
     const salt = await bcrypt.genSalt(10);
-    updateData.passwordHash = await bcrypt.hash(newPassword, salt);
+    updateData.passwordHash = await bcrypt.hash(newPassword.trim(), salt);
     updateData.mustChangePassword = false;
   }
 
@@ -487,7 +493,7 @@ export async function changeMandatoryOperatorPassword(
     };
   }
 
-  const isSameAsOld = await bcrypt.compare(cleanPass, dbUser.passwordHash);
+  const isSameAsOld = await bcrypt.compare(cleanPass.trim(), dbUser.passwordHash);
   if (isSameAsOld) {
     return {
       success: false,
@@ -497,7 +503,7 @@ export async function changeMandatoryOperatorPassword(
   }
 
   const salt = await bcrypt.genSalt(10);
-  const passwordHash = await bcrypt.hash(cleanPass, salt);
+  const passwordHash = await bcrypt.hash(cleanPass.trim(), salt);
 
   const updated = await prisma.user.update({
     where: { id: dbUser.id },
