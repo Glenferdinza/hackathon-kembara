@@ -64,6 +64,12 @@ const resp = JSON.parse(
   buildRfidResponsePayload({ uid: 'A3 4F 2B 11', ok: true, tool: 'TOL-001-U01', msg: 'Pinjam OK' })
 );
 assert.deepEqual(resp, { uid: 'A3 4F 2B 11', ok: true, tool: 'TOL-001-U01', msg: 'Pinjam OK' });
+assert.deepEqual(
+  JSON.parse(
+    buildRfidResponsePayload({ uid: 'A3 4F 2B 11', ok: true, tool: 'TOL-001-U01', msg: 'Lanjut di Web', pending: true })
+  ),
+  { uid: 'A3 4F 2B 11', ok: true, tool: 'TOL-001-U01', msg: 'Lanjut di Web', pending: true }
+);
 assert.equal(toDeviceText('Pengembalian Selesai Tercatat'), 'Pengembalian Sel');
 assert.equal(toDeviceText('Kondisi “Baik” ✓'), 'Kondisi Baik ');
 assert.deepEqual(JSON.parse(buildRfidSetModePayload('checkin')), { set_mode: 'checkin' });

@@ -76,8 +76,15 @@ mqtt_client = None
 mqtt_ok = False
 
 last_uid = ""
-last_scan_ms = 0
-SCAN_COOLDOWN_MS = 2000
+last_seen_ms = 0
+# Tag yang sama baru dikirim ulang setelah diangkat dari pembaca selama >= TAG_GONE_MS.
+# Tag yang dibiarkan menempel tidak lagi terkirim berulang (dulu tiap 2 detik dan mereset form web).
+TAG_GONE_MS = 1500
+
+# Menunggu balasan web setelah tap; bila lewat batas, LCD memberi tahu web tidak merespons.
+awaiting_uid = ""
+awaiting_since_ms = 0
+RESPONSE_TIMEOUT_MS = 6000
 
 last_btn_ms = {"mode": 0, "mute": 0, "reset": 0}
 DEBOUNCE_MS = 250
@@ -91,6 +98,9 @@ last_retry_ms = 0
 PING_INTERVAL_MS = 20000   # jaga koneksi broker tetap hidup saat tidak ada tap
 RETRY_INTERVAL_MS = 15000  # coba sambung ulang WiFi/MQTT otomatis bila putus
 MQTT_KEEPALIVE_S = 60
+MQTT_CONNECT_TIMEOUT_S = 5
+WIFI_WAIT_BOOT_S = 12      # saat boot / tombol reconnect ditekan
+WIFI_WAIT_RETRY_S = 5      # saat sambung ulang otomatis, agar alat tidak lama membeku
 
 # ==============================================================================
 # HELPER DISPLAY & BUZZER
@@ -168,7 +178,7 @@ def wifi_connected():
     return network.WLAN(network.STA_IF).isconnected()
 
 
-def connect_wifi():
+def connect_wifi(wait_s=WIFI_WAIT_BOOT_S, interactive=True):
     global wifi_ok, device_ip
     wlan = network.WLAN(network.STA_IF)
     wlan.active(True)
@@ -184,7 +194,8 @@ def connect_wifi():
         lcd_show("WiFi belum diisi", "Edit config.py")
         oled_update("WiFi belum diisi", "Edit config.py")
         print("[ERR] WIFI_NETWORKS di config.py belum diisi")
-        time.sleep(1.5)
+        if interactive:
+            time.sleep(1.5)
         return None
 
     for ssid, pwd in nets:
@@ -200,7 +211,7 @@ def connect_wifi():
             print("[ERR] WiFi connect", ssid, e)
             continue
 
-        timeout = 12
+        timeout = wait_s
         while not wlan.isconnected() and timeout > 0:
             lcd_show(ssid[:16], "Tunggu {}s".format(timeout))
             time.sleep(1)
@@ -211,7 +222,8 @@ def connect_wifi():
             wifi_ok = True
             lcd_show("WiFi Connected", device_ip)
             print("[OK] WiFi", ssid, "IP:", device_ip)
-            time.sleep(1)
+            if interactive:
+                time.sleep(1)
             return device_ip
         print("[ERR] WiFi gagal:", ssid)
 
@@ -219,7 +231,8 @@ def connect_wifi():
     lcd_show("WiFi Gagal", "Mode Offline")
     oled_update("WiFi Gagal", "Mode Offline")
     print("[ERR] Semua jaringan WiFi gagal")
-    time.sleep(1.5)
+    if interactive:
+        time.sleep(1.5)
     return None
 
 
@@ -252,7 +265,7 @@ def publish_status():
 
 
 def on_mqtt_message(topic, msg):
-    global mode_idx, last_status_line1, last_status_line2
+    global mode_idx, last_status_line1, last_status_line2, awaiting_uid
     try:
         data = ujson.loads(msg.decode())
         print("[MQTT RX]", data)
@@ -272,8 +285,12 @@ def on_mqtt_message(topic, msg):
         ok = data.get("ok", False)
         tool_code = data.get("tool", "")
         resp_msg = data.get("msg", "")
+        awaiting_uid = ""
 
-        if ok:
+        if data.get("pending"):
+            # Web sudah menerima tap; admin sedang melengkapi form. Bunyi netral, bukan sukses.
+            beep(3000, 40)
+        elif ok:
             beep_ok()
         else:
             beep_fail()
@@ -318,7 +335,7 @@ def make_mqtt_client():
     return MQTTClient(config.DEVICE_ID, config.MQTT_BROKER, ssl=ctx, **kwargs)
 
 
-def connect_mqtt():
+def connect_mqtt(interactive=True):
     global mqtt_client, mqtt_ok, last_ping_ms
     if not HAS_UMQTT or not wifi_ok:
         mqtt_ok = False
@@ -343,7 +360,12 @@ def connect_mqtt():
             ujson.dumps({"online": False, "device_id": config.DEVICE_ID}),
             retain=True,
         )
-        client.connect()
+        # umqtt.simple baru menerima timeout agar broker yang tak terjangkau tidak membekukan alat;
+        # versi lama belum punya parameter ini.
+        try:
+            client.connect(timeout=MQTT_CONNECT_TIMEOUT_S)
+        except TypeError:
+            client.connect()
         client.subscribe(config.MQTT_TOPIC_RESP)
         mqtt_client = client
         mqtt_ok = True
@@ -351,24 +373,26 @@ def connect_mqtt():
         publish_status()
         print("[OK] MQTT Connected:", config.MQTT_BROKER)
         lcd_show("MQTT Connected", MODE_LABELS[MODES[mode_idx]])
-        time.sleep(1)
+        if interactive:
+            time.sleep(1)
         return True
     except Exception as e:
         mqtt_ok = False
         print("[ERR] MQTT Connect:", e)
         lcd_show("MQTT Gagal", str(e)[:16])
         oled_update("MQTT Gagal", str(e)[:16])
-        time.sleep(1.5)
+        if interactive:
+            time.sleep(1.5)
         return False
 
 
-def reconnect_all():
+def reconnect_all(interactive=True):
     global wifi_ok
     wifi_ok = wifi_connected()
     if not wifi_ok:
-        connect_wifi()
+        connect_wifi(WIFI_WAIT_BOOT_S if interactive else WIFI_WAIT_RETRY_S, interactive)
     if wifi_ok:
-        connect_mqtt()
+        connect_mqtt(interactive)
     lcd_show(MODE_LABELS[MODES[mode_idx]], "Tap Kartu RFID")
     oled_update(last_status_line1, last_status_line2)
 
@@ -411,9 +435,9 @@ def pressed(pin_obj, key):
 # MAIN LOOP
 # ==============================================================================
 def main():
-    global mode_idx, mute_buzzer, last_uid, last_scan_ms
+    global mode_idx, mute_buzzer, last_uid, last_seen_ms
     global last_status_line1, last_status_line2, mqtt_ok
-    global last_ping_ms, last_retry_ms
+    global last_ping_ms, last_retry_ms, awaiting_uid, awaiting_since_ms
 
     lcd_show("SmartTool YPTI", "Init System...")
     oled_update("Booting...", "Lolin32 + RFID")
@@ -472,30 +496,44 @@ def main():
         # 4b. Sambung ulang otomatis bila WiFi/MQTT putus
         if not mqtt_ok and HAS_UMQTT and time.ticks_diff(time.ticks_ms(), last_retry_ms) > RETRY_INTERVAL_MS:
             print("[INFO] Mencoba sambung ulang WiFi/MQTT...")
-            reconnect_all()
+            reconnect_all(interactive=False)
             last_retry_ms = time.ticks_ms()
 
-        # 5. Scan Kartu RFID MFRC522
+        # 4c. Web tidak membalas tap (halaman /rfid tidak dibuka, beda broker/topic, dsb.)
+        if awaiting_uid and time.ticks_diff(time.ticks_ms(), awaiting_since_ms) > RESPONSE_TIMEOUT_MS:
+            awaiting_uid = ""
+            beep_fail()
+            last_status_line1 = "Web tdk respon"
+            last_status_line2 = "Buka menu RFID"
+            lcd_show(last_status_line1, last_status_line2)
+            oled_update(last_status_line1, last_status_line2)
+
+        # 5. Scan Kartu RFID MFRC522 (UID lengkap 4/7/10 byte)
         stat, _ = rfid.request(rfid.REQIDL)
         if stat == rfid.OK:
-            stat2, uid = rfid.anticoll()
+            stat2, uid = rfid.read_uid()
             if stat2 == rfid.OK:
-                uid_str = " ".join("%02X" % b for b in uid[:4])
+                uid_str = " ".join("%02X" % b for b in uid)
+                uid_disp = uid_str if len(uid_str) <= 16 else uid_str.replace(" ", "")
                 now = time.ticks_ms()
-                if uid_str != last_uid or time.ticks_diff(now, last_scan_ms) > SCAN_COOLDOWN_MS:
+                is_new_tap = uid_str != last_uid or time.ticks_diff(now, last_seen_ms) > TAG_GONE_MS
+                last_seen_ms = now
+                if is_new_tap:
                     last_uid = uid_str
-                    last_scan_ms = now
                     beep(4000, 60)
 
-                    last_status_line1 = "UID: " + uid_str
+                    last_status_line1 = uid_disp
                     last_status_line2 = "Kirim ke Web..."
-                    lcd_show(uid_str, "Kirim ke Web...")
+                    lcd_show(uid_disp, "Kirim ke Web...")
                     oled_update(last_status_line1, last_status_line2)
 
-                    sent = publish_scan(uid_str)
-                    if not sent:
-                        lcd_show(uid_str, "Offline / NoMQTT")
-                        oled_update("UID: " + uid_str, "Offline/NoMQTT")
+                    if publish_scan(uid_str):
+                        awaiting_uid = uid_str
+                        awaiting_since_ms = now
+                    else:
+                        awaiting_uid = ""
+                        lcd_show(uid_disp, "Offline / NoMQTT")
+                        oled_update(uid_disp, "Offline/NoMQTT")
 
         # Refresh OLED periodik tiap 1 detik
         if time.ticks_diff(time.ticks_ms(), last_oled_refresh) > 1000:

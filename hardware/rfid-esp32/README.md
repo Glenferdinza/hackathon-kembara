@@ -87,15 +87,28 @@ Tombol GPIO 26 memaksa sambung ulang WiFi/MQTT.
 | Topic (bawaan) | Arah | Payload |
 | --- | --- | --- |
 | `ypti/rfid/scan` | alat -> web | `{"uid":"A3 4F 2B 11","mode":"checkout","device_id":"ESP32-YPTI-01"}` |
-| `ypti/rfid/response` | web -> alat | `{"uid":"A3 4F 2B 11","ok":true,"tool":"TOL-001-U01","msg":"Pinjam OK"}` atau `{"set_mode":"checkin"}` |
+| `ypti/rfid/response` | web -> alat | `{"uid":"A3 4F 2B 11","ok":true,"tool":"TOL-001-U01","msg":"Pinjam OK"}`, tanda terima `{"uid":"...","ok":true,"tool":"TOL-001-U01","msg":"Lanjut di Web","pending":true}`, atau `{"set_mode":"checkin"}` |
 | `ypti/rfid/status` | alat -> web (retained) | `{"online":true,"device_id":"ESP32-YPTI-01","ip":"192.168.1.20","mode":"checkout"}`; Last Will `{"online":false,...}` |
 
 Topic status selalu diturunkan dari topic scan (akhiran `/scan` diganti `/status`), di web maupun di alat.
 
+Perilaku tap:
+
+- UID dibaca lengkap 4, 7, atau 10 byte. Tag stiker 7 byte (NTAG/Ultralight) yang didaftarkan dengan firmware
+  lama tersimpan sebagai `88 04 ...` (terpotong); lepas tag tersebut di halaman Stasiun RFID lalu daftarkan ulang.
+  Kartu/gantungan kunci MIFARE Classic 4 byte tidak berubah.
+- Tag yang dibiarkan menempel hanya terkirim sekali. Tag yang sama baru terkirim lagi setelah diangkat minimal
+  1,5 detik. Web juga mengabaikan tap ulang tag yang sedang diproses agar form admin tidak terhapus.
+- Setiap tap valid langsung dibalas web (`pending`, nada pendek, LCD `Lanjut di Web`). Bila 6 detik tanpa balasan,
+  LCD menampilkan `Web tdk respon` / `Buka menu RFID`: halaman Stasiun RFID belum dibuka atau broker/topic berbeda.
+
 Keandalan koneksi firmware:
 
 - ping MQTT tiap 20 detik (keepalive 60 detik) agar broker tidak memutus alat saat tidak ada tap;
-- sambung ulang otomatis WiFi + MQTT tiap 15 detik bila putus;
+- sambung ulang otomatis WiFi + MQTT tiap 15 detik bila putus, dengan batas tunggu WiFi 5 detik dan koneksi
+  broker 5 detik (umqtt.simple baru) agar alat tidak lama membeku;
+- `MISO` di `GPIO 12` adalah pin strapping ESP32. Jika alat gagal boot saat RC522 terpasang, cabut kabel MISO saat
+  menyalakan atau pindahkan MISO ke pin lain dan sesuaikan `PIN_SPI_MISO`;
 - TLS (`MQTT_SSL = True`) mendukung `umqtt.simple` versi lama (`ssl_params`) maupun baru (`SSLContext`).
   ESP32 tidak membawa bundle sertifikat CA, jadi sertifikat server tidak diverifikasi; koneksi tetap terenkripsi.
 

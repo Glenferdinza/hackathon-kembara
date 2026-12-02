@@ -216,10 +216,10 @@ class MFRC522:
 
         return stat, bits
 
-    def anticoll(self):
+    def anticoll(self, cascade=0x93):
 
         ser_chk = 0
-        ser = [0x93, 0x20]
+        ser = [cascade, 0x20]
 
         self._wreg(0x0D, 0x00)
         (stat, recv, bits) = self._tocard(0x0C, ser)
@@ -236,15 +236,42 @@ class MFRC522:
         # CH Note bytearray allocation here
         return stat, bytearray(recv)
 
-    def select_tag(self, ser):
-        # TODO CH normalise all list manipulation to bytearray, avoid below allocation
+    def select_tag(self, ser, cascade=0x93):
+        return self.select_sak(ser, cascade)[0]
+
+    def select_sak(self, ser, cascade=0x93):
+        """SELECT satu cascade level. Mengembalikan (stat, SAK)."""
         buf = bytearray(9)
-        buf[0] = 0x93
+        buf[0] = cascade
         buf[1] = 0x70
-        buf[2:7] = ser
+        buf[2:7] = ser[:5]
         self._assign_crc(buf, 7)
         (stat, recv, bits) = self._tocard(0x0C, buf)
-        return self.OK if (stat == self.OK) and (bits == 0x18) else self.ERR
+        if stat == self.OK and bits == 0x18:
+            return self.OK, recv[0]
+        return self.ERR, 0
+
+    def read_uid(self):
+        """
+        Membaca UID lengkap 4, 7, atau 10 byte (ISO/IEC 14443-3 cascade level 1-3).
+        Panggil setelah request() berhasil. Mengembalikan (stat, bytes UID).
+        Tag 7 byte (NTAG/Ultralight) diawali cascade tag 0x88 di level 1 yang bukan bagian UID.
+        """
+        uid = bytearray()
+        for cascade in (0x93, 0x95, 0x97):
+            stat, ser = self.anticoll(cascade)
+            if stat != self.OK:
+                return self.ERR, None
+            stat, sak = self.select_sak(ser, cascade)
+            if stat != self.OK:
+                return self.ERR, None
+            if sak & 0x04:
+                # UID belum lengkap: byte pertama = cascade tag 0x88, lanjut level berikutnya
+                uid.extend(ser[1:4])
+            else:
+                uid.extend(ser[0:4])
+                return self.OK, bytes(uid)
+        return self.ERR, None
 
     def auth(self, mode, addr, sect, ser):
         # TODO CH void ser[:4] implicit list allocation

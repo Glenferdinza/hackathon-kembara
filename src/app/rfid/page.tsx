@@ -227,6 +227,10 @@ function RfidStation() {
   const logKeyRef = useRef(0);
 
   const publishRef = useRef<(payload: string) => boolean>(() => false);
+  // Tap yang sedang ditangani + balasan terakhir ke alat. Tap ulang tag yang sama (mode sama)
+  // tidak boleh mereset form yang sedang diisi admin; cukup kirim ulang balasan terakhir.
+  const activeTapRef = useRef<{ uid: string; mode: RfidMode } | null>(null);
+  const lastReplyRef = useRef<{ uid: string; payload: string } | null>(null);
 
   const appendLog = useCallback((entry: Omit<TapLogEntry, 'key' | 'at'>) => {
     logKeyRef.current += 1;
@@ -235,8 +239,10 @@ function RfidStation() {
   }, []);
 
   const replyToDevice = useCallback(
-    (uid: string, ok: boolean, tool: string, msg: string) => {
-      publishRef.current(buildRfidResponsePayload({ uid, ok, tool, msg }));
+    (uid: string, ok: boolean, tool: string, msg: string, pending = false) => {
+      const payload = buildRfidResponsePayload({ uid, ok, tool, msg, pending });
+      lastReplyRef.current = { uid, payload };
+      publishRef.current(payload);
     },
     []
   );
@@ -293,11 +299,20 @@ function RfidStation() {
   const handleScan = useCallback(
     async (event: RfidScanEvent) => {
       const effectiveMode = event.mode ?? modeRef.current;
+      const active = activeTapRef.current;
+      if (active && active.uid === event.uid && active.mode === effectiveMode) {
+        const last = lastReplyRef.current;
+        if (last && last.uid === event.uid) publishRef.current(last.payload);
+        return;
+      }
+
       if (event.mode && event.mode !== modeRef.current) {
         modeRef.current = event.mode;
         setMode(event.mode);
       }
 
+      activeTapRef.current = { uid: event.uid, mode: effectiveMode };
+      lastReplyRef.current = null;
       const seq = ++lookupSeqRef.current;
       resetForms();
       setPending({ uid: event.uid, mode: effectiveMode, deviceId: event.deviceId });
@@ -317,12 +332,21 @@ function RfidStation() {
       setLookup(state);
 
       if (state.kind === 'error') {
+        // Galat server boleh dicoba ulang dengan tap berikutnya
+        activeTapRef.current = null;
         replyToDevice(event.uid, false, 'SERVER', 'Gagal Cek Data');
         appendLog({ uid: event.uid, mode: effectiveMode, result: state.message, ok: false });
         return;
       }
       if (effectiveMode === 'register') {
         if (state.kind === 'found') setRegisterUnitCode(state.unit.unitCode);
+        replyToDevice(
+          event.uid,
+          true,
+          state.kind === 'found' ? state.unit.unitCode : 'TAG BARU',
+          'Isi kode di Web',
+          true
+        );
         return;
       }
       if (state.kind === 'unregistered') {
@@ -346,7 +370,11 @@ function RfidStation() {
           result: `${unit.unitCode}: tidak sedang dipinjam`,
           ok: false,
         });
+        return;
       }
+
+      // Tap valid: beri tahu alat bahwa web sudah menerima dan admin melanjutkan di form
+      replyToDevice(event.uid, true, unit.unitCode, 'Lanjut di Web', true);
     },
     [appendLog, replyToDevice, resetForms]
   );
@@ -367,6 +395,7 @@ function RfidStation() {
     modeRef.current = next;
     setMode(next);
     lookupSeqRef.current += 1;
+    activeTapRef.current = null;
     setPending(null);
     setLookup(null);
     publish(buildRfidSetModePayload(next));
@@ -374,6 +403,7 @@ function RfidStation() {
 
   const clearPending = () => {
     lookupSeqRef.current += 1;
+    activeTapRef.current = null;
     setPending(null);
     setLookup(null);
   };

@@ -84,17 +84,23 @@ export function toDeviceText(text: string): string {
     .slice(0, RFID_DEVICE_TEXT_MAX);
 }
 
+/**
+ * `pending: true` = tap sudah diterima web dan admin sedang melengkapi form (bukan hasil akhir).
+ * Firmware membunyikan nada netral dan berhenti menunggu, sehingga tidak menampilkan "Web tdk respon".
+ */
 export function buildRfidResponsePayload(params: {
   uid: string;
   ok: boolean;
   tool: string;
   msg: string;
+  pending?: boolean;
 }): string {
   return JSON.stringify({
     uid: params.uid,
     ok: params.ok,
     tool: toDeviceText(params.tool),
     msg: toDeviceText(params.msg),
+    ...(params.pending ? { pending: true } : {}),
   });
 }
 
