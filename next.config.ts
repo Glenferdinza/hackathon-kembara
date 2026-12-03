@@ -10,6 +10,9 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   devIndicators: false,
   output: 'standalone',
+  outputFileTracingIncludes: {
+    '/api/rfid/firmware': ['./hardware/rfid-esp32/main.py'],
+  },
   experimental: {
     agentUpgrade: 'security',
   },

@@ -1,75 +1,60 @@
 # Alat RFID SmartTool-Check (ESP32 Lolin32 Lite + MFRC522)
 
 Firmware MicroPython untuk pembaca tag RFID yang terhubung ke halaman **Stasiun RFID** (`/rfid`) di aplikasi web Tool Room.
-Alat mengirim UID tag **langsung ke API web lewat HTTPS** (tanpa broker MQTT), lalu admin mengonfirmasi transaksi di
-web. Peminjaman dan pengembalian dicatat melalui API yang sama dengan loket (`/api/loans`, `/api/returns`), sehingga
-stok, status unit, umur pakai, dan audit log tetap konsisten.
+Secara bawaan alat berjalan dalam **Mode Kabel USB Langsung (Web Serial)** tanpa WiFi, tanpa router, dan tanpa broker MQTT. Jalur WiFi HTTPS tetap tersedia sebagai opsi cadangan bila suatu saat alat ditempatkan terpisah dari PC loket.
 
 Rangkaian dan pinout: [WIRING_PINOUT.md](WIRING_PINOUT.md).
 
 ## Cara Kerja Koneksi
 
+### Jalur Utama: Kabel USB Langsung (Tanpa WiFi & Tanpa MQTT)
+
 ```
- Setup WiFi (sekali): [HP/Laptop] --WiFi "YPTI-RFID-SETUP"--> [ESP32 192.168.4.1]  pilih WiFi + isi sandi saja
- Pairing (sekali):    [ESP32] --WiFi pabrik--> [Server Web]  tampil Kode 6 Digit di LCD -> ketik di menu Stasiun RFID
- Pemakaian:           [ESP32] --WiFi pabrik--> internet --HTTPS--> [Web /api/rfid/device]
-                      [Browser admin /rfid] --internet--> [Web /api/rfid/station]
+ Pemakaian:  [ESP32] --Kabel USB--> [Browser Chrome/Edge /rfid (Web Serial)] <---> [API Web]
 ```
 
-- WiFi yang dipancarkan ESP32 **hanya untuk mengisi WiFi pabrik/hotspot**. Perangkat yang tersambung ke WiFi itu tidak mendapat internet.
-- Anda **tidak perlu lagi** menyalin token panjang atau URL server saat mengisi WiFi. Token alat diisi otomatis di belakang layar setelah Anda memasukkan **kode 6 digit** dari layar LCD alat.
-- Setelah terhubung, laptop/HP admin **tidak perlu satu jaringan** dengan alat; cukup membuka web seperti biasa.
+- Tidak perlu koneksi WiFi di ESP32, tidak perlu captive portal `192.168.4.1`, dan tidak perlu pairing kode 6 digit.
+- Begitu ESP32 dinyalakan dan dicolok ke laptop/PC, layar langsung siap scan. Klik **Hubungkan USB RFID** di menu **Stasiun RFID** (Chrome/Edge), lalu tap tag untuk **Daftarkan Tag**, **Pinjam**, dan **Kembali**.
+- LCD 16x2, OLED 128x64, buzzer, dan tombol fisik alat tetap aktif secara real-time.
+- Jika ESP32 masih memakai firmware lama, klik **Pasang Firmware USB** langsung dari halaman `/rfid` (tutup Thonny terlebih dahulu).
+
+### Jalur Cadangan (Opsional): WiFi HTTPS
+
+```
+ Setup WiFi (opsional): [HP/Laptop] --WiFi "YPTI-RFID-SETUP"--> [ESP32 192.168.4.1]  (tahan Reset 3 detik)
+ Pairing:               [ESP32] --WiFi pabrik--> [Server Web]  tampil Kode 6 Digit di LCD -> ketik di /rfid
+```
+
+- Portal WiFi hanya dibuka bila Anda **menahan tombol Reset (GPIO 26) selama 3 detik**.
 
 ## Setup Pertama (Langkah demi Langkah)
 
-### 1. Upload firmware (Thonny IDE, sekali saja)
+### 1. Upload firmware (Thonny IDE, sekali untuk ESP32 baru)
 
-1. Buka menu **Stasiun RFID** di web, lalu klik **Unduh config.py Siap Pakai** (file tersebut sudah otomatis berisi `DEFAULT_SERVER_URL` aplikasi Anda).
+1. Buka menu **Stasiun RFID** di web, lalu klik **Unduh config.py Siap Pakai** (opsional jika hanya memakai USB).
 2. Di Thonny: **Run -> Configure interpreter -> MicroPython (ESP32)**, pilih port COM Lolin32 Lite.
-3. Upload ke root `/` ESP32: folder `lib/` (`i2c_lcd.py`, `lcd_api.py`, `mfrc522.py`, `ssd1306.py`, `http_client.py`, `setup_portal.py`), `config.py` hasil unduhan tadi, dan `main.py`.
+3. Upload ke root `/` ESP32: folder `lib/` (`i2c_lcd.py`, `lcd_api.py`, `mfrc522.py`, `ssd1306.py`, `http_client.py`, `setup_portal.py`), `config.py`, dan `main.py`.
 4. Paket `umqtt.simple` **tidak diperlukan lagi**.
-5. Tekan tombol **EN/RST** di board.
+5. Tutup Thonny IDE sebelum menghubungkan lewat browser Chrome/Edge.
 
-### 2. Masukkan WiFi di alat
+### 2. Pemakaian Harian via USB
 
-1. Saat belum disetel, LCD bergantian menampilkan `WiFi Setup: YPTI-RFID-SETUP`, `Sandi WiFi: ypti1234`, `Lalu buka: 192.168.4.1`.
-2. Sambungkan HP/laptop ke WiFi **YPTI-RFID-SETUP** (sandi `ypti1234`). Halaman setup terbuka sendiri, atau buka `http://192.168.4.1`.
-3. Pilih **WiFi (2.4 GHz)** dan isi **Sandi WiFi**, lalu klik **Simpan dan Hubungkan WiFi**.
-   - Jika WiFi/hotspot baru saja dinyalakan dan belum muncul di daftar, tekan tombol **Scan Ulang** di sebelah daftar WiFi (halaman otomatis memindai ulang dan tidak menghapus sandi yang sudah diketik).
-   - Pastikan hotspot HP menggunakan pita **2.4 GHz** (*Kompatibilitas Maksimal* di iPhone / *AP Band 2.4 GHz* di Android), karena ESP32 tidak mendukung 5 GHz.
-
-### 3. Hubungkan alat ke menu Stasiun RFID
-
-1. Setelah tersambung ke WiFi:
-   - Jika `DEFAULT_SERVER_URL` sudah terisi di `config.py`, layar LCD alat langsung menampilkan **`Kode Web: 123456`**.
-   - Jika `DEFAULT_SERVER_URL` masih kosong, LCD menampilkan alamat IP lokal alat (mis. `192.168.1.25`). Sambungkan laptop/HP ke WiFi yang sama, buka menu **Stasiun RFID**, masukkan IP tersebut di bagian *Layar Alat Menampilkan IP*, klik **Kirim Server**, lalu klik Simpan di halaman yang terbuka.
-2. Buka menu **Stasiun RFID** di web, ketik **6 digit kode** yang tampil di layar LCD alat, lalu klik **Hubungkan**.
-3. Status di web berubah menjadi **Online · ESP32-YPTI-01 · 192.168.x.x**, dan LCD menampilkan **`Server OK`**.
-
-Pengaturan tersimpan di file `settings.json` pada ESP32, bukan di repo.
-
-### Kapan WiFi setup muncul lagi
-
-| Kondisi | Perilaku |
-| --- | --- |
-| Belum pernah disetel | WiFi setup langsung aktif, tanpa batas waktu. |
-| WiFi pabrik gagal saat menyala (sandi salah, router mati, WiFi 5 GHz) | WiFi setup aktif. Setelah 10 menit tanpa disimpan, alat restart dan mencoba WiFi lagi. |
-| Tombol Reconnect (GPIO 26) **ditahan 3 detik** | WiFi setup aktif untuk mengganti WiFi (atau server/token di *Pengaturan Lanjutan*). Tekan sekali lagi untuk keluar. |
-
-Di form setup WiFi, sandi boleh dikosongkan bila nama WiFi tidak diganti.
+1. Colok kabel data USB ESP32 ke laptop/PC yang membuka Chrome/Edge.
+2. Buka menu **Stasiun RFID** (`/rfid`), lalu klik **Hubungkan USB RFID** dan pilih port COM ESP32.
+3. Status berubah menjadi **Online · USB Langsung · ESP32-YPTI-01**, dan LCD menampilkan **`USB Terhubung`**.
 
 ## Arti Tampilan LCD
 
 | Tampilan | Arti / tindakan |
 | --- | --- |
-| `Kode Web: 123456` / `Buka menu RFID` | Alat sudah tersambung WiFi dan menunggu Anda mengetik kode 6 digit di menu **Stasiun RFID** web. |
-| `WiFi OK!` / `192.168.x.x` | Alat tersambung WiFi, tetapi `DEFAULT_SERVER_URL` kosong. Kirim alamat server lewat IP tersebut dari menu Stasiun RFID. |
-| `Server OK` | Alat tersambung ke web. Siap dipakai. |
-| `Token ditolak` / `Reset: Pair Ulang` | Token lama tidak cocok lagi (misal diganti di web). Tekan singkat tombol Reconnect (GPIO 26) untuk meminta kode 6 digit baru. |
-| `Server Gagal` / `Server putus` | Alamat server salah, internet WiFi mati, atau URL Vercel memakai proteksi login. Alat mencoba lagi sendiri. |
-| `WiFi putus` | Alat menyambung ulang tiap 15 detik. |
-| `Web tdk respon` / `Buka menu RFID` | Tap sampai ke server, tetapi halaman Stasiun RFID tidak sedang dibuka oleh admin. |
+| `Siap Scan RFID` / `Tap Kartu...` | Alat siap dipakai; hubungkan lewat tombol **Hubungkan USB RFID** di web. |
+| `USB Terhubung` | Sesi Web Serial dari browser sudah aktif. Siap scan tag RFID. |
+| `Hubungkan USB` / `di menu RFID` | Kartu di-tap, tetapi browser belum diklik **Hubungkan USB RFID** (dan WiFi tidak aktif). |
+| `Web tdk respon` / `Buka menu RFID` | Tap dikirim, tetapi halaman Stasiun RFID tidak merespons tepat waktu. |
 | `Lanjut di Web` / `Isi kode di Web` | Web menerima tap. Admin melengkapi form di halaman Stasiun RFID. |
+| `Mode USB Siap` / `WiFi Tdk Aktif` | WiFi cadangan tersimpan namun tidak terjangkau; alat tetap langsung siap lewat USB. |
+| `Kode Web: 123456` / `Buka menu RFID` | Khusus mode WiFi cadangan: menunggu input kode 6 digit di web. |
+| `Server OK` | Khusus mode WiFi cadangan: alat tersambung ke web lewat WiFi. |
 
 ## Alur Kerja Mode
 

@@ -394,6 +394,11 @@ def run(config, show, reason="", initial_error=""):
         pass
     show("Cari WiFi...", "Mohon tunggu")
     networks = _scan_networks(sta, allow_reset=False)
+    try:
+        sta.active(False)
+        time.sleep_ms(100)
+    except Exception:
+        pass
 
     gc.collect()
     ap = network.WLAN(network.AP_IF)
@@ -403,11 +408,7 @@ def run(config, show, reason="", initial_error=""):
     except Exception:
         pass
     ap.active(True)
-    time.sleep_ms(200)
-    try:
-        ap.ifconfig((AP_IP, "255.255.255.0", AP_IP, AP_IP))
-    except Exception:
-        pass
+    time.sleep_ms(250)
     try:
         ap.config(essid=config.SETUP_AP_SSID, password=config.SETUP_AP_PASSWORD,
                   authmode=network.AUTH_WPA_WPA2_PSK, channel=1)
@@ -415,8 +416,16 @@ def run(config, show, reason="", initial_error=""):
         try:
             ap.config(essid=config.SETUP_AP_SSID, password=config.SETUP_AP_PASSWORD, authmode=3)
         except Exception:
-            ap.config(essid=config.SETUP_AP_SSID, password=config.SETUP_AP_PASSWORD)
-    time.sleep_ms(300)
+            try:
+                ap.config(ssid=config.SETUP_AP_SSID, password=config.SETUP_AP_PASSWORD)
+            except Exception:
+                ap.config(essid=config.SETUP_AP_SSID, password=config.SETUP_AP_PASSWORD)
+    time.sleep_ms(200)
+    try:
+        ap.ifconfig((AP_IP, "255.255.255.0", AP_IP, AP_IP))
+    except Exception:
+        pass
+    time.sleep_ms(200)
     ip = ap.ifconfig()[0] or AP_IP
     ip_bytes = bytes(int(x) for x in ip.split("."))
     print("[SETUP] WiFi setup aktif:", config.SETUP_AP_SSID, ip, "active=", ap.active(), reason)
@@ -537,11 +546,17 @@ def run(config, show, reason="", initial_error=""):
                     _send(conn, "302 Found", location="http://%s/" % ip)
                 elif path == "/favicon.ico":
                     _send(conn, "204 No Content", "", "image/x-icon")
-                elif path in ("/", "/index.html"):
+                elif path in ("/", "/index.html", "/redirect", "/hotspot-detect.html", "/library/test/success.html"):
                     started = time.ticks_ms()
                     _send(conn, "200 OK", _form_page(settings, networks, config.DEVICE_ID, default_server, initial_error))
                 else:
-                    _send(conn, "302 Found", location="http://%s/" % ip)
+                    fallback = _page(
+                        "Buka Setup WiFi",
+                        "<h1>Setup WiFi Alat RFID</h1><p>Jika halaman tidak berpindah otomatis, tekan tautan di bawah ini:</p>"
+                        "<p><a href=\"http://%s/\">http://%s/</a></p>"
+                        "<script>location.replace('http://%s/');</script>" % (ip, ip, ip),
+                    )
+                    _send(conn, "302 Found", fallback, location="http://%s/" % ip)
             except Exception as e:
                 print("[SETUP] HTTP:", e)
             finally:

@@ -2,11 +2,10 @@
 # SMARTTOOL-CHECK YPTI - FIRMWARE MICROPYTHON (THONNY IDE)
 # Hardware: Lolin32 Lite + MFRC522 + OLED 128x64 + I2C LCD 16x2 + 3 Button + Buzzer
 #
-# Alur koneksi (tanpa broker MQTT):
-#   Alat --WiFi pabrik--> internet --HTTPS--> API web (POST /api/rfid/device, token alat)
-#   Halaman Stasiun RFID di web membaca tap dari server dan mengantre balasan untuk alat.
-# Setup WiFi cukup pilih WiFi + isi sandi lewat WiFi setup yang dipancarkan alat;
-# token alat terisi otomatis lewat pairing kode 6 digit di menu Stasiun RFID.
+# Alur koneksi utama (Mode USB Langsung - Tanpa WiFi & Tanpa MQTT):
+#   Alat --kabel USB--> Browser Chrome/Edge (/rfid, Web Serial) <-> API Web
+# Alur cadangan opsional (bila WiFi pabrik disetel lewat tahan tombol Reset 3 detik):
+#   Alat --WiFi pabrik--> internet --HTTPS--> API web (POST /api/rfid/device)
 # ==============================================================================
 
 import sys
@@ -18,6 +17,13 @@ import network
 import ujson
 import gc
 
+try:
+    import uselect
+    _usb_poll = uselect.poll()
+    _usb_poll.register(sys.stdin, uselect.POLLIN)
+except Exception:
+    _usb_poll = None
+
 from mfrc522 import MFRC522
 from i2c_lcd import I2cLcd
 from ssd1306 import SSD1306_I2C
@@ -25,7 +31,7 @@ import config
 import http_client
 import setup_portal
 
-FW_VERSION = "2.1-http"
+FW_VERSION = "2.2-usb"
 
 # ==============================================================================
 # INISIALISASI HARDWARE (SESUAI RANGKAIAN)
@@ -79,6 +85,11 @@ wifi_ok = False
 server_ok = False
 token_rejected = False
 device_ip = ""
+
+usb_active = False
+usb_last_rx_ms = 0
+usb_rx_buf = ""
+USB_ACTIVE_TTL_MS = 15000
 
 last_uid = ""
 last_seen_ms = 0
@@ -168,7 +179,16 @@ def oled_update(line1="", line2=""):
     mode_str = "MODE: " + MODE_LABELS[MODES[mode_idx]]
     oled_draw_center(mode_str, 16)
 
-    net_str = "SERVER:OK" if server_ok else ("WIFI:OK" if wifi_ok else "OFFLINE")
+    if usb_active:
+        net_str = "USB:OK"
+    elif server_ok:
+        net_str = "SERVER:OK"
+    elif wifi_ok:
+        net_str = "WIFI:OK"
+    elif not setup_portal.settings_ready(settings):
+        net_str = "USB:SIAP"
+    else:
+        net_str = "OFFLINE"
     if mute_buzzer:
         net_str += " [MUTE]"
     oled_draw_center(net_str, 28)
@@ -426,6 +446,88 @@ def ensure_server_and_token():
 
 
 # ==============================================================================
+# USB SERIAL LANGSUNG (WEB SERIAL TANPA WIFI)
+# ==============================================================================
+def usb_emit(obj):
+    try:
+        print("YPTI_RFID:" + ujson.dumps(obj))
+    except Exception as e:
+        print("[ERR] USB emit:", e)
+
+
+def _handle_usb_line(line):
+    global usb_active, usb_last_rx_ms, awaiting_uid, settings, wifi_ok, server_ok, token_rejected
+    text = line.strip()
+    if text.startswith("#"):
+        text = text[1:].strip()
+    if text.startswith("YPTI_CMD:"):
+        text = text[9:].strip()
+    if not text.startswith("{"):
+        return
+
+    try:
+        data = ujson.loads(text)
+    except Exception:
+        return
+    if not isinstance(data, dict):
+        return
+
+    if data.get("disconnect"):
+        usb_active = False
+        awaiting_uid = ""
+        set_status("USB Terputus", "Siap Scan RFID")
+        return
+
+    was_active = usb_active
+    usb_active = True
+    usb_last_rx_ms = time.ticks_ms()
+
+    if data.get("clear_wifi"):
+        settings = {}
+        setup_portal.save_settings(settings)
+        wifi_ok = False
+        server_ok = False
+        token_rejected = False
+        usb_emit({"event": "wifi_cleared"})
+
+    if data.get("ping"):
+        if "set_mode" in data:
+            handle_message({"set_mode": data["set_mode"]})
+        elif not was_active and not awaiting_uid:
+            beep(3600, 60)
+            set_status("USB Terhubung", MODE_LABELS[MODES[mode_idx]])
+        usb_emit({
+            "event": "pong",
+            "deviceId": config.DEVICE_ID,
+            "mode": MODES[mode_idx],
+            "fw": FW_VERSION,
+        })
+        return
+
+    handle_message(data)
+
+
+def poll_usb_commands():
+    global usb_rx_buf
+    if not _usb_poll:
+        return
+    steps = 0
+    while steps < 256 and _usb_poll.poll(0):
+        steps += 1
+        ch = sys.stdin.read(1)
+        if not ch:
+            break
+        if ch == "\n" or ch == "\r":
+            line = usb_rx_buf
+            usb_rx_buf = ""
+            if line:
+                _handle_usb_line(line)
+        else:
+            if len(usb_rx_buf) < 512:
+                usb_rx_buf += ch
+
+
+# ==============================================================================
 # SERVER (HTTPS)
 # ==============================================================================
 def handle_message(data):
@@ -572,36 +674,37 @@ def open_setup(reason, initial_error=""):
 # MAIN LOOP
 # ==============================================================================
 def main():
-    global mode_idx, mute_buzzer, last_uid, last_seen_ms, token_rejected
+    global mode_idx, mute_buzzer, last_uid, last_seen_ms, token_rejected, usb_active
     global awaiting_uid, awaiting_since_ms, last_tap_ms, last_poll_ms, last_retry_ms
 
     show_both("SmartTool YPTI", "Init System...")
     beep_ok()
-    time.sleep(0.8)
+    time.sleep(0.5)
 
-    # Belum ada WiFi, atau tombol Reconnect ditahan saat menyala -> WiFi setup
-    if not setup_portal.settings_ready(settings):
-        open_setup("Belum disetel")
+    # Hanya buka portal WiFi bila tombol Reset ditahan 3 detik saat menyala.
+    # Secara bawaan alat langsung masuk mode USB Serial tanpa memaksa koneksi WiFi.
     if btn_reset.value() == 0 and held_long(btn_reset):
         open_setup("Diminta tombol")
 
-    if not connect_wifi():
-        show_both(last_wifi_lcd, settings.get("ssid", "")[:16])
-        beep_fail()
-        time.sleep(2)
-        open_setup(last_wifi_lcd, last_wifi_error)
+    if setup_portal.settings_ready(settings):
+        if connect_wifi(wait_s=10):
+            if get_server_url() and settings.get("token"):
+                if call_server():
+                    show_both("Server OK", MODE_LABELS[MODES[mode_idx]])
+                    time.sleep(0.8)
+        else:
+            show_both("Mode USB Siap", "WiFi Tdk Aktif")
+            time.sleep(0.8)
 
-    ensure_server_and_token()
-
-    show_both("Hubungi Server", "Mohon tunggu")
-    if call_server():
-        show_both("Server OK", MODE_LABELS[MODES[mode_idx]])
-        time.sleep(1)
-    elif not token_rejected:
-        show_both("Server Gagal", "Cek alamat web")
-        time.sleep(2)
     last_poll_ms = time.ticks_ms()
     last_retry_ms = time.ticks_ms()
+
+    usb_emit({
+        "event": "hello",
+        "deviceId": config.DEVICE_ID,
+        "mode": MODES[mode_idx],
+        "fw": FW_VERSION,
+    })
 
     if not token_rejected:
         set_status("Siap Scan RFID", "Tap Kartu...")
@@ -609,6 +712,11 @@ def main():
     last_oled_refresh = time.ticks_ms()
 
     while True:
+        poll_usb_commands()
+        now_loop = time.ticks_ms()
+        if usb_active and time.ticks_diff(now_loop, usb_last_rx_ms) > USB_ACTIVE_TTL_MS:
+            usb_active = False
+
         # 1. Tombol 1 (Pin 14): Ganti Mode
         if pressed(btn_mode, "mode"):
             mode_idx = (mode_idx + 1) % len(MODES)
@@ -616,7 +724,13 @@ def main():
             m_label = MODE_LABELS[MODES[mode_idx]]
             set_status("Mode Aktif:", m_label)
             lcd_show("Mode: " + m_label, "Tap Kartu RFID")
-            call_server()  # laporkan mode baru ke web segera
+            usb_emit({
+                "event": "mode",
+                "mode": MODES[mode_idx],
+                "deviceId": config.DEVICE_ID,
+            })
+            if not usb_active and server_ok:
+                call_server()
             last_poll_ms = time.ticks_ms()
 
         # 2. Tombol 2 (Pin 27): Mute / Unmute Buzzer
@@ -628,47 +742,61 @@ def main():
             lcd_show(MODE_LABELS[MODES[mode_idx]], status_txt)
             oled_update(status_txt, "Tap Kartu...")
 
-        # 3. Tombol 3 (Pin 26): tekan = sambung ulang / pair ulang bila token ditolak, tahan 3 detik = WiFi setup
+        # 3. Tombol 3 (Pin 26): tekan = segarkan USB / sambung ulang WiFi; tahan 3 detik = WiFi setup
         if pressed(btn_reset, "reset"):
             if held_long(btn_reset):
                 open_setup("Diminta tombol")
             beep(2500, 90)
-            if token_rejected:
+            awaiting_uid = ""
+            if usb_active or not setup_portal.settings_ready(settings):
+                usb_emit({
+                    "event": "hello",
+                    "deviceId": config.DEVICE_ID,
+                    "mode": MODES[mode_idx],
+                    "fw": FW_VERSION,
+                })
+                set_status("Siap Scan RFID", "Tap Kartu...")
+            elif token_rejected:
                 settings["token"] = ""
                 setup_portal.save_settings(settings)
                 token_rejected = False
                 ensure_server_and_token()
             else:
                 connect_wifi()
-            if call_server():
-                set_status("Server OK", MODE_LABELS[MODES[mode_idx]])
-            elif not token_rejected:
-                set_status("Server Gagal", "Cek WiFi/alamat")
+                if call_server():
+                    set_status("Server OK", MODE_LABELS[MODES[mode_idx]])
+                elif not token_rejected:
+                    set_status("Server Gagal", "Cek WiFi/alamat")
             last_poll_ms = time.ticks_ms()
             last_retry_ms = time.ticks_ms()
 
-        # 4. Sambung ulang WiFi otomatis bila putus
-        if not wifi_connected() and time.ticks_diff(time.ticks_ms(), last_retry_ms) > RETRY_WIFI_MS:
-            print("[INFO] WiFi putus, sambung ulang...")
-            set_status("WiFi putus", "Sambung ulang..")
-            connect_wifi(5, interactive=False)
-            last_retry_ms = time.ticks_ms()
+        # 4 & 5. Jalur WiFi cadangan hanya aktif bila USB tidak sedang terhubung & WiFi disetel
+        if not usb_active and setup_portal.settings_ready(settings):
+            if not wifi_connected() and time.ticks_diff(time.ticks_ms(), last_retry_ms) > RETRY_WIFI_MS:
+                print("[INFO] WiFi putus, sambung ulang...")
+                set_status("WiFi putus", "Sambung ulang..")
+                connect_wifi(5, interactive=False)
+                last_retry_ms = time.ticks_ms()
 
-        # 5. Polling server: ambil balasan / perintah dari web + heartbeat status online
-        if time.ticks_diff(time.ticks_ms(), last_poll_ms) > poll_interval():
-            was_ok = server_ok
-            call_server()
-            last_poll_ms = time.ticks_ms()
-            if was_ok and not server_ok and not token_rejected:
-                set_status("Server putus", "Coba lagi...")
-            elif not was_ok and server_ok and not awaiting_uid:
-                set_status("Server OK", "Tap Kartu...")
+            if wifi_connected() and get_server_url() and settings.get("token"):
+                if time.ticks_diff(time.ticks_ms(), last_poll_ms) > poll_interval():
+                    was_ok = server_ok
+                    call_server()
+                    last_poll_ms = time.ticks_ms()
+                    if was_ok and not server_ok and not token_rejected:
+                        set_status("Server putus", "Coba lagi...")
+                    elif not was_ok and server_ok and not awaiting_uid:
+                        set_status("Server OK", "Tap Kartu...")
 
-        # 6. Web tidak membalas tap (halaman Stasiun RFID tidak dibuka)
-        if awaiting_uid and time.ticks_diff(time.ticks_ms(), awaiting_since_ms) > RESPONSE_TIMEOUT_MS:
+        # 6. Web tidak membalas tap (halaman Stasiun RFID tidak dibuka / USB belum dihubungkan)
+        wait_limit_ms = RESPONSE_TIMEOUT_MS if (usb_active or server_ok) else 4000
+        if awaiting_uid and time.ticks_diff(time.ticks_ms(), awaiting_since_ms) > wait_limit_ms:
             awaiting_uid = ""
             beep_fail()
-            set_status("Web tdk respon", "Buka menu RFID")
+            if usb_active or server_ok:
+                set_status("Web tdk respon", "Buka menu RFID")
+            else:
+                set_status("Hubungkan USB", "di menu RFID")
 
         # 7. Scan Kartu RFID MFRC522 (UID lengkap 4/7/10 byte)
         stat, _ = rfid.request(rfid.REQIDL)
@@ -684,20 +812,37 @@ def main():
                     last_uid = uid_str
                     last_tap_ms = now
                     beep(4000, 60)
-                    set_status(uid_disp, "Kirim ke Web...")
-                    if call_server(uid_str):
+                    usb_emit({
+                        "event": "scan",
+                        "uid": uid_str,
+                        "mode": MODES[mode_idx],
+                        "deviceId": config.DEVICE_ID,
+                    })
+                    if usb_active:
                         awaiting_uid = uid_str
                         awaiting_since_ms = time.ticks_ms()
-                        if last_status_line2 == "Kirim ke Web...":
-                            set_status(uid_disp, "Tunggu Web...")
+                        set_status(uid_disp, "Tunggu Web...")
+                    elif server_ok:
+                        set_status(uid_disp, "Kirim ke Web...")
+                        if call_server(uid_str):
+                            awaiting_uid = uid_str
+                            awaiting_since_ms = time.ticks_ms()
+                            if last_status_line2 == "Kirim ke Web...":
+                                set_status(uid_disp, "Tunggu Web...")
+                        else:
+                            awaiting_uid = ""
+                            beep_fail()
+                            if not token_rejected:
+                                set_status(uid_disp, "Gagal kirim")
+                        last_poll_ms = time.ticks_ms()
                     else:
-                        awaiting_uid = ""
-                        beep_fail()
-                        if not token_rejected:
-                            set_status(uid_disp, "Gagal kirim")
-                    last_poll_ms = time.ticks_ms()
-                    # Waktu kirim HTTPS ikut dihitung sebagai waktu tag menempel
+                        awaiting_uid = uid_str
+                        awaiting_since_ms = time.ticks_ms()
+                        set_status(uid_disp, "Kirim via USB...")
+                    # Waktu kirim ikut dihitung sebagai waktu tag menempel
                     last_seen_ms = time.ticks_ms()
+
+        poll_usb_commands()
 
         # Refresh OLED periodik tiap 1 detik
         if time.ticks_diff(time.ticks_ms(), last_oled_refresh) > 1000:
