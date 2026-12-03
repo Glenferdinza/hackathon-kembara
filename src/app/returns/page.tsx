@@ -45,13 +45,15 @@ interface ActiveLoanItem {
   quantity: number;
   returnedQuantity: number;
   status: string;
-  tool?: { id: string; code: string; name: string } | null;
-  inventory?: { id: string; code: string; name: string } | null;
+  tool?: { id: string; code: string; name: string; location?: string; rack?: string | null } | null;
+  inventory?: { id: string; code: string; name: string; location?: string; rack?: string | null } | null;
   toolUnit?: {
     id: string;
     unitCode: string;
     supplierCode?: string | null;
     remainingLifeMinutes: number;
+    stockStage?: string;
+    currentLocationLabel?: string | null;
   } | null;
   currentHolder?: ReturnEmployeeRef | null;
 }
@@ -105,6 +107,9 @@ interface ReturnTxRow {
   usageStartAt?: string | null;
   usageEndAt?: string | null;
   isUnused?: boolean;
+  returnLocationTarget?: string;
+  returnLocationLabel?: string | null;
+  returnedStockStage?: string;
   notes?: string | null;
   editReason?: string | null;
   editedAt?: string | null;
@@ -155,7 +160,16 @@ interface VerifyItemState {
   condition: string;
   usedMinutes: string;
   isUnused: boolean;
+  returnLocationTarget: 'RAK_ASAL' | 'AREA_REGRIND';
+  returnStorageSlotId: string;
   returnRequestId?: string;
+}
+
+interface RegrindSlotRef {
+  id: string;
+  room: string;
+  cabinet: string;
+  rack: string;
 }
 
 function toDatetimeLocalValue(iso: string): string {
@@ -184,6 +198,7 @@ function ReturnsContent() {
   const [returnHistory, setReturnHistory] = useState<ReturnTxRow[]>([]);
   const [handoversList, setHandoversList] = useState<HandoverRow[]>([]);
   const [employeesList, setEmployeesList] = useState<ReturnEmployeeRef[]>([]);
+  const [regrindSlots, setRegrindSlots] = useState<RegrindSlotRef[]>([]);
 
   const [loading, setLoading] = useState(true);
   const [correctionLoading, setCorrectionLoading] = useState(false);
@@ -227,6 +242,24 @@ function ReturnsContent() {
   const [editHovNotes, setEditHovNotes] = useState('');
   const [editHovReason, setEditHovReason] = useState('');
 
+  const [correctionLoaded, setCorrectionLoaded] = useState(false);
+  const employeesLoadedRef = useRef(false);
+  const regrindSlotsLoadedRef = useRef(false);
+
+  const loadRegrindSlots = useCallback(async () => {
+    if (regrindSlotsLoadedRef.current) return;
+    try {
+      const res = await fetch('/api/locations?zone=REGRIND');
+      if (res.ok) {
+        const json = await res.json().catch(() => ({}));
+        setRegrindSlots((json.data || []) as RegrindSlotRef[]);
+        regrindSlotsLoadedRef.current = true;
+      }
+    } catch {
+      // ignore silent regrind slot load failure
+    }
+  }, []);
+
   const handleOpenReturnModal = useCallback(
     (loan: ActiveLoan, prefillQueue?: PendingOperatorReturn) => {
       setSelectedLoan(loan);
@@ -237,11 +270,15 @@ function ReturnsContent() {
           if (prefillQueue) {
             if (prefillQueue.loanItemId === item.id) {
               const prefillUnused = Boolean(prefillQueue.isUnused || prefillQueue.usedMinutes === 0);
+              const prefillCond = prefillQueue.condition || 'BAIK';
+              const suggestRegrind = prefillCond === 'PERLU_ASAH' || prefillCond === 'RUSAK';
               initialItems[item.id] = {
                 qty: Math.min(remaining, prefillQueue.quantity),
-                condition: prefillQueue.condition || 'BAIK',
+                condition: prefillCond,
                 usedMinutes: prefillUnused ? '0' : String(prefillQueue.usedMinutes || ''),
                 isUnused: prefillUnused,
+                returnLocationTarget: suggestRegrind ? 'AREA_REGRIND' : 'RAK_ASAL',
+                returnStorageSlotId: '',
                 returnRequestId: prefillQueue.id,
               };
             } else {
@@ -250,6 +287,8 @@ function ReturnsContent() {
                 condition: 'BAIK',
                 usedMinutes: '',
                 isUnused: false,
+                returnLocationTarget: 'RAK_ASAL',
+                returnStorageSlotId: '',
               };
             }
           } else {
@@ -258,18 +297,18 @@ function ReturnsContent() {
               condition: 'BAIK',
               usedMinutes: '',
               isUnused: false,
+              returnLocationTarget: 'RAK_ASAL',
+              returnStorageSlotId: '',
             };
           }
         }
       }
       setReturnItems(initialItems);
       setReturnNotes(prefillQueue?.notes || '');
+      void loadRegrindSlots();
     },
-    []
+    [loadRegrindSlots]
   );
-
-  const [correctionLoaded, setCorrectionLoaded] = useState(false);
-  const employeesLoadedRef = useRef(false);
 
   const loadEmployeesCompact = useCallback(async () => {
     if (employeesLoadedRef.current) return;
@@ -488,6 +527,11 @@ function ReturnsContent() {
         quantity: val.qty,
         condition: val.condition,
         ...usagePayload,
+        returnLocationTarget: val.returnLocationTarget,
+        returnStorageSlotId:
+          val.returnLocationTarget === 'AREA_REGRIND' && val.returnStorageSlotId
+            ? val.returnStorageSlotId
+            : null,
         returnRequestId: val.returnRequestId,
       });
     }
@@ -1293,6 +1337,12 @@ function ReturnsContent() {
                         ret.isUnused
                       )}
                     </div>
+                    {ret.returnLocationLabel && (
+                      <div className="text-[11px] text-slate-600">
+                        Tujuan: <span className="font-semibold text-slate-800">{ret.returnLocationLabel}</span>
+                        {ret.returnedStockStage ? ` (${ret.returnedStockStage})` : ''}
+                      </div>
+                    )}
                     {ret.editReason && (
                       <div className="text-xs text-[#92400E]">Koreksi: {ret.editReason}</div>
                     )}
@@ -1357,6 +1407,12 @@ function ReturnsContent() {
                         </td>
                         <td className="py-2.5 px-3 text-slate-600">
                           <div className="tabular-nums">{new Date(ret.returnDate).toLocaleString('id-ID')}</div>
+                          {ret.returnLocationLabel && (
+                            <div className="text-[11px] text-slate-700 mt-0.5">
+                              Tujuan: <span className="font-semibold">{ret.returnLocationLabel}</span>
+                              {ret.returnedStockStage ? ` · ${ret.returnedStockStage}` : ''}
+                            </div>
+                          )}
                           {ret.editReason && (
                             <div className="text-[11px] text-[#92400E]">Koreksi: {ret.editReason}</div>
                           )}
@@ -1677,7 +1733,12 @@ function ReturnsContent() {
                     condition: 'BAIK',
                     usedMinutes: '',
                     isUnused: false,
+                    returnLocationTarget: 'RAK_ASAL' as const,
+                    returnStorageSlotId: '',
                   };
+                  const originRackLabel = item.tool
+                    ? `${item.tool.location || 'Tool Room Utama'}${item.tool.rack ? ` > ${item.tool.rack}` : ''}`
+                    : `${item.inventory?.location || 'Tool Room Utama'}${item.inventory?.rack ? ` > ${item.inventory.rack}` : ''}`;
 
                   return (
                     <div key={item.id} className="p-3.5 space-y-3">
@@ -1718,12 +1779,19 @@ function ReturnsContent() {
                             <ResponsiveSelect
                               ariaLabel={`Kondisi barang ${item.tool?.name || item.inventory?.name || ''}`}
                               value={currentVal.condition}
-                              onChange={(val) =>
+                              onChange={(val) => {
+                                const autoRegrind = val === 'PERLU_ASAH' || val === 'RUSAK';
                                 setReturnItems({
                                   ...returnItems,
-                                  [item.id]: { ...currentVal, condition: val },
-                                })
-                              }
+                                  [item.id]: {
+                                    ...currentVal,
+                                    condition: val,
+                                    returnLocationTarget: autoRegrind
+                                      ? 'AREA_REGRIND'
+                                      : currentVal.returnLocationTarget,
+                                  },
+                                });
+                              }}
                               options={[
                                 { value: 'BAIK', label: 'Baik (Siap Pakai)' },
                                 { value: 'PERLU_ASAH', label: 'Perlu Asah (Kritis)' },
@@ -1754,10 +1822,115 @@ function ReturnsContent() {
                                   ...currentVal,
                                   isUnused: val,
                                   usedMinutes: val ? '0' : currentVal.usedMinutes === '0' ? '' : currentVal.usedMinutes,
+                                  returnLocationTarget: val ? 'RAK_ASAL' : currentVal.returnLocationTarget,
                                 },
                               })
                             }
                           />
+                        </div>
+                      )}
+
+                      {/* Pemilihan Tujuan Lokasi Pengembalian (Stok Baru di Rak Asal vs Bekas/Regrind di Area Koin) */}
+                      {currentVal.qty > 0 && currentVal.condition !== 'HILANG' && (
+                        <div className="pt-2 border-t border-slate-100 space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-[11px] font-semibold text-slate-700">
+                              Tujuan Lokasi Pengembalian (Pemisahan Stok Baru vs Bekas/Regrind)
+                            </span>
+                            <span className="text-[11px] text-slate-600">
+                              Asal: <strong className="text-slate-800">{originRackLabel}</strong>
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <label
+                              className={`flex items-start gap-2 p-2 rounded border cursor-pointer ${
+                                currentVal.returnLocationTarget === 'RAK_ASAL'
+                                  ? 'bg-[#EFF6FF] border-[#1E40AF]/40 text-slate-900'
+                                  : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                              }`}
+                            >
+                              <input
+                                type="radio"
+                                name={`dest-${item.id}`}
+                                checked={currentVal.returnLocationTarget === 'RAK_ASAL'}
+                                onChange={() =>
+                                  setReturnItems({
+                                    ...returnItems,
+                                    [item.id]: {
+                                      ...currentVal,
+                                      returnLocationTarget: 'RAK_ASAL',
+                                      returnStorageSlotId: '',
+                                    },
+                                  })
+                                }
+                                className="mt-0.5"
+                              />
+                              <span className="text-[11px] leading-snug">
+                                <strong className="block text-slate-900">Kembali ke Rak Asal Tool Room</strong>
+                                <span className="text-slate-600">
+                                  {currentVal.isUnused ? 'Status: Stok Baru (Utuh)' : 'Status: Bekas Pakai di Rak Asal'}
+                                </span>
+                              </span>
+                            </label>
+
+                            <label
+                              className={`flex items-start gap-2 p-2 rounded border cursor-pointer ${
+                                currentVal.returnLocationTarget === 'AREA_REGRIND'
+                                  ? 'bg-[#FFFBEB] border-[#92400E]/40 text-slate-900'
+                                  : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                              }`}
+                            >
+                              <input
+                                type="radio"
+                                name={`dest-${item.id}`}
+                                checked={currentVal.returnLocationTarget === 'AREA_REGRIND'}
+                                onChange={() =>
+                                  setReturnItems({
+                                    ...returnItems,
+                                    [item.id]: {
+                                      ...currentVal,
+                                      returnLocationTarget: 'AREA_REGRIND',
+                                    },
+                                  })
+                                }
+                                className="mt-0.5"
+                              />
+                              <span className="text-[11px] leading-snug">
+                                <strong className="block text-slate-900">Pindah ke Area Bekas / Regrind (Koin)</strong>
+                                <span className="text-slate-600">
+                                  Dipisahkan dari rak stok baru agar Stock Opname akurat
+                                </span>
+                              </span>
+                            </label>
+                          </div>
+
+                          {currentVal.returnLocationTarget === 'AREA_REGRIND' && regrindSlots.length > 0 && (
+                            <div>
+                              <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                                Pilih Slot Area Regrind / Koin (Opsional)
+                              </label>
+                              <select
+                                value={currentVal.returnStorageSlotId}
+                                onChange={(e) =>
+                                  setReturnItems({
+                                    ...returnItems,
+                                    [item.id]: {
+                                      ...currentVal,
+                                      returnStorageSlotId: e.target.value,
+                                    },
+                                  })
+                                }
+                                className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 text-xs text-slate-900 focus:outline-none focus:border-[#1E40AF]"
+                              >
+                                <option value="">Area Regrind / Sistem Koin (Umum)</option>
+                                {regrindSlots.map((sl) => (
+                                  <option key={sl.id} value={sl.id}>
+                                    {sl.room} &gt; {sl.cabinet} &gt; {sl.rack}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>

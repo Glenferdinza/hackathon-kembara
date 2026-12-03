@@ -88,6 +88,7 @@ export async function PATCH(
             remainingLifeMinutes: nextMaxLife,
             resharpenCount: { increment: 1 },
             status: 'TERSEDIA',
+            stockStage: 'REGRIND',
             notes: typeof notes === 'string' && notes.trim()
               ? notes.trim()
               : `Diasah ulang & reset umur pakai (${nextMaxLife} menit)`,

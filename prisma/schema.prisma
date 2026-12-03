@@ -85,18 +85,21 @@ model Category {
 // 3B. STORAGE SLOTS (HIERARKI LOKASI: RUANG -> LEMARI/INDUK -> RAK/LACI)
 // -------------------------------------------------------------
 model StorageSlot {
-  id          String      @id @default(uuid())
-  room        String
-  cabinet     String
-  rack        String
-  notes       String?
-  createdAt   DateTime    @default(now())
-  updatedAt   DateTime    @updatedAt
-  tools       Tool[]
-  inventories Inventory[]
+  id             String      @id @default(uuid())
+  room           String
+  cabinet        String
+  rack           String
+  slotZone       String      @default("BARU") // BARU (Tool Room Utama), REGRIND (Area Bekas / Sistem Koin), UMUM
+  notes          String?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+  tools          Tool[]
+  inventories    Inventory[]
+  unitPlacements ToolUnit[]  @relation("UnitStorageSlot")
 
   @@unique([room, cabinet, rack])
   @@index([room, cabinet])
+  @@index([slotZone])
 }
 
 // -------------------------------------------------------------
@@ -115,6 +118,7 @@ model Tool {
   isConsumable     Boolean           @default(false) // true = habis pakai (tanpa lifetime & pengembalian)
   unit             String            @default("PCS")
   price            Int               @default(0) // Harga satuan per pcs (Rupiah)
+  regrindPrice     Int               @default(0) // Nilai / harga asahan regrind per pcs (Rupiah)
   maxLifeMinutes   Int               @default(0) // Batas umur pakai default (menit); 0 = hitung akumulasi minus
   lifeAlertPercent Int               @default(15) // Ambang batas peringatan (%)
   totalStock       Int               @default(0)
@@ -158,6 +162,10 @@ model ToolUnit {
   remainingLifeMinutes Int             @default(1200)
   resharpenCount       Int             @default(0)
   status               String          @default("TERSEDIA") // TERSEDIA, DISIAPKAN, DIPINJAM, PERLU_ASAH, RUSAK, HILANG
+  stockStage           String          @default("BARU") // BARU, BEKAS_PAKAI, REGRIND
+  currentStorageSlotId String?
+  unitStorageSlot      StorageSlot?    @relation("UnitStorageSlot", fields: [currentStorageSlotId], references: [id], onDelete: SetNull)
+  currentLocationLabel String?
   notes                String?
   createdAt            DateTime        @default(now())
   updatedAt            DateTime        @updatedAt
@@ -354,8 +362,12 @@ model ShiftHandover {
   usedMinutes       Int             @default(0)
   usageStartAt      DateTime?
   usageEndAt        DateTime?
-  isUnused          Boolean         @default(false)
-  trackingSource    String          @default("MANUAL") // MANUAL, DASHCAM
+  isUnused             Boolean         @default(false)
+  returnLocationTarget String          @default("RAK_ASAL") // RAK_ASAL, AREA_REGRIND
+  returnStorageSlotId  String?
+  returnLocationLabel  String?
+  returnedStockStage   String          @default("BARU") // BARU, BEKAS_PAKAI, REGRIND
+  trackingSource       String          @default("MANUAL") // MANUAL, DASHCAM
   externalEventId   String?
   proofImageData    String? // Foto bukti opsional (terkompresi ringan)
   conditionNotes    String?
@@ -424,8 +436,12 @@ model ReturnTransaction {
   usedMinutes       Int             @default(0)
   usageStartAt      DateTime?
   usageEndAt        DateTime?
-  isUnused          Boolean         @default(false)
-  trackingSource    String          @default("MANUAL") // MANUAL, DASHCAM
+  isUnused             Boolean         @default(false)
+  returnLocationTarget String          @default("RAK_ASAL") // RAK_ASAL, AREA_REGRIND
+  returnStorageSlotId  String?
+  returnLocationLabel  String?
+  returnedStockStage   String          @default("BARU") // BARU, BEKAS_PAKAI, REGRIND
+  trackingSource       String          @default("MANUAL") // MANUAL, DASHCAM
   externalEventId   String?
   notes             String?
   editedByAdminId   String?

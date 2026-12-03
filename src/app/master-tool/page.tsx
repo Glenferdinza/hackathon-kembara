@@ -26,6 +26,10 @@ const ImportExcelModal = dynamic(
   () => import('@/components/modals/ImportExcelModal').then((m) => m.ImportExcelModal),
   { ssr: false }
 );
+const ExportExcelModal = dynamic(
+  () => import('@/components/modals/ExportExcelModal').then((m) => m.ExportExcelModal),
+  { ssr: false }
+);
 const BarcodeStickerModal = dynamic(
   () => import('@/components/qr/QrStickerModal').then((m) => m.BarcodeStickerModal),
   { ssr: false }
@@ -37,6 +41,8 @@ interface ToolUnitItem extends PrintableToolUnit {
   usedLifeMinutes: number;
   resharpenCount: number;
   status: string;
+  stockStage?: string;
+  currentLocationLabel?: string | null;
   notes?: string | null;
   loanItems?: Array<{
     currentHolder?: { nik: string; name: string; shift?: string | null } | null;
@@ -57,6 +63,7 @@ interface Tool {
   isConsumable?: boolean;
   unit: string;
   price?: number;
+  regrindPrice?: number;
   maxLifeMinutes?: number;
   lifeAlertPercent?: number;
   totalStock: number;
@@ -119,6 +126,7 @@ export default function MasterToolPage() {
   // Modals state
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [isImportOpen, setIsImportOpen] = useState(false);
+  const [isExportOpen, setIsExportOpen] = useState(false);
   const [isLocationsModalOpen, setIsLocationsModalOpen] = useState(false);
   const [editingTool, setEditingTool] = useState<Tool | null>(null);
   const [detailTool, setDetailTool] = useState<ToolDetail | null>(null);
@@ -151,6 +159,7 @@ export default function MasterToolPage() {
   const [formUnit, setFormUnit] = useState('PCS');
   const [formStock, setFormStock] = useState('1');
   const [formPrice, setFormPrice] = useState('0');
+  const [formRegrindPrice, setFormRegrindPrice] = useState('0');
   const [formMaxLife, setFormMaxLife] = useState('0');
   const [formStorageSlotId, setFormStorageSlotId] = useState<string | null>(null);
   const [formLocation, setFormLocation] = useState('');
@@ -278,6 +287,7 @@ export default function MasterToolPage() {
     setFormUnit('PCS');
     setFormStock('1');
     setFormPrice('');
+    setFormRegrindPrice('0');
     setFormMaxLife('0');
     setFormStorageSlotId(null);
     setFormLocation('');
@@ -301,6 +311,7 @@ export default function MasterToolPage() {
     setFormUnit(tool.unit);
     setFormStock(String(tool.totalStock));
     setFormPrice(String(tool.price ?? 0));
+    setFormRegrindPrice(String(tool.regrindPrice ?? 0));
     setFormMaxLife(String(tool.maxLifeMinutes ?? 0));
     setFormStorageSlotId(tool.storageSlotId || null);
     setFormLocation(tool.location);
@@ -489,6 +500,7 @@ export default function MasterToolPage() {
         unit: formUnit,
         totalStock: parseInt(formStock, 10),
         price: parseInt(formPrice || '0', 10) || 0,
+        regrindPrice: parseInt(formRegrindPrice || '0', 10) || 0,
         maxLifeMinutes: parsedLife,
         storageSlotId: formStorageSlotId,
         location: formLocation,
@@ -600,10 +612,10 @@ export default function MasterToolPage() {
 
               <button
                 type="button"
-                onClick={() => window.open('/api/excel/export?type=tools', '_blank')}
+                onClick={() => setIsExportOpen(true)}
                 className="flex-1 sm:flex-initial min-h-[44px] sm:min-h-[36px] px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
               >
-                Ekspor Excel
+                Ekspor CSV / XLSX
               </button>
             </div>
           </div>
@@ -1112,18 +1124,33 @@ export default function MasterToolPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
-                    Harga Satuan (Rp)
+                    Harga Baru (Rp)
                   </label>
                   <input
                     type="number"
                     min="0"
                     value={formPrice}
                     onChange={(e) => setFormPrice(e.target.value)}
-                    placeholder="Contoh: 450000"
+                    placeholder="Contoh: 1000000"
                     className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 tabular-nums focus:outline-none focus:border-[#1E40AF]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Nilai Asahan / Regrind (Rp)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    disabled={formIsConsumable}
+                    value={formIsConsumable ? '0' : formRegrindPrice}
+                    onChange={(e) => setFormRegrindPrice(e.target.value)}
+                    placeholder="Contoh: 200000"
+                    className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 tabular-nums disabled:bg-slate-100 focus:outline-none focus:border-[#1E40AF]"
                   />
                 </div>
 
@@ -1153,6 +1180,7 @@ export default function MasterToolPage() {
                 storageSlotId={formStorageSlotId}
                 location={formLocation}
                 rack={formRack}
+                currentTotalStock={editingTool ? editingTool.totalStock : 0}
                 onChange={(next) => {
                   setFormStorageSlotId(next.storageSlotId);
                   setFormLocation(next.location);
@@ -1519,10 +1547,17 @@ export default function MasterToolPage() {
 
                           <div className="text-slate-700 flex items-center justify-between gap-2">
                             <span className="truncate">
-                              {holder ? `${holder.name} (${holder.nik})` : unitsModalTool.location}
+                              {holder
+                                ? `${holder.name} (${holder.nik})`
+                                : u.currentLocationLabel || unitsModalTool.location}
                             </span>
                             <span className="text-slate-600 tabular-nums shrink-0">
-                              Asah {u.resharpenCount}x
+                              {u.stockStage === 'REGRIND'
+                                ? 'Regrind'
+                                : u.stockStage === 'BEKAS_PAKAI'
+                                ? 'Bekas'
+                                : 'Baru'}{' '}
+                              · Asah {u.resharpenCount}x
                             </span>
                           </div>
 
@@ -1637,7 +1672,7 @@ export default function MasterToolPage() {
                                 )}
                               </td>
                               <td className="py-2 px-3 whitespace-nowrap">
-                                <span
+                                <div
                                   className={`text-[11px] font-semibold ${
                                     u.status === 'TERSEDIA'
                                       ? 'text-emerald-800'
@@ -1649,10 +1684,19 @@ export default function MasterToolPage() {
                                   }`}
                                 >
                                   {u.status}
-                                </span>
+                                </div>
+                                <div className="text-[10px] text-slate-600 font-medium">
+                                  {u.stockStage === 'REGRIND'
+                                    ? 'Stok Regrind / Asahan'
+                                    : u.stockStage === 'BEKAS_PAKAI'
+                                    ? 'Bekas Pakai'
+                                    : 'Stok Baru'}
+                                </div>
                               </td>
                               <td className="py-2 px-3 text-slate-700">
-                                {holder ? `${holder.name} (${holder.nik})` : unitsModalTool.location}
+                                {holder
+                                  ? `${holder.name} (${holder.nik})`
+                                  : u.currentLocationLabel || unitsModalTool.location}
                               </td>
                               <td className="py-2 px-3">
                                 {u.maxLifeMinutes > 0 ? (
@@ -1835,7 +1879,17 @@ export default function MasterToolPage() {
         <ImportExcelModal
           isOpen={true}
           onClose={() => setIsImportOpen(false)}
+          defaultType="tool"
+          allowedTypes={['tool']}
           onSuccess={fetchTools}
+        />
+      )}
+      {isExportOpen && (
+        <ExportExcelModal
+          isOpen={true}
+          onClose={() => setIsExportOpen(false)}
+          defaultType="tools"
+          allowedTypes={['tools']}
         />
       )}
       <StorageLocationsModal

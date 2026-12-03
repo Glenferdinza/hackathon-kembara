@@ -1,13 +1,15 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { Folder, FolderOpen, MapPin, Plus, Unlink } from 'lucide-react';
+import Link from 'next/link';
+import { ExternalLink, Folder, FolderOpen, MapPin, Plus, Unlink } from 'lucide-react';
 
 export interface StorageSlotOption {
   id: string;
   room: string;
   cabinet: string;
   rack: string;
+  slotZone?: string;
   notes?: string | null;
   isOccupied: boolean;
   occupiedItems: Array<{
@@ -16,7 +18,23 @@ export interface StorageSlotOption {
     code: string;
     name: string;
     totalStock: number;
+    availableStock?: number;
+    repairStock?: number;
     unit: string;
+    price?: number;
+    regrindPrice?: number;
+    isConsumable?: boolean;
+  }>;
+  unitPlacements?: Array<{
+    id: string;
+    unitCode: string;
+    status: string;
+    stockStage: string;
+    remainingLifeMinutes: number;
+    toolId: string;
+    toolCode: string;
+    toolName: string;
+    regrindPrice?: number;
   }>;
 }
 
@@ -24,6 +42,7 @@ interface StorageLocationPickerProps {
   storageSlotId: string | null;
   location: string;
   rack: string;
+  currentTotalStock?: number;
   onChange: (next: {
     storageSlotId: string | null;
     location: string;
@@ -35,12 +54,14 @@ interface StorageLocationPickerProps {
 
 /**
  * Pemilih lokasi berjenjang model folder: Ruang -> Lokasi Induk/Lemari -> Nomor Rak/Laci.
- * Slot rak yang sudah terisi otomatis disembunyikan (kecuali slot milik item yang sedang diedit).
+ * Saat Ruang atau Lemari dipilih, dropdown di sebelahnya terisi otomatis,
+ * dan slot rak yang sudah terisi otomatis disembunyikan (auto-hide).
  */
 export function StorageLocationPicker({
   storageSlotId,
   location,
   rack,
+  currentTotalStock = 0,
   onChange,
   onError,
   onSuccess,
@@ -49,12 +70,14 @@ export function StorageLocationPicker({
   const [loading, setLoading] = useState(true);
   const [selectedRoom, setSelectedRoom] = useState('');
   const [selectedCabinet, setSelectedCabinet] = useState('');
+  const [showManualInput, setShowManualInput] = useState(false);
 
   // Inline create slot state
   const [showCreateSlot, setShowCreateSlot] = useState(false);
   const [newRoom, setNewRoom] = useState('');
   const [newCabinet, setNewCabinet] = useState('');
   const [newRack, setNewRack] = useState('');
+  const [newZone, setNewZone] = useState<'BARU' | 'REGRIND' | 'UMUM'>('BARU');
   const [creatingSlot, setCreatingSlot] = useState(false);
 
   useEffect(() => {
@@ -78,7 +101,6 @@ export function StorageLocationPicker({
     };
   }, []);
 
-  // Sinkronkan pilihan folder saat membuka item edit yang sudah memiliki storageSlotId
   const currentBoundSlot = useMemo(
     () => (storageSlotId ? slots.find((s) => s.id === storageSlotId) || null : null),
     [slots, storageSlotId]
@@ -87,27 +109,30 @@ export function StorageLocationPicker({
   const effectiveRoom = currentBoundSlot?.room || selectedRoom;
   const effectiveCabinet = currentBoundSlot?.cabinet || selectedCabinet;
 
-  // Hanya tampilkan slot kosong (atau slot yang sedang ditempati item ini sendiri)
+  // Hanya tampilkan slot kosong (atau slot milik item yang sedang diedit)
   const availableSlots = useMemo(
     () => slots.filter((s) => !s.isOccupied || s.id === storageSlotId),
     [slots, storageSlotId]
   );
 
+  // Semua room yang terdaftar (tetap tampil walau sebagian rak terisi agar admin tahu status penuh)
   const rooms = useMemo(() => {
     const set = new Set<string>();
-    for (const s of availableSlots) set.add(s.room);
+    for (const s of slots) set.add(s.room);
     return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [availableSlots]);
+  }, [slots]);
 
+  // Lemari di dalam Ruang terpilih (otomatis terisi saat Ruang berubah)
   const cabinets = useMemo(() => {
     if (!effectiveRoom) return [];
     const set = new Set<string>();
-    for (const s of availableSlots) {
+    for (const s of slots) {
       if (s.room === effectiveRoom) set.add(s.cabinet);
     }
     return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [availableSlots, effectiveRoom]);
+  }, [slots, effectiveRoom]);
 
+  // Rak/Laci di dalam Lemari terpilih — HANYA yang masih kosong (terisi otomatis di-hide)
   const racks = useMemo(() => {
     if (!effectiveRoom || !effectiveCabinet) return [];
     return availableSlots
@@ -115,12 +140,22 @@ export function StorageLocationPicker({
       .sort((a, b) => a.rack.localeCompare(b.rack));
   }, [availableSlots, effectiveRoom, effectiveCabinet]);
 
+  const totalRacksInCabinet = useMemo(() => {
+    if (!effectiveRoom || !effectiveCabinet) return 0;
+    return slots.filter((s) => s.room === effectiveRoom && s.cabinet === effectiveCabinet).length;
+  }, [slots, effectiveRoom, effectiveCabinet]);
+
   const handleRoomChange = (roomVal: string) => {
     setSelectedRoom(roomVal);
-    setSelectedCabinet('');
+    // Otomatis pilih lemari pertama jika hanya 1 lemari di ruang tersebut, atau kosongkan
+    const cabsInRoom = Array.from(
+      new Set(slots.filter((s) => s.room === roomVal).map((s) => s.cabinet))
+    ).sort((a, b) => a.localeCompare(b));
+    const autoCab = cabsInRoom.length === 1 ? cabsInRoom[0] : '';
+    setSelectedCabinet(autoCab);
     onChange({
       storageSlotId: null,
-      location: roomVal || location,
+      location: roomVal ? (autoCab ? `${roomVal} / ${autoCab}` : roomVal) : location,
       rack: '',
     });
   };
@@ -154,6 +189,12 @@ export function StorageLocationPicker({
   };
 
   const handleUnbind = () => {
+    if (currentTotalStock > 0) {
+      onError(
+        `Lokasi tidak dapat dilepas (Unbind) karena stok fisik barang masih ada (${currentTotalStock} unit). Pindahkan ke slot rak kosong lain atau kosongkan stok terlebih dahulu.`
+      );
+      return;
+    }
     setSelectedRoom('');
     setSelectedCabinet('');
     onChange({
@@ -162,7 +203,7 @@ export function StorageLocationPicker({
       rack: '',
     });
     if (onSuccess) {
-      onSuccess('Lokasi slot dilepaskan dari form. Simpan perubahan untuk menerapkan.');
+      onSuccess('Lokasi slot dilepaskan dari form. Simpan perubahan untuk menerapkan (master & histori tetap aman).');
     }
   };
 
@@ -179,7 +220,7 @@ export function StorageLocationPicker({
       const res = await fetch('/api/locations', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ room: r, cabinet: c, rack: rk }),
+        body: JSON.stringify({ room: r, cabinet: c, rack: rk, slotZone: newZone }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -210,20 +251,28 @@ export function StorageLocationPicker({
   };
 
   const occupiedCount = slots.filter((s) => s.isOccupied && s.id !== storageSlotId).length;
+  const cabinetFull = Boolean(effectiveRoom && effectiveCabinet && totalRacksInCabinet > 0 && racks.length === 0);
 
   return (
     <div className="space-y-2.5 pt-2 border-t border-slate-100">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
           <FolderOpen className="w-3.5 h-3.5 text-[#1E40AF]" aria-hidden="true" />
-          <span>Lokasi Penyimpanan Berjenjang (Ruang &rarr; Lemari &rarr; Rak)</span>
+          <span>Browse Lokasi Penyimpanan (Ruang &rarr; Lemari &rarr; Rak Kosong)</span>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2.5">
           {(storageSlotId || (location && location !== 'Belum Ditempatkan')) && (
             <button
               type="button"
               onClick={handleUnbind}
-              className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#92400E] hover:underline cursor-pointer"
+              className={`inline-flex items-center gap-1 text-[11px] font-semibold hover:underline cursor-pointer ${
+                currentTotalStock > 0 ? 'text-slate-500' : 'text-[#92400E]'
+              }`}
+              title={
+                currentTotalStock > 0
+                  ? 'Stok fisik masih ada (> 0); kosongkan stok atau pilih rak lain'
+                  : 'Lepaskan dari slot rak'
+              }
             >
               <Unlink className="w-3 h-3" aria-hidden="true" />
               <span>Lepas Lokasi</span>
@@ -241,6 +290,14 @@ export function StorageLocationPicker({
             <Plus className="w-3 h-3" aria-hidden="true" />
             <span>{showCreateSlot ? 'Tutup Form Slot' : 'Slot Rak Baru'}</span>
           </button>
+          <Link
+            href="/locations"
+            target="_blank"
+            className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600 hover:text-[#1E40AF] hover:underline"
+          >
+            <span>Browse Folder</span>
+            <ExternalLink className="w-3 h-3" aria-hidden="true" />
+          </Link>
         </div>
       </div>
 
@@ -249,28 +306,37 @@ export function StorageLocationPicker({
           <div className="text-[11px] font-semibold text-slate-700">
             Daftarkan Slot Rak / Laci Kosong Baru
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
             <input
               type="text"
               value={newRoom}
               onChange={(e) => setNewRoom(e.target.value)}
-              placeholder="1. Ruang (mis. Tool Room A)"
+              placeholder="1. Ruang (mis. Tool Room)"
               className="bg-white border border-slate-300 rounded px-2.5 py-1.5 text-xs focus:outline-none focus:border-[#1E40AF]"
             />
             <input
               type="text"
               value={newCabinet}
               onChange={(e) => setNewCabinet(e.target.value)}
-              placeholder="2. Induk / Lemari (mis. 1001)"
+              placeholder="2. Lemari (mis. 1001)"
               className="bg-white border border-slate-300 rounded px-2.5 py-1.5 text-xs focus:outline-none focus:border-[#1E40AF]"
             />
             <input
               type="text"
               value={newRack}
               onChange={(e) => setNewRack(e.target.value)}
-              placeholder="3. Rak / Laci (mis. Laci 04)"
+              placeholder="3. Rak/Laci (mis. 1156)"
               className="bg-white border border-slate-300 rounded px-2.5 py-1.5 text-xs focus:outline-none focus:border-[#1E40AF]"
             />
+            <select
+              value={newZone}
+              onChange={(e) => setNewZone(e.target.value as 'BARU' | 'REGRIND' | 'UMUM')}
+              className="bg-white border border-slate-300 rounded px-2 py-1.5 text-xs text-slate-900 focus:outline-none focus:border-[#1E40AF]"
+            >
+              <option value="BARU">Zona Stok Baru</option>
+              <option value="REGRIND">Zona Regrind / Koin</option>
+              <option value="UMUM">Zona Umum / Inv</option>
+            </select>
           </div>
           <div className="flex justify-end">
             <button
@@ -285,7 +351,7 @@ export function StorageLocationPicker({
         </div>
       )}
 
-      {slots.length > 0 && (
+      {slots.length > 0 ? (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
           <div>
             <label className="block text-[11px] font-semibold text-slate-700 mb-1">
@@ -316,7 +382,9 @@ export function StorageLocationPicker({
               onChange={(e) => handleCabinetChange(e.target.value)}
               className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 text-xs text-slate-900 disabled:bg-slate-100 focus:outline-none focus:border-[#1E40AF]"
             >
-              <option value="">-- Pilih Induk / Lemari --</option>
+              <option value="">
+                {effectiveRoom ? '-- Pilih Induk / Lemari --' : 'Pilih Ruang dulu'}
+              </option>
               {cabinets.map((cab) => (
                 <option key={cab} value={cab}>
                   {cab}
@@ -327,41 +395,79 @@ export function StorageLocationPicker({
 
           <div>
             <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-              3. Rak / Laci (Hanya Kosong)
+              3. Rak / Laci Kosong
             </label>
             <select
               value={storageSlotId || ''}
-              disabled={loading || !effectiveCabinet}
+              disabled={loading || !effectiveCabinet || cabinetFull}
               onChange={(e) => handleRackSlotSelect(e.target.value)}
               className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 text-xs text-slate-900 disabled:bg-slate-100 focus:outline-none focus:border-[#1E40AF]"
             >
-              <option value="">-- Pilih Rak Kosong --</option>
+              <option value="">
+                {cabinetFull
+                  ? 'Semua slot di lemari ini penuh'
+                  : effectiveCabinet
+                  ? `-- Pilih Rak Kosong (${racks.length}) --`
+                  : 'Pilih Lemari dulu'}
+              </option>
               {racks.map((sl) => (
                 <option key={sl.id} value={sl.id}>
                   {sl.rack}
+                  {sl.slotZone === 'REGRIND' ? ' [Regrind/Koin]' : ''}
                 </option>
               ))}
             </select>
           </div>
         </div>
-      )}
+      ) : !loading ? (
+        <div className="p-2.5 bg-slate-50 border border-slate-200 rounded text-[11px] text-slate-600">
+          Belum ada folder lokasi terdaftar. Klik <strong>+ Slot Rak Baru</strong> atau buka menu{' '}
+          <Link href="/locations" className="text-[#1E40AF] font-semibold underline">
+            Manajemen Lokasi
+          </Link>{' '}
+          untuk membuat Ruang, Lemari, dan Rak.
+        </div>
+      ) : null}
 
       {occupiedCount > 0 && (
         <div className="text-[11px] text-slate-600 flex items-center gap-1.5">
           <Folder className="w-3.5 h-3.5 text-slate-500 shrink-0" aria-hidden="true" />
           <span>
-            {occupiedCount} slot rak yang sudah terisi otomatis disembunyikan dari daftar pilihan.
+            {occupiedCount} slot rak yang sudah terisi otomatis disembunyikan agar tidak ganda.
           </span>
         </div>
       )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-        <div>
-          <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-            Lokasi / Area Penyimpanan *
-          </label>
-          <div className="relative">
-            <MapPin className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+      {/* Ringkasan lokasi terpilih + toggle manual opsional */}
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded px-3 py-2 text-xs">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <MapPin className="w-3.5 h-3.5 text-[#1E40AF] shrink-0" aria-hidden="true" />
+          <span className="text-slate-600">Lokasi tersimpan:</span>
+          <span className="font-semibold text-slate-900 truncate">
+            {location || 'Belum Ditempatkan'}
+            {rack ? ` > ${rack}` : ''}
+          </span>
+          {currentBoundSlot?.slotZone === 'REGRIND' && (
+            <span className="text-[11px] font-semibold text-[#92400E]">
+              (Zona Regrind/Koin)
+            </span>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={() => setShowManualInput((prev) => !prev)}
+          className="text-[11px] font-semibold text-slate-600 hover:text-[#1E40AF] underline cursor-pointer shrink-0"
+        >
+          {showManualInput ? 'Tutup Input Manual' : 'Input Area Non-Rak'}
+        </button>
+      </div>
+
+      {showManualInput && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 p-2.5 bg-slate-50 border border-slate-200 rounded">
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+              Lokasi / Area Manual *
+            </label>
             <input
               type="text"
               required
@@ -374,30 +480,30 @@ export function StorageLocationPicker({
                 })
               }
               placeholder="Contoh: Tool Room A / 1001"
-              className="w-full bg-slate-50 border border-slate-300 rounded pl-8 pr-2.5 py-1.5 text-xs focus:outline-none focus:border-[#1E40AF] focus:bg-white"
+              className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 text-xs focus:outline-none focus:border-[#1E40AF]"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+              Nomor Rak / Laci Manual
+            </label>
+            <input
+              type="text"
+              maxLength={120}
+              value={rack}
+              onChange={(e) =>
+                onChange({
+                  storageSlotId: null,
+                  location,
+                  rack: e.target.value,
+                })
+              }
+              placeholder="Contoh: Laci 04"
+              className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 text-xs focus:outline-none focus:border-[#1E40AF]"
             />
           </div>
         </div>
-        <div>
-          <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-            Nomor Rak / Laci
-          </label>
-          <input
-            type="text"
-            maxLength={120}
-            value={rack}
-            onChange={(e) =>
-              onChange({
-                storageSlotId: null,
-                location,
-                rack: e.target.value,
-              })
-            }
-            placeholder="Contoh: Laci 04"
-            className="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5 text-xs focus:outline-none focus:border-[#1E40AF] focus:bg-white"
-          />
-        </div>
-      </div>
+      )}
     </div>
   );
 }

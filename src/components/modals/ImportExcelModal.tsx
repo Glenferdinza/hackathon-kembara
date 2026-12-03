@@ -5,7 +5,7 @@ import { useToast } from '../ui/Toast';
 import { ModalDialog } from '../ui/ModalDialog';
 import { ResponsiveSelect } from '../ui/ResponsiveSelect';
 
-export type ImportEntityType = 'tool' | 'inventory' | 'employee';
+export type ImportEntityType = 'tool' | 'inventory' | 'employee' | 'location';
 
 export interface ImportedEmployeePreview {
   id: string;
@@ -74,7 +74,9 @@ export function ImportExcelModal({
   const { showToast } = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const availableTypes: ImportEntityType[] =
-    allowedTypes && allowedTypes.length > 0 ? allowedTypes : ['tool', 'inventory', 'employee'];
+    allowedTypes && allowedTypes.length > 0
+      ? allowedTypes
+      : ['tool', 'inventory', 'employee', 'location'];
   const [importType, setImportType] = useState<ImportEntityType>(defaultType);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -195,6 +197,7 @@ export function ImportExcelModal({
                 { value: 'tool', label: 'Master Data Tool' },
                 { value: 'inventory', label: 'Master Data Inventaris' },
                 { value: 'employee', label: 'Data Karyawan & Barcode User' },
+                { value: 'location', label: 'Manajemen Lokasi & Slot Rak' },
               ].filter((opt) => availableTypes.includes(opt.value as ImportEntityType))}
             />
           </div>
@@ -270,11 +273,21 @@ export function ImportExcelModal({
                     <tr>
                       <th className="py-2 px-2.5">Baris</th>
                       <th className="py-2 px-2.5">
-                        {previewData.type === 'employee' ? 'NIK & Barcode' : 'Kode'}
+                        {previewData.type === 'employee'
+                          ? 'NIK & Barcode'
+                          : previewData.type === 'location'
+                          ? 'Ruang / Induk'
+                          : 'Kode'}
                       </th>
-                      <th className="py-2 px-2.5">Nama</th>
                       <th className="py-2 px-2.5">
-                        {previewData.type === 'employee' ? 'Departemen' : 'Stok'}
+                        {previewData.type === 'location' ? 'Rak / Laci' : 'Nama'}
+                      </th>
+                      <th className="py-2 px-2.5">
+                        {previewData.type === 'employee'
+                          ? 'Departemen'
+                          : previewData.type === 'location'
+                          ? 'Zona Lokasi'
+                          : 'Stok'}
                       </th>
                       <th className="py-2 px-2.5">Status Validasi</th>
                     </tr>
@@ -302,7 +315,7 @@ export function ImportExcelModal({
                         </td>
                         <td className="py-2 px-2.5 text-slate-800">{row.name || '-'}</td>
                         <td className="py-2 px-2.5 tabular-nums">
-                          {previewData.type === 'employee'
+                          {previewData.type === 'employee' || previewData.type === 'location'
                             ? row.department || '-'
                             : `${row.totalStock ?? 0} ${row.unit ?? ''}`}
                         </td>

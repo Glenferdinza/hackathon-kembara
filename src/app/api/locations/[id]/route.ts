@@ -2,6 +2,13 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireActiveSession } from '@/lib/auth';
 
+const ALLOWED_ZONES = ['BARU', 'REGRIND', 'UMUM'] as const;
+
+function normalizeSlotZone(raw: unknown, fallback: string): string {
+  const val = typeof raw === 'string' ? raw.trim().toUpperCase() : '';
+  return (ALLOWED_ZONES as readonly string[]).includes(val) ? val : fallback;
+}
+
 export async function PATCH(
   request: Request,
   context: { params: Promise<{ id: string }> }
@@ -15,12 +22,61 @@ export async function PATCH(
     const body = await request.json().catch(() => null);
 
     if (body?.action === 'UNBIND') {
-      const targetItemType = body?.itemType === 'INVENTORY' ? 'INVENTORY' : body?.itemType === 'TOOL' ? 'TOOL' : null;
+      const targetItemType =
+        body?.itemType === 'INVENTORY'
+          ? 'INVENTORY'
+          : body?.itemType === 'TOOL'
+          ? 'TOOL'
+          : null;
       const targetItemId = typeof body?.itemId === 'string' ? body.itemId.trim() : '';
 
-      const slot = await prisma.storageSlot.findUnique({ where: { id } });
+      const slot = await prisma.storageSlot.findUnique({
+        where: { id },
+        include: {
+          tools: {
+            select: { id: true, code: true, name: true, totalStock: true, status: true, unit: true },
+          },
+          inventories: {
+            select: { id: true, code: true, name: true, totalStock: true, status: true, unit: true },
+          },
+          unitPlacements: {
+            where: { status: { in: ['TERSEDIA', 'DISIAPKAN', 'PERLU_ASAH', 'RUSAK'] } },
+            select: { id: true, unitCode: true },
+          },
+        },
+      });
       if (!slot) {
         return NextResponse.json({ error: 'Slot lokasi tidak ditemukan.' }, { status: 404 });
+      }
+
+      // Validasi stok fisik sebelum mengizinkan Unbind
+      const targetTools =
+        targetItemType === 'TOOL' && targetItemId
+          ? slot.tools.filter((t) => t.id === targetItemId)
+          : targetItemType === 'INVENTORY'
+          ? []
+          : slot.tools;
+
+      const targetInventories =
+        targetItemType === 'INVENTORY' && targetItemId
+          ? slot.inventories.filter((i) => i.id === targetItemId)
+          : targetItemType === 'TOOL'
+          ? []
+          : slot.inventories;
+
+      const stockedBlockers = [
+        ...targetTools.filter((t) => t.totalStock > 0),
+        ...targetInventories.filter((i) => i.totalStock > 0),
+      ];
+
+      if (stockedBlockers.length > 0) {
+        const sample = stockedBlockers[0];
+        return NextResponse.json(
+          {
+            error: `Lokasi tidak dapat dilepas (Unbind) karena stok fisik barang masih ada: ${sample.code} (${sample.name}, stok ${sample.totalStock} ${sample.unit}). Kosongkan stok atau pindahkan barang ke slot rak lain terlebih dahulu.`,
+          },
+          { status: 400 }
+        );
       }
 
       const result = await prisma.$transaction(async (tx) => {
@@ -38,7 +94,7 @@ export async function PATCH(
           });
           unboundCount += r.count;
         } else {
-          const [rt, ri] = await Promise.all([
+          const [rt, ri, ru] = await Promise.all([
             tx.tool.updateMany({
               where: { storageSlotId: id },
               data: { storageSlotId: null, rack: null, location: 'Belum Ditempatkan' },
@@ -47,8 +103,12 @@ export async function PATCH(
               where: { storageSlotId: id },
               data: { storageSlotId: null, rack: null, location: 'Belum Ditempatkan' },
             }),
+            tx.toolUnit.updateMany({
+              where: { currentStorageSlotId: id },
+              data: { currentStorageSlotId: null, currentLocationLabel: null },
+            }),
           ]);
-          unboundCount = rt.count + ri.count;
+          unboundCount = rt.count + ri.count + ru.count;
         }
 
         await tx.auditLog.create({
@@ -56,7 +116,7 @@ export async function PATCH(
             action: 'LEPAS_LOKASI_RAK',
             adminId: session.id,
             adminName: session.name || 'Admin',
-            details: `Melepas ${unboundCount} item dari slot ${slot.room} > ${slot.cabinet} > ${slot.rack} tanpa menghapus master barang maupun histori.`,
+            details: `Melepas ${unboundCount} ikatan dari slot ${slot.room} > ${slot.cabinet} > ${slot.rack} tanpa menghapus master barang maupun histori.`,
           },
         });
 
@@ -98,9 +158,10 @@ export async function PATCH(
         throw new Error(`VALIDATION:Slot "${room} / ${cabinet} / ${rack}" sudah terdaftar.`);
       }
 
+      const nextZone = normalizeSlotZone(body?.slotZone, existing.slotZone);
       const saved = await tx.storageSlot.update({
         where: { id },
-        data: { room, cabinet, rack, notes },
+        data: { room, cabinet, rack, slotZone: nextZone, notes },
       });
 
       const locationLabel = `${saved.room} / ${saved.cabinet}`;
@@ -112,6 +173,10 @@ export async function PATCH(
         tx.inventory.updateMany({
           where: { storageSlotId: id },
           data: { location: locationLabel, rack: saved.rack },
+        }),
+        tx.toolUnit.updateMany({
+          where: { currentStorageSlotId: id },
+          data: { currentLocationLabel: `${saved.room} / ${saved.cabinet} / ${saved.rack}` },
         }),
       ]);
 
@@ -147,6 +212,10 @@ export async function DELETE(
       include: {
         tools: { select: { id: true, code: true, name: true, totalStock: true, status: true } },
         inventories: { select: { id: true, code: true, name: true, totalStock: true, status: true } },
+        unitPlacements: {
+          where: { status: { in: ['TERSEDIA', 'DISIAPKAN', 'PERLU_ASAH', 'RUSAK'] } },
+          select: { id: true, unitCode: true },
+        },
       },
     });
 
@@ -163,7 +232,17 @@ export async function DELETE(
       const sample = boundActiveOrStocked[0];
       return NextResponse.json(
         {
-          error: `Slot lokasi tidak dapat dihapus karena masih ditempati oleh ${sample.code} (${sample.name}, stok: ${sample.totalStock}). Lepaskan alat dari lokasi (Unbind) atau kosongkan stok terlebih dahulu.`,
+          error: `Slot lokasi tidak dapat dihapus karena masih ditempati oleh ${sample.code} (${sample.name}, stok: ${sample.totalStock}). Kosongkan stok dan lepaskan alat (Unbind) terlebih dahulu.`,
+        },
+        { status: 400 }
+      );
+    }
+
+    if (slot.unitPlacements.length > 0) {
+      const sampleUnit = slot.unitPlacements[0];
+      return NextResponse.json(
+        {
+          error: `Slot lokasi tidak dapat dihapus karena masih menampung unit aktif ${sampleUnit.unitCode}. Pindahkan unit tersebut terlebih dahulu.`,
         },
         { status: 400 }
       );

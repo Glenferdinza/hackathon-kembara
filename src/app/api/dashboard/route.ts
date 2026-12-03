@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireActiveSession } from '@/lib/auth';
+import { resolveDateRange } from '@/lib/date-range';
 
 export async function GET(request: Request) {
   try {
@@ -9,6 +10,11 @@ export async function GET(request: Request) {
 
     const { searchParams } = new URL(request.url);
     const summaryOnly = searchParams.get('summaryOnly') === '1';
+    const range = resolveDateRange(
+      searchParams.get('period'),
+      searchParams.get('startDate'),
+      searchParams.get('endDate')
+    );
     const now = new Date();
 
     const summarizeBucket = (
@@ -337,6 +343,11 @@ export async function GET(request: Request) {
     }
 
     // Full Dashboard Payload (all queries run in parallel with lean select projections)
+    const dateWindow =
+      range.isFiltered && range.start && range.end
+        ? { gte: range.start, lte: range.end }
+        : undefined;
+
     const [
       tools,
       inventories,
@@ -345,9 +356,20 @@ export async function GET(request: Request) {
       pendingReturnsCount,
       activeToolUnits,
       notifications,
+      periodLoansCount,
+      periodReturnsCount,
     ] = await Promise.all([
       prisma.tool.findMany({
-        where: { status: 'AKTIF' },
+        where: dateWindow
+          ? {
+              status: 'AKTIF',
+              OR: [
+                { createdAt: dateWindow },
+                { updatedAt: dateWindow },
+                { loanItems: { some: { loanTransaction: { loanDate: dateWindow } } } },
+              ],
+            }
+          : { status: 'AKTIF' },
         select: {
           id: true,
           code: true,
@@ -365,7 +387,16 @@ export async function GET(request: Request) {
         orderBy: { code: 'asc' },
       }),
       prisma.inventory.findMany({
-        where: { status: 'AKTIF' },
+        where: dateWindow
+          ? {
+              status: 'AKTIF',
+              OR: [
+                { createdAt: dateWindow },
+                { updatedAt: dateWindow },
+                { loanItems: { some: { loanTransaction: { loanDate: dateWindow } } } },
+              ],
+            }
+          : { status: 'AKTIF' },
         select: {
           id: true,
           code: true,
@@ -383,7 +414,9 @@ export async function GET(request: Request) {
         orderBy: { code: 'asc' },
       }),
       prisma.loanTransaction.findMany({
-        where: { status: { not: 'SELESAI' } },
+        where: dateWindow
+          ? { status: { not: 'SELESAI' }, loanDate: dateWindow }
+          : { status: { not: 'SELESAI' } },
         select: {
           id: true,
           transactionNumber: true,
@@ -426,6 +459,12 @@ export async function GET(request: Request) {
         },
         orderBy: { createdAt: 'desc' },
         take: 10,
+      }),
+      prisma.loanTransaction.count({
+        where: dateWindow ? { loanDate: dateWindow } : undefined,
+      }),
+      prisma.returnTransaction.count({
+        where: dateWindow ? { returnDate: dateWindow } : undefined,
       }),
     ]);
 
@@ -606,6 +645,14 @@ export async function GET(request: Request) {
       upcomingLoans,
       allStockItems,
       notifications,
+      filterMeta: {
+        period: range.period,
+        startDate: range.startDateStr,
+        endDate: range.endDateStr,
+        label: range.label,
+        periodLoansCount,
+        periodReturnsCount,
+      },
     });
   } catch (error) {
     console.error('[api/dashboard GET]', error);

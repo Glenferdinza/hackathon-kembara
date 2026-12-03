@@ -180,6 +180,13 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
 
       if (storageSlotId !== undefined) {
         if (storageSlotId === null || storageSlotId === '') {
+          const isExplicitUnbind =
+            typeof location !== 'string' || !location.trim() || location.trim() === 'Belum Ditempatkan';
+          if (txExisting.storageSlotId && txExisting.totalStock > 0 && isExplicitUnbind) {
+            throw new Error(
+              `VALIDATION:Lokasi tidak dapat dilepas (Unbind) karena stok fisik inventaris masih ada (${txExisting.totalStock} ${txExisting.unit}). Pindahkan ke slot rak lain atau kosongkan stok terlebih dahulu.`
+            );
+          }
           nextSlotId = null;
           nextLocation = typeof location === 'string' && location.trim() ? location.trim() : 'Belum Ditempatkan';
           if (rack === undefined) nextRack = null;

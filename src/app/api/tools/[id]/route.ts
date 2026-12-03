@@ -101,6 +101,7 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
       status,
       totalStock,
       price,
+      regrindPrice,
       maxLifeMinutes,
       lifeAlertPercent,
       rack,
@@ -137,6 +138,17 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
       if (parsedPrice === null || parsedPrice < 0 || parsedPrice > INT4_MAX) {
         return NextResponse.json(
           { error: 'Harga satuan harus berupa angka bulat non-negatif.' },
+          { status: 400 }
+        );
+      }
+    }
+
+    let parsedRegrindPrice: number | null = null;
+    if (regrindPrice !== undefined) {
+      parsedRegrindPrice = parseStrictInt(regrindPrice);
+      if (parsedRegrindPrice === null || parsedRegrindPrice < 0 || parsedRegrindPrice > INT4_MAX) {
+        return NextResponse.json(
+          { error: 'Harga asahan / regrind harus berupa angka bulat non-negatif.' },
           { status: 400 }
         );
       }
@@ -201,6 +213,13 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
 
       if (storageSlotId !== undefined) {
         if (storageSlotId === null || storageSlotId === '') {
+          const isExplicitUnbind =
+            typeof location !== 'string' || !location.trim() || location.trim() === 'Belum Ditempatkan';
+          if (txExisting.storageSlotId && txExisting.totalStock > 0 && isExplicitUnbind) {
+            throw new Error(
+              `VALIDATION:Lokasi tidak dapat dilepas (Unbind) karena stok fisik barang masih ada (${txExisting.totalStock} ${txExisting.unit}). Pindahkan ke slot rak lain atau kosongkan stok terlebih dahulu.`
+            );
+          }
           nextSlotId = null;
           if (typeof location === 'string' && location.trim()) {
             nextLocation = location.trim();
@@ -270,6 +289,7 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
           condition: typeof condition === 'string' && condition.trim() ? condition.trim() : txExisting.condition,
           status: status === 'AKTIF' || status === 'NONAKTIF' ? status : txExisting.status,
           price: parsedPrice !== null ? parsedPrice : txExisting.price,
+          regrindPrice: parsedRegrindPrice !== null ? parsedRegrindPrice : txExisting.regrindPrice,
           maxLifeMinutes: nextConsumable
             ? 0
             : parsedMaxLife !== null

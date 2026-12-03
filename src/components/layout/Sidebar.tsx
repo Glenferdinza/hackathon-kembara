@@ -9,6 +9,7 @@ import {
   ClipboardList,
   Download,
   FilePlus2,
+  FolderTree,
   HelpCircle,
   History,
   Home,
@@ -118,6 +119,12 @@ export function Sidebar({
           label: 'Data Inventaris',
           href: '/master-inventory',
           icon: Package,
+          allowedRoles: ['SUPER_ADMIN', 'ADMIN'],
+        },
+        {
+          label: 'Manajemen Lokasi',
+          href: '/locations',
+          icon: FolderTree,
           allowedRoles: ['SUPER_ADMIN', 'ADMIN'],
         },
         {

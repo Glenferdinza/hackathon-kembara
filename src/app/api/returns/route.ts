@@ -79,7 +79,15 @@ interface ReturnItemInput {
   usageStartAt?: string | null;
   usageEndAt?: string | null;
   isUnused?: boolean;
+  returnLocationTarget?: string;
+  returnStorageSlotId?: string | null;
+  returnLocationLabel?: string | null;
   returnRequestId?: string;
+}
+
+function normalizeReturnTarget(raw: unknown): 'RAK_ASAL' | 'AREA_REGRIND' {
+  const val = typeof raw === 'string' ? raw.trim().toUpperCase() : '';
+  return val === 'AREA_REGRIND' ? 'AREA_REGRIND' : 'RAK_ASAL';
 }
 
 export async function POST(request: Request) {
@@ -102,12 +110,18 @@ export async function POST(request: Request) {
       returnItems,
       notes,
       returnRequestId: topLevelReturnRequestId,
+      returnLocationTarget: topLevelTarget,
+      returnStorageSlotId: topLevelSlotId,
+      returnLocationLabel: topLevelLocLabel,
     } = body as {
       loanTransactionId?: string;
       condition?: string;
       returnItems?: ReturnItemInput[];
       notes?: string;
       returnRequestId?: string;
+      returnLocationTarget?: string;
+      returnStorageSlotId?: string | null;
+      returnLocationLabel?: string | null;
     };
 
     if (!loanTransactionId || !returnItems || !Array.isArray(returnItems) || returnItems.length === 0) {
@@ -162,6 +176,10 @@ export async function POST(request: Request) {
         usageStartAt: Date | null;
         usageEndAt: Date | null;
         isUnused: boolean;
+        returnLocationTarget: 'RAK_ASAL' | 'AREA_REGRIND';
+        returnStorageSlotId: string | null;
+        returnLocationLabel: string;
+        returnedStockStage: 'BARU' | 'BEKAS_PAKAI' | 'REGRIND';
         returnRequestId?: string;
       }> = [];
 
@@ -171,6 +189,16 @@ export async function POST(request: Request) {
       let primaryUsageEnd: Date | null = null;
       let allUnused = true;
       const returnedConditions: string[] = [];
+      const itemTools = await tx.tool.findMany({
+        where: { id: { in: loan.items.map((i) => i.toolId).filter((x): x is string => Boolean(x)) } },
+        select: { id: true, location: true, rack: true, storageSlotId: true },
+      });
+      const itemToolMap = new Map(itemTools.map((t) => [t.id, t]));
+      const itemInvs = await tx.inventory.findMany({
+        where: { id: { in: loan.items.map((i) => i.inventoryId).filter((x): x is string => Boolean(x)) } },
+        select: { id: true, location: true, rack: true, storageSlotId: true },
+      });
+      const itemInvMap = new Map(itemInvs.map((inv) => [inv.id, inv]));
 
       for (const ret of returnItems) {
         if (!ret.loanItemId || seenLoanItemIds.has(ret.loanItemId)) {
@@ -229,6 +257,54 @@ export async function POST(request: Request) {
           primaryUsageEnd = parsedUsage.usageEndAt;
         }
 
+        const rawTarget = ret.returnLocationTarget ?? topLevelTarget;
+        const chosenTarget = normalizeReturnTarget(rawTarget);
+        const requestedSlotId =
+          typeof (ret.returnStorageSlotId ?? topLevelSlotId) === 'string' &&
+          (ret.returnStorageSlotId ?? topLevelSlotId)?.trim()
+            ? (ret.returnStorageSlotId ?? topLevelSlotId)!.trim()
+            : null;
+        const customLocLabel =
+          typeof (ret.returnLocationLabel ?? topLevelLocLabel) === 'string' &&
+          (ret.returnLocationLabel ?? topLevelLocLabel)?.trim()
+            ? (ret.returnLocationLabel ?? topLevelLocLabel)!.trim()
+            : '';
+
+        let resolvedSlotId: string | null = requestedSlotId;
+        let resolvedLocLabel = customLocLabel;
+        if (requestedSlotId) {
+          const destSlot = await tx.storageSlot.findUnique({ where: { id: requestedSlotId } });
+          if (!destSlot) {
+            throw new Error('Slot lokasi tujuan pengembalian tidak ditemukan.');
+          }
+          resolvedLocLabel = `${destSlot.room} / ${destSlot.cabinet} / ${destSlot.rack}`;
+        } else if (chosenTarget === 'AREA_REGRIND') {
+          if (!resolvedLocLabel) {
+            resolvedLocLabel = 'Area Regrind / Sistem Koin';
+          }
+        } else {
+          const parentTool = loanItem.toolId ? itemToolMap.get(loanItem.toolId) : null;
+          const parentInv = loanItem.inventoryId ? itemInvMap.get(loanItem.inventoryId) : null;
+          const originLoc = parentTool?.location || parentInv?.location || 'Tool Room Utama';
+          const originRack = parentTool?.rack || parentInv?.rack || '';
+          resolvedSlotId = parentTool?.storageSlotId || parentInv?.storageSlotId || null;
+          if (!resolvedLocLabel) {
+            resolvedLocLabel = originRack ? `${originLoc} / ${originRack}` : originLoc;
+          }
+        }
+
+        const isRepairStage =
+          itemCondition === 'PERLU_ASAH' ||
+          itemCondition === 'AUS' ||
+          itemCondition === 'RUSAK' ||
+          itemCondition === 'PERBAIKAN';
+        const resolvedStockStage: 'BARU' | 'BEKAS_PAKAI' | 'REGRIND' =
+          isRepairStage || chosenTarget === 'AREA_REGRIND'
+            ? 'REGRIND'
+            : !parsedUsage.isUnused && parsedUsage.usedMinutes > 0
+            ? 'BEKAS_PAKAI'
+            : 'BARU';
+
         preparedItems.push({
           loanItem,
           qtyToReturn,
@@ -237,6 +313,10 @@ export async function POST(request: Request) {
           usageStartAt: parsedUsage.usageStartAt,
           usageEndAt: parsedUsage.usageEndAt,
           isUnused: parsedUsage.isUnused,
+          returnLocationTarget: chosenTarget,
+          returnStorageSlotId: resolvedSlotId,
+          returnLocationLabel: resolvedLocLabel,
+          returnedStockStage: resolvedStockStage,
           returnRequestId: ret.returnRequestId || topLevelReturnRequestId,
         });
       }
@@ -250,6 +330,7 @@ export async function POST(request: Request) {
         : returnedConditions[0] || condition || 'BAIK';
 
       // Buat ReturnTransaction terlebih dahulu agar ID-nya langsung tertaut ke ToolUsageLog
+      const primaryPrepared = preparedItems[0];
       const returnTx = await tx.returnTransaction.create({
         data: {
           returnNumber,
@@ -262,6 +343,10 @@ export async function POST(request: Request) {
           usageStartAt: primaryUsageStart,
           usageEndAt: primaryUsageEnd,
           isUnused: allUnused && totalUsedMinutes === 0,
+          returnLocationTarget: primaryPrepared?.returnLocationTarget || 'RAK_ASAL',
+          returnStorageSlotId: primaryPrepared?.returnStorageSlotId || null,
+          returnLocationLabel: primaryPrepared?.returnLocationLabel || null,
+          returnedStockStage: primaryPrepared?.returnedStockStage || 'BARU',
           trackingSource: 'MANUAL',
           notes: notes?.trim() || null,
         },
@@ -366,12 +451,20 @@ export async function POST(request: Request) {
                   ? 'RUSAK'
                   : 'HILANG';
 
+              const nextUnitStage =
+                prep.returnedStockStage === 'BARU' && unit.stockStage !== 'BARU'
+                  ? unit.stockStage
+                  : prep.returnedStockStage;
+
               await tx.toolUnit.update({
                 where: { id: unit.id },
                 data: {
                   usedLifeMinutes: { increment: usedMinutes },
                   remainingLifeMinutes: remainingAfter,
                   status: nextUnitStatus,
+                  stockStage: nextUnitStage,
+                  currentStorageSlotId: prep.returnStorageSlotId,
+                  currentLocationLabel: prep.returnLocationLabel,
                 },
               });
 
@@ -391,8 +484,8 @@ export async function POST(request: Request) {
                   trackingSource: 'MANUAL',
                   actionType: 'RETURN',
                   notes: isUnused
-                    ? `Pengembalian (${itemCondition}) via ${returnNumber} - Belum sempat dipakai (0 menit)`
-                    : `Pengembalian (${itemCondition}) via ${returnNumber}`,
+                    ? `Pengembalian (${itemCondition}) via ${returnNumber} -> ${prep.returnLocationLabel} - Belum sempat dipakai (0 menit)`
+                    : `Pengembalian (${itemCondition}, ${nextUnitStage}) via ${returnNumber} -> ${prep.returnLocationLabel}`,
                 },
               });
 
@@ -508,7 +601,7 @@ export async function POST(request: Request) {
           action: 'KEMBALI_TOOL',
           adminId: admin.id,
           adminName: admin.name,
-          details: `Verifikasi pengembalian ${returnNumber} untuk transaksi ${loan.transactionNumber} (${totalReturnedQty} unit, kondisi: ${resolvedTxCondition}, pakai: ${totalUsedMinutes} mnt). Status transaksi: ${allDone ? 'SELESAI' : 'PENGEMBALIAN_PARSIAL'}`,
+          details: `Verifikasi pengembalian ${returnNumber} untuk transaksi ${loan.transactionNumber} (${totalReturnedQty} unit, kondisi: ${resolvedTxCondition}, pakai: ${totalUsedMinutes} mnt, lokasi: ${primaryPrepared?.returnLocationLabel || 'Rak Asal'}). Status transaksi: ${allDone ? 'SELESAI' : 'PENGEMBALIAN_PARSIAL'}`,
         },
       });
 

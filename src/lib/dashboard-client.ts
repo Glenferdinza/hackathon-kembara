@@ -93,6 +93,14 @@ export interface DashboardSummaryResponse {
     message: string;
     link?: string | null;
   }>;
+  filterMeta?: {
+    period: string;
+    startDate: string;
+    endDate: string;
+    label: string;
+    periodLoansCount: number;
+    periodReturnsCount: number;
+  };
 }
 
 export interface HeaderSummaryResponse {
@@ -103,34 +111,59 @@ export interface HeaderSummaryResponse {
 
 const CACHE_TTL_MS = 12_000;
 let cachedData: DashboardSummaryResponse | null = null;
+let cachedKey = 'all||';
 let cachedAt = 0;
 let inFlightPromise: Promise<DashboardSummaryResponse | null> | null = null;
+let inFlightKey = 'all||';
 
 let cachedSummaryData: HeaderSummaryResponse | null = null;
 let cachedSummaryAt = 0;
 let inFlightSummaryPromise: Promise<HeaderSummaryResponse | null> | null = null;
 
+export interface DashboardFilterParams {
+  period?: string;
+  startDate?: string;
+  endDate?: string;
+}
+
 /**
  * Deduplicates simultaneous `/api/dashboard` calls across AppShell, Header, and DashboardPage.
  */
-export async function fetchDashboardSummary(forceRefresh = false): Promise<DashboardSummaryResponse | null> {
+export async function fetchDashboardSummary(
+  forceRefresh = false,
+  filter?: DashboardFilterParams
+): Promise<DashboardSummaryResponse | null> {
+  const period = filter?.period || 'all';
+  const startDate = filter?.startDate || '';
+  const endDate = filter?.endDate || '';
+  const key = `${period}|${startDate}|${endDate}`;
+
   const now = Date.now();
-  if (!forceRefresh && cachedData && now - cachedAt < CACHE_TTL_MS) {
+  if (!forceRefresh && cachedData && cachedKey === key && now - cachedAt < CACHE_TTL_MS) {
     return cachedData;
   }
 
-  if (!forceRefresh && inFlightPromise) {
+  if (!forceRefresh && inFlightPromise && inFlightKey === key) {
     return inFlightPromise;
   }
 
-  const req = fetch('/api/dashboard')
+  const qs = new URLSearchParams();
+  if (period && period !== 'all') qs.set('period', period);
+  if (startDate) qs.set('startDate', startDate);
+  if (endDate) qs.set('endDate', endDate);
+  const url = qs.toString() ? `/api/dashboard?${qs.toString()}` : '/api/dashboard';
+
+  const req = fetch(url)
     .then(async (res) => {
       if (!res.ok) return null;
       const json = (await res.json()) as DashboardSummaryResponse;
       cachedData = json;
+      cachedKey = key;
       cachedAt = Date.now();
-      cachedSummaryData = json;
-      cachedSummaryAt = cachedAt;
+      if (key === 'all||') {
+        cachedSummaryData = json;
+        cachedSummaryAt = cachedAt;
+      }
       return json;
     })
     .catch(() => null)
@@ -140,6 +173,7 @@ export async function fetchDashboardSummary(forceRefresh = false): Promise<Dashb
       }
     });
 
+  inFlightKey = key;
   inFlightPromise = req;
   return req;
 }

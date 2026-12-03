@@ -28,6 +28,8 @@ interface ScannedUnitDetail {
   remainingLifeMinutes: number;
   resharpenCount: number;
   status: string;
+  stockStage?: string;
+  currentLocationLabel?: string | null;
   notes?: string | null;
   tool: {
     id: string;
@@ -36,6 +38,7 @@ interface ScannedUnitDetail {
     specifications?: string | null;
     location: string;
     price: number;
+    regrindPrice?: number;
     lifeAlertPercent: number;
     category?: { name: string } | null;
   };
@@ -314,13 +317,20 @@ function ScanToolContent() {
                     >
                       {unitDetail.status}
                     </span>
+                    <span className="text-xs font-semibold text-slate-700">
+                      · {unitDetail.stockStage === 'REGRIND' ? 'Stok Regrind / Asahan' : unitDetail.stockStage === 'BEKAS_PAKAI' ? 'Bekas Pakai' : 'Stok Baru'}
+                    </span>
                   </div>
                   <h2 className="text-base font-bold text-slate-900 font-heading">
                     {unitDetail.tool.name} ({unitDetail.tool.code})
                   </h2>
-                  <p className="text-xs text-slate-500">
-                    {unitDetail.tool.category?.name || '-'} · Rak {unitDetail.tool.location} · Harga Satuan Rp
+                  <p className="text-xs text-slate-600">
+                    {unitDetail.tool.category?.name || '-'} · Lokasi{' '}
+                    {unitDetail.currentLocationLabel || unitDetail.tool.location} · Harga Baru Rp
                     {(unitDetail.tool.price || 0).toLocaleString('id-ID')}
+                    {(unitDetail.tool.regrindPrice || 0) > 0
+                      ? ` · Nilai Asahan Rp${(unitDetail.tool.regrindPrice || 0).toLocaleString('id-ID')}`
+                      : ''}
                   </p>
                 </div>
 
@@ -403,7 +413,7 @@ function ScanToolContent() {
                     </>
                   ) : (
                     <div className="font-semibold text-slate-700 pt-1">
-                      Tersimpan di Tool Room ({unitDetail.tool.location})
+                      Tersimpan di {unitDetail.currentLocationLabel || unitDetail.tool.location}
                     </div>
                   )}
                 </div>

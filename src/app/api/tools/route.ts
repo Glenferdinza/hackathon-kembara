@@ -67,7 +67,7 @@ export async function GET(request: Request) {
         omit: { imageData: true },
         include: {
           category: { select: { id: true, name: true } },
-          storageSlot: { select: { id: true, room: true, cabinet: true, rack: true } },
+          storageSlot: { select: { id: true, room: true, cabinet: true, rack: true, slotZone: true } },
         },
         orderBy: { code: 'asc' },
         skip,
@@ -114,6 +114,7 @@ export async function POST(request: Request) {
       location,
       condition,
       price,
+      regrindPrice,
       maxLifeMinutes,
       lifeAlertPercent,
       rack,
@@ -175,6 +176,18 @@ export async function POST(request: Request) {
         );
       }
       parsedPrice = p;
+    }
+
+    let parsedRegrindPrice = 0;
+    if (regrindPrice !== undefined && regrindPrice !== null && regrindPrice !== '') {
+      const rp = parseStrictInt(regrindPrice);
+      if (rp === null || rp < 0 || rp > INT4_MAX) {
+        return NextResponse.json(
+          { error: 'Harga asahan / regrind wajib bilangan bulat non-negatif.' },
+          { status: 400 }
+        );
+      }
+      parsedRegrindPrice = rp;
     }
 
     let parsedMaxLife = 0;
@@ -257,6 +270,7 @@ export async function POST(request: Request) {
           isConsumable: consumableFlag,
           unit: (typeof unit === 'string' && unit.trim() ? unit.trim() : 'PCS').toUpperCase(),
           price: parsedPrice,
+          regrindPrice: parsedRegrindPrice,
           maxLifeMinutes: parsedMaxLife,
           lifeAlertPercent: parsedAlertPct,
           totalStock: stock,

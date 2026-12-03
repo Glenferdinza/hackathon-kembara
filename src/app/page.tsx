@@ -47,6 +47,7 @@ import {
   invalidateDashboardSummaryCache,
   type DashboardSummaryResponse,
 } from '@/lib/dashboard-client';
+import { resolveDateRange, type DatePeriodPreset } from '@/lib/date-range';
 
 const EMPTY_DASHBOARD_KPI: DashboardSummaryResponse['kpi'] = {
   totalPhysicalUnits: 0,
@@ -92,6 +93,13 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isExportOpen, setIsExportOpen] = useState(false);
+  const [periodFilter, setPeriodFilter] = useState<DatePeriodPreset>('all');
+  const [customStartDate, setCustomStartDate] = useState('');
+  const [customEndDate, setCustomEndDate] = useState('');
+  const [appliedCustomRange, setAppliedCustomRange] = useState<{ start: string; end: string }>({
+    start: '',
+    end: '',
+  });
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const mobileMoreRef = useRef<HTMLDivElement | null>(null);
 
@@ -137,16 +145,37 @@ export default function DashboardPage() {
   const [extendReason, setExtendReason] = useState('');
   const [isSubmittingExtend, setIsSubmittingExtend] = useState(false);
 
+  const activeFilterParams = useMemo(() => {
+    if (periodFilter === 'custom') {
+      return {
+        period: appliedCustomRange.start || appliedCustomRange.end ? 'custom' : 'all',
+        startDate: appliedCustomRange.start,
+        endDate: appliedCustomRange.end,
+      };
+    }
+    return { period: periodFilter, startDate: '', endDate: '' };
+  }, [periodFilter, appliedCustomRange]);
+
+  const resolvedFilterSummary = useMemo(
+    () =>
+      resolveDateRange(
+        activeFilterParams.period,
+        activeFilterParams.startDate,
+        activeFilterParams.endDate
+      ),
+    [activeFilterParams]
+  );
+
   const loadDashboardData = useCallback(
     async (forceRefresh = false) => {
-      const json = await fetchDashboardSummary(forceRefresh);
+      const json = await fetchDashboardSummary(forceRefresh, activeFilterParams);
       if (json) {
         setData(json);
       } else {
         showToast('Gagal memuat analitik dashboard dari server.', 'error');
       }
     },
-    [showToast]
+    [showToast, activeFilterParams]
   );
 
   const fetchDashboardData = useCallback(async () => {
@@ -168,7 +197,7 @@ export default function DashboardPage() {
       if (!active) return;
       setLoading(true);
       try {
-        const json = await fetchDashboardSummary();
+        const json = await fetchDashboardSummary(false, activeFilterParams);
         if (!active) return;
         if (json) {
           setData(json);
@@ -185,7 +214,7 @@ export default function DashboardPage() {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [showToast]);
+  }, [showToast, activeFilterParams]);
 
   const kpi = data?.kpi || EMPTY_DASHBOARD_KPI;
   const barChartData = useMemo(() => data?.barChartData || [], [data]);
@@ -325,7 +354,7 @@ export default function DashboardPage() {
               onClick={() => setIsExportOpen(true)}
               className="hidden sm:inline-flex items-center px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
             >
-              Ekspor XLSX
+              Ekspor XLSX / CSV
             </button>
 
             {/* Mobile Overflow (...) Menu for XLSX */}
@@ -359,7 +388,7 @@ export default function DashboardPage() {
                     }}
                     className="w-full min-h-[44px] text-left px-4 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 cursor-pointer"
                   >
-                    Ekspor XLSX
+                    Ekspor XLSX / CSV
                   </button>
                 </div>
               )}
@@ -369,6 +398,101 @@ export default function DashboardPage() {
 
         {/* 1. Loket Cepat Dispatch Barcode Gun */}
         <QuickBarcodeBar />
+
+        {/* 1B. Filterisasi Periode Dashboard & Sinkron Ekspor */}
+        <div className="bg-white border border-slate-200 rounded-lg px-3.5 py-3 space-y-2.5">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs font-semibold text-slate-700 mr-1">
+                Filter Periode:
+              </span>
+              {(
+                [
+                  { id: 'all', label: 'Semua' },
+                  { id: 'today', label: 'Hari Ini' },
+                  { id: 'week', label: 'Minggu Ini' },
+                  { id: 'month', label: 'Bulan Ini' },
+                  { id: 'year', label: 'Tahunan' },
+                  { id: 'custom', label: 'Custom' },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setPeriodFilter(item.id);
+                    if (item.id !== 'custom') {
+                      setStockPage(1);
+                      setLoanPage(1);
+                    }
+                  }}
+                  className={`min-h-[34px] px-3 py-1 rounded text-xs font-semibold border transition-colors cursor-pointer ${
+                    periodFilter === item.id
+                      ? 'bg-[#1E40AF] text-white border-[#1E40AF]'
+                      : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="text-[11px] text-slate-600 tabular-nums">
+              {resolvedFilterSummary.isFiltered ? (
+                <span>
+                  Menampilkan periode <strong className="text-slate-900">{resolvedFilterSummary.label}</strong>
+                  {data?.filterMeta
+                    ? ` · ${data.filterMeta.periodLoansCount} peminjaman, ${data.filterMeta.periodReturnsCount} pengembalian`
+                    : ''}
+                </span>
+              ) : (
+                <span>Menampilkan seluruh data operasional</span>
+              )}
+            </div>
+          </div>
+
+          {periodFilter === 'custom' && (
+            <div className="flex flex-wrap items-end gap-2.5 pt-2 border-t border-slate-100">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                  Dari Tanggal
+                </label>
+                <input
+                  type="date"
+                  value={customStartDate}
+                  onChange={(e) => setCustomStartDate(e.target.value)}
+                  className="bg-white border border-slate-300 rounded px-2.5 py-1.5 text-xs text-slate-900 focus:outline-none focus:border-[#1E40AF]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                  Sampai Tanggal
+                </label>
+                <input
+                  type="date"
+                  value={customEndDate}
+                  onChange={(e) => setCustomEndDate(e.target.value)}
+                  className="bg-white border border-slate-300 rounded px-2.5 py-1.5 text-xs text-slate-900 focus:outline-none focus:border-[#1E40AF]"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!customStartDate && !customEndDate) {
+                    showToast('Pilih minimal tanggal awal atau tanggal akhir.', 'error');
+                    return;
+                  }
+                  setAppliedCustomRange({ start: customStartDate, end: customEndDate });
+                  setStockPage(1);
+                  setLoanPage(1);
+                }}
+                className="min-h-[34px] px-3.5 py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-900 rounded cursor-pointer"
+              >
+                Terapkan Rentang
+              </button>
+            </div>
+          )}
+        </div>
 
         {/* 2. Bilah Metrik KPI Operasional Dinamis */}
         <OperationalStatsStrip kpi={kpi} loading={loading && !data} />
@@ -1186,6 +1310,16 @@ export default function DashboardPage() {
         <ExportExcelModal
           isOpen={true}
           onClose={() => setIsExportOpen(false)}
+          filterRange={
+            resolvedFilterSummary.isFiltered
+              ? {
+                  period: resolvedFilterSummary.period,
+                  startDate: resolvedFilterSummary.startDateStr,
+                  endDate: resolvedFilterSummary.endDateStr,
+                  label: resolvedFilterSummary.label,
+                }
+              : undefined
+          }
         />
       )}
     </AppShell>

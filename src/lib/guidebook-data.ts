@@ -299,6 +299,7 @@ export const GUIDEBOOK_CHAPTERS: GuideChapter[] = [
             ordered: false,
             items: [
               'Pencarian Barcode Cepat (Quick Bar): tembakkan barcode unit alat (TOL-...), kode inventaris, atau barcode kartu operator (USR-...) langsung dari beranda.',
+              'Filterisasi Periode & Ekspor Terfilter: pilih periode Semua, Hari Ini, Minggu Ini, Bulan Ini, Tahunan, atau Custom rentang tanggal. Ketika mengklik Ekspor XLSX / CSV, data yang diekspor otomatis mengikuti rentang filter aktif.',
               'Ringkasan Metrik & Grafik: komposisi kategori perkakas, kondisi fisik, serta total transaksi aktif.',
               'Menunggu Tindakan Prioritas Petugas: antrean request operator baru, pengajuan pengembalian dari HP, keterlambatan aktif, serta stok menipis (hanya aktif bila minStock > 0 dan stok <= minStock atau stok 0).',
               'Pinjaman Berjalan: daftar pinjaman aktif lengkap dengan tombol Perpanjang Tenggat dan pengingat WhatsApp ke pemegang fisik terakhir.',
@@ -329,7 +330,7 @@ export const GUIDEBOOK_CHAPTERS: GuideChapter[] = [
                   'Klik + Tambah Tool (atau Edit pada baris tool).',
                   'Isi Kode Tool, Kategori, Nama Tool, serta kolom terpisah untuk Brand, Ukuran (Size), dan Material Number (Kode Supplier/PO).',
                   'Tentukan apakah item merupakan Barang Habis Pakai / Consumable (centang untuk item sekali pakai seperti amplas/cairan pembersih agar tidak memakai lifetime & tidak wajib dikembalikan).',
-                  'Isi Harga Satuan (Rp) dan Batas Umur Pakai (Menit). Anda dapat membiarkan nilai 0 agar sistem menghitung akumulasi pemakaian ke angka negatif hingga alat aus.',
+                  'Isi Harga Baru (Rp), Nilai Asahan / Regrind (Rp) untuk membedakan nilai alat baru vs hasil asahan saat Stock Opname, dan Batas Umur Pakai (Menit). Anda dapat membiarkan umur pakai pada nilai 0 agar sistem menghitung akumulasi pemakaian ke angka negatif hingga alat aus.',
                   'Unggah Foto Tool jika perlu: sistem menyediakan editor Crop & Zoom interaktif (geser posisi dan atur perbesaran 1x-3x) sebelum gambar disimpan.',
                   'Klik Simpan. Untuk menghapus master tool, stok barang wajib dikosongkan ke 0 terlebih dahulu; sistem memblokir penghapusan jika stok masih ada atau ada unit yang dipinjam.',
                 ],
@@ -337,16 +338,16 @@ export const GUIDEBOOK_CHAPTERS: GuideChapter[] = [
             ],
           },
           {
-            title: 'Lokasi Penyimpanan Berjenjang (Model Folder)',
+            title: 'Browse Lokasi Penyimpanan & Manajemen Lokasi (/locations)',
             blocks: [
               {
                 type: 'list',
                 ordered: true,
                 items: [
-                  'Pilih lokasi secara berjenjang: 1. Ruang -> 2. Lokasi Induk / Lemari (mis. 1001) -> 3. Nomor Rak / Laci.',
-                  'Slot rak yang sudah ditempati alat atau inventaris lain otomatis disembunyikan dari daftar agar tidak terjadi bentrok penempatan rak.',
-                  'Gunakan tombol Slot Rak Baru untuk mendaftarkan laci baru langsung dari formulir, atau klik Kelola Lokasi Rak untuk melihat pohon folder dan melepas keterikatan rak (Lepas Lokasi / Unbind) tanpa menghapus master data maupun histori.',
-                  'Slot lokasi yang masih menampung barang berstok > 0 tidak dapat dihapus sebelum barangnya dipindahkan atau dilepas dari slot tersebut.',
+                  'Pilih lokasi secara berjenjang: 1. Ruang -> 2. Lokasi Induk / Lemari (mis. 1001) -> 3. Nomor Rak / Laci. Saat Ruang atau Lemari dipilih, dropdown di sebelahnya otomatis terisi.',
+                  'Slot rak yang sudah ditempati alat atau inventaris lain otomatis disembunyikan (auto-hide) dari daftar pilihan agar dua barang tidak masuk ke rak yang sama.',
+                  'Buka menu Manajemen Lokasi (/locations) untuk menjelajahi folder 3 kolom (Ruang | Lemari | Rak), membuat banyak nomor rak sekaligus (Batch), memisahkan Zona Stok Baru (Tool Room) vs Zona Bekas / Regrind (Koin) untuk audit Stock Opname, serta melepas keterikatan rak (Lepas Lokasi / Unbind).',
+                  'Validasi Keamanan Data: slot lokasi tidak dapat di-Unbind maupun dihapus selama stok fisik barangnya masih ada (> 0), dan melepas/menghapus slot tidak akan menghapus artikel master barang maupun riwayat transaksinya.',
                 ],
               },
             ],
@@ -395,15 +396,15 @@ export const GUIDEBOOK_CHAPTERS: GuideChapter[] = [
         blocks: [
           {
             type: 'paragraph',
-            text: 'Master Tool, Master Inventaris, dan Data Karyawan mendukung ekspor maupun impor/update massal melalui file .xlsx, .xls, dan .csv.',
+            text: 'Seluruh halaman manajemen (Data Tool, Data Inventaris, Data Karyawan, dan Manajemen Lokasi) mendukung ekspor dan impor/update massal dengan format pilihan Excel (.xlsx) maupun CSV (.csv).',
           },
           {
             type: 'list',
             ordered: true,
             items: [
-              'Ekspor Data (.xlsx atau .csv): buka modal Ekspor atau klik tombol Ekspor pada Master Tool untuk mengunduh seluruh data lengkap dengan kolom Brand, Ukuran (Size), Material Number, Jenis Alat (HABIS_PAKAI / TIDAK_HABIS_PAKAI), Umur Maks (Menit), Total Stok, Ruang, Lokasi, dan Rak.',
+              'Ekspor Data (.xlsx atau .csv): klik Ekspor CSV / XLSX di Beranda maupun di masing-masing halaman manajemen, lalu pilih format Excel (.xlsx) atau CSV (.csv). Jika diekspor dari Beranda saat filter tanggal aktif, berkas otomatis menyaring data sesuai rentang tanggal tersebut.',
               'Update Massal (Bulk Update): ubah nilai Umur Maks (Menit), Total Stok, Brand, Ukuran, Material Number, atau Lokasi/Rak pada baris dengan KODE TOOL yang sudah terdaftar di database.',
-              'Impor Data: unggah kembali file .xlsx/.xls/.csv melalui tombol Impor Excel/CSV. Layar pratinjau akan membedakan baris Baru (CREATE) dan baris Update Massal (UPDATE) beserta validasi rak terisi sebelum disimpan secara atomik.',
+              'Impor Data: unggah file .xlsx/.xls/.csv melalui tombol Impor CSV / XLSX (tersedia template .xlsx maupun .csv untuk Master Tool, Master Inventaris, Data Karyawan, dan Manajemen Lokasi). Layar pratinjau akan membedakan baris Baru (CREATE) dan baris Update Massal (UPDATE) sebelum disimpan secara atomik.',
             ],
           },
         ],
@@ -500,6 +501,7 @@ export const GUIDEBOOK_CHAPTERS: GuideChapter[] = [
               'Pada tab Verifikasi Pengembalian, klik Verifikasi Pengembalian dari antrean Operator atau pindai unit/NIK pada transaksi aktif.',
               'Periksa fisik barang lalu isi Durasi Pemakaian dalam satuan MENIT (tanpa jam mulai/selesai dan tanpa detik) atau centang Belum sempat dipakai (0 menit). Form tidak dapat disimpan jika durasi kosong.',
               'Pilih kondisi fisik: Baik, Perlu Asah, Rusak, atau Hilang. Hanya barang berkondisi Baik yang langsung kembali ke stok tersedia.',
+              'Pilih Tujuan Lokasi Pengembalian untuk memisahkan stok saat Stock Opname: kembali ke Rak Asal Tool Room (status Stok Baru jika belum dipakai, atau Bekas Pakai di rak asal) atau dipindahkan ke Area Bekas / Regrind (Sistem Koin).',
               'Jika terjadi salah input pada pengembalian, peminjaman aktif, maupun oper shift, gunakan tab Koreksi dengan menyertakan alasan koreksi resmi untuk Audit Log.',
             ],
           },

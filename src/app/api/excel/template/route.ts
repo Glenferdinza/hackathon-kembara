@@ -85,8 +85,26 @@ export async function GET(request: Request) {
           'EMAIL': 'rina.w@ypti.co.id',
         },
       ];
+    } else if (type === 'location') {
+      filename = format === 'csv' ? 'Template_Manajemen_Lokasi_PT_YPTI.csv' : 'Template_Manajemen_Lokasi_PT_YPTI.xlsx';
+      data = [
+        {
+          'RUANG': 'Tool Room Utama',
+          'LOKASI INDUK': '1001',
+          'RAK / LACI': '1156',
+          'ZONA LOKASI': 'BARU',
+          'CATATAN': 'Rak penyimpanan perkakas baru',
+        },
+        {
+          'RUANG': 'Area Regrind',
+          'LOKASI INDUK': 'KOIN-01',
+          'RAK / LACI': 'KOIN-01-A',
+          'ZONA LOKASI': 'REGRIND',
+          'CATATAN': 'Area khusus alat bekas / hasil asahan sistem koin',
+        },
+      ];
     } else {
-      filename = 'Template_Master_Inventaris_PT_YPTI.xlsx';
+      filename = format === 'csv' ? 'Template_Master_Inventaris_PT_YPTI.csv' : 'Template_Master_Inventaris_PT_YPTI.xlsx';
       data = [
         {
           'KODE INVENTARIS': 'INV-901',
@@ -124,6 +142,8 @@ export async function GET(request: Request) {
         ? 'Master Tool'
         : type === 'employee'
         ? 'Data Karyawan'
+        : type === 'location'
+        ? 'Manajemen Lokasi'
         : 'Master Inventaris';
     XLSX.utils.book_append_sheet(workbook, worksheet, sheetName);
 

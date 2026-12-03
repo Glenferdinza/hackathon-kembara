@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import dynamic from 'next/dynamic';
-import { Barcode, FileSpreadsheet, Printer } from 'lucide-react';
+import { Barcode, Download, FileSpreadsheet, Printer } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
 import { useToast } from '@/components/ui/Toast';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
@@ -25,6 +25,10 @@ import {
 
 const ImportExcelModal = dynamic(
   () => import('@/components/modals/ImportExcelModal').then((m) => m.ImportExcelModal),
+  { ssr: false }
+);
+const ExportExcelModal = dynamic(
+  () => import('@/components/modals/ExportExcelModal').then((m) => m.ExportExcelModal),
   { ssr: false }
 );
 const BarcodeStickerModal = dynamic(
@@ -88,6 +92,7 @@ export default function EmployeesPage() {
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [isCardModalOpen, setIsCardModalOpen] = useState(false);
   const [isImportOpen, setIsImportOpen] = useState(false);
+  const [isExportOpen, setIsExportOpen] = useState(false);
   const [barcodePrintTargets, setBarcodePrintTargets] = useState<Employee[] | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [selectedEmp, setSelectedEmp] = useState<Employee | null>(null);
@@ -468,7 +473,15 @@ export default function EmployeesPage() {
               className="min-h-[42px] sm:min-h-0 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
             >
               <FileSpreadsheet className="w-3.5 h-3.5" />
-              <span>Impor Excel</span>
+              <span>Impor CSV / XLSX</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsExportOpen(true)}
+              className="min-h-[42px] sm:min-h-0 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Ekspor CSV / XLSX</span>
             </button>
             <button
               type="button"
@@ -1274,6 +1287,15 @@ export default function EmployeesPage() {
         allowedTypes={['employee']}
         onImportSuccess={handleImportSuccess}
       />
+
+      {isExportOpen && (
+        <ExportExcelModal
+          isOpen={true}
+          onClose={() => setIsExportOpen(false)}
+          defaultType="employees"
+          allowedTypes={['employees']}
+        />
+      )}
 
       <BarcodeStickerModal
         isOpen={Boolean(barcodePrintTargets && barcodePrintTargets.length > 0)}

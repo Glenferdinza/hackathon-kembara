@@ -21,6 +21,10 @@ const ImportExcelModal = dynamic(
   () => import('@/components/modals/ImportExcelModal').then((m) => m.ImportExcelModal),
   { ssr: false }
 );
+const ExportExcelModal = dynamic(
+  () => import('@/components/modals/ExportExcelModal').then((m) => m.ExportExcelModal),
+  { ssr: false }
+);
 
 interface Inventory {
   id: string;
@@ -101,6 +105,7 @@ export default function MasterInventoryPage() {
   // Modals state
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [isImportOpen, setIsImportOpen] = useState(false);
+  const [isExportOpen, setIsExportOpen] = useState(false);
   const [isLocationsModalOpen, setIsLocationsModalOpen] = useState(false);
   const [editingInv, setEditingInv] = useState<Inventory | null>(null);
   const [detailInv, setDetailInv] = useState<InventoryDetail | null>(null);
@@ -394,10 +399,10 @@ export default function MasterInventoryPage() {
 
               <button
                 type="button"
-                onClick={() => window.open('/api/excel/export?type=inventories', '_blank')}
+                onClick={() => setIsExportOpen(true)}
                 className="flex-1 sm:flex-initial min-h-[44px] sm:min-h-[36px] px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
               >
-                Ekspor Excel
+                Ekspor CSV / XLSX
               </button>
             </div>
           </div>
@@ -852,6 +857,7 @@ export default function MasterInventoryPage() {
                 storageSlotId={formStorageSlotId}
                 location={formLocation}
                 rack={formRack}
+                currentTotalStock={editingInv ? editingInv.totalStock : 0}
                 onChange={(next) => {
                   setFormStorageSlotId(next.storageSlotId);
                   setFormLocation(next.location);
@@ -1048,7 +1054,17 @@ export default function MasterInventoryPage() {
         <ImportExcelModal
           isOpen={true}
           onClose={() => setIsImportOpen(false)}
+          defaultType="inventory"
+          allowedTypes={['inventory']}
           onSuccess={fetchInventories}
+        />
+      )}
+      {isExportOpen && (
+        <ExportExcelModal
+          isOpen={true}
+          onClose={() => setIsExportOpen(false)}
+          defaultType="inventories"
+          allowedTypes={['inventories']}
         />
       )}
       <StorageLocationsModal

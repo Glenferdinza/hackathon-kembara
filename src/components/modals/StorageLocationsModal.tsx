@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronRight, Folder, FolderOpen, Plus, Trash2, Unlink } from 'lucide-react';
+import Link from 'next/link';
+import { ChevronRight, ExternalLink, Folder, FolderOpen, Plus, Trash2, Unlink } from 'lucide-react';
 import { ModalDialog } from '@/components/ui/ModalDialog';
 import { useToast } from '@/components/ui/Toast';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
@@ -145,6 +146,16 @@ export function StorageLocationsModal({
   };
 
   const handleUnbindSlot = async (slot: StorageSlotOption) => {
+    const stockedItems = slot.occupiedItems.filter((i) => i.totalStock > 0);
+    if (stockedItems.length > 0) {
+      const first = stockedItems[0];
+      showToast(
+        `Tidak dapat melepas lokasi (Unbind): stok fisik ${first.code} (${first.name}) masih tersisa ${first.totalStock} ${first.unit}. Kosongkan stok atau pindahkan barang ke rak lain terlebih dahulu.`,
+        'error'
+      );
+      return;
+    }
+
     const ok = await confirm({
       title: `Lepas Alat dari ${slot.rack}`,
       message: `Lepaskan ${slot.occupiedItems.map((i) => i.code).join(', ')} dari slot ${slot.room} > ${slot.cabinet} > ${slot.rack}? Master alat dan seluruh histori transaksi tetap tersimpan aman.`,
@@ -393,7 +404,15 @@ export function StorageLocationsModal({
         )}
       </div>
 
-      <div className="px-5 py-3 border-t border-slate-200 bg-slate-50 flex items-center justify-end shrink-0">
+      <div className="px-5 py-3 border-t border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
+        <Link
+          href="/locations"
+          onClick={onClose}
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1E40AF] hover:underline"
+        >
+          <span>Buka Halaman Manajemen Lokasi Penuh</span>
+          <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+        </Link>
         <button
           type="button"
           onClick={onClose}

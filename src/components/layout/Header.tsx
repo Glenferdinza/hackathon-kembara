@@ -209,6 +209,14 @@ const MENU_SUGGESTIONS = [
     roles: ['SUPER_ADMIN', 'ADMIN'],
   },
   {
+    id: 'menu-locations',
+    title: 'Manajemen Lokasi',
+    subtitle: 'Browse folder Ruang, Lemari, Rak kosong, unbind, dan zona Stok Baru vs Regrind',
+    keywords: 'lokasi rak laci lemari ruang folder regrind unbind penyimpanan',
+    href: '/locations',
+    roles: ['SUPER_ADMIN', 'ADMIN'],
+  },
+  {
     id: 'menu-employees',
     title: 'Data Karyawan',
     subtitle: 'Daftar NIK peminjam, departemen, shift kerja, dan cetak kartu ID',

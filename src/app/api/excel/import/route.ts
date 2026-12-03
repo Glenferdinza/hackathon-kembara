@@ -82,9 +82,9 @@ export async function POST(request: Request) {
     const type = String(formData.get('type') || 'tool');
     const mode = String(formData.get('mode') || 'preview');
 
-    if (type !== 'tool' && type !== 'inventory' && type !== 'employee') {
+    if (type !== 'tool' && type !== 'inventory' && type !== 'employee' && type !== 'location') {
       return NextResponse.json(
-        { error: 'Tipe import harus "tool", "inventory", atau "employee".' },
+        { error: 'Tipe import harus "tool", "inventory", "employee", atau "location".' },
         { status: 400 }
       );
     }
@@ -125,6 +125,134 @@ export async function POST(request: Request) {
         { error: `Jumlah baris melebihi batas maksimal ${MAX_ROWS_PER_IMPORT} baris per impor.` },
         { status: 400 }
       );
+    }
+
+    if (type === 'location') {
+      const existingSlots = await prisma.storageSlot.findMany({
+        select: { id: true, room: true, cabinet: true, rack: true, slotZone: true, notes: true },
+      });
+      const existingSlotMap = new Map(
+        existingSlots.map((s) => [
+          `${s.room.toLowerCase()}||${s.cabinet.toLowerCase()}||${s.rack.toLowerCase()}`,
+          s,
+        ])
+      );
+      const seenKeys = new Set<string>();
+
+      const parsedRows = rows.map((r, index) => {
+        const room = sanitizeCell(r['RUANG'] || r['room']);
+        const cabinet = sanitizeCell(r['LOKASI INDUK'] || r['LEMARI'] || r['cabinet']);
+        const rack = sanitizeCell(r['RAK / LACI'] || r['RAK'] || r['rack']);
+        const rawZone = sanitizeCell(r['ZONA LOKASI'] || r['ZONA'] || r['slotZone']).toUpperCase();
+        const slotZone =
+          rawZone === 'REGRIND' || rawZone === 'BEKAS' || rawZone === 'KOIN'
+            ? 'REGRIND'
+            : rawZone === 'UMUM' || rawZone === 'INVENTARIS'
+            ? 'UMUM'
+            : 'BARU';
+        const notes = sanitizeCell(r['CATATAN'] || r['notes']) || null;
+
+        const errors: string[] = [];
+        if (!room) errors.push('Kolom RUANG wajib diisi');
+        if (!cabinet) errors.push('Kolom LOKASI INDUK wajib diisi');
+        if (!rack) errors.push('Kolom RAK / LACI wajib diisi');
+
+        const key = `${room.toLowerCase()}||${cabinet.toLowerCase()}||${rack.toLowerCase()}`;
+        if (room && cabinet && rack) {
+          if (seenKeys.has(key)) {
+            errors.push(`Duplikat slot "${room} / ${cabinet} / ${rack}" dalam file`);
+          }
+          seenKeys.add(key);
+        }
+
+        const existingSlot = existingSlotMap.get(key) || null;
+        return {
+          rowNumber: index + 2,
+          action: existingSlot ? ('UPDATE' as const) : ('CREATE' as const),
+          existingId: existingSlot?.id || null,
+          code: `${room} / ${cabinet}`,
+          name: rack,
+          department: slotZone,
+          room,
+          cabinet,
+          rack,
+          slotZone,
+          notes,
+          isValid: errors.length === 0,
+          errors,
+        };
+      });
+
+      const validRows = parsedRows.filter((p) => p.isValid);
+      const invalidCount = parsedRows.length - validRows.length;
+
+      if (mode === 'preview') {
+        return NextResponse.json({
+          type: 'location',
+          totalRows: parsedRows.length,
+          validCount: validRows.length,
+          invalidCount,
+          createCount: validRows.filter((v) => v.action === 'CREATE').length,
+          updateCount: validRows.filter((v) => v.action === 'UPDATE').length,
+          rows: parsedRows.slice(0, 100),
+        });
+      }
+
+      if (validRows.length === 0) {
+        return NextResponse.json({ error: 'Tidak ada baris lokasi valid yang dapat diimpor.' }, { status: 400 });
+      }
+
+      const summaryTx = await prisma.$transaction(async (tx) => {
+        let createdCount = 0;
+        let updatedCount = 0;
+
+        for (const row of validRows) {
+          if (row.action === 'UPDATE' && row.existingId) {
+            await tx.storageSlot.update({
+              where: { id: row.existingId },
+              data: {
+                slotZone: row.slotZone,
+                ...(row.notes !== null ? { notes: row.notes } : {}),
+              },
+            });
+            updatedCount += 1;
+          } else {
+            await tx.storageSlot.create({
+              data: {
+                room: row.room,
+                cabinet: row.cabinet,
+                rack: row.rack,
+                slotZone: row.slotZone,
+                notes: row.notes,
+              },
+            });
+            createdCount += 1;
+          }
+        }
+
+        await tx.auditLog.create({
+          data: {
+            action: 'IMPORT_LOKASI_EXCEL',
+            adminId: session.id,
+            adminName: session.name || 'Toolman',
+            details: `Impor lokasi dari ${file.name}: ${createdCount} slot baru, ${updatedCount} diperbarui.`,
+          },
+        });
+
+        return { createdCount, updatedCount };
+      });
+
+      return NextResponse.json({
+        success: true,
+        message: `Berhasil memproses lokasi rak: ${summaryTx.createdCount} baru, ${summaryTx.updatedCount} diperbarui.`,
+        importedCount: summaryTx.createdCount + summaryTx.updatedCount,
+        skippedCount: parsedRows.length - validRows.length,
+        summary: {
+          createdCount: summaryTx.createdCount,
+          updatedCount: summaryTx.updatedCount,
+          skippedCount: parsedRows.length - validRows.length,
+        },
+      });
     }
 
     if (type === 'employee') {
