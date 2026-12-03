@@ -28,6 +28,9 @@ export const RFID_DEVICE_ONLINE_MS = 20_000;
 /** Tap yang lebih tua dari ini tidak lagi ditampilkan ke halaman web (mis. halaman baru dibuka). */
 export const RFID_SCAN_MAX_AGE_MS = 60_000;
 
+/** Masa berlaku kode pairing 6 digit dari alat ESP32. */
+export const RFID_PAIR_TTL_MS = 10 * 60 * 1000;
+
 /** Panjang baris LCD 16x2 & OLED pada alat. */
 export const RFID_DEVICE_TEXT_MAX = 16;
 
@@ -148,6 +151,14 @@ export interface RfidDevicePoll {
   scanUid: string | null;
 }
 
+export function sanitizeRfidIp(raw: unknown): string | null {
+  return typeof raw === 'string' && /^[0-9.]{7,15}$/.test(raw) ? raw : null;
+}
+
+export function sanitizeRfidFirmware(raw: unknown): string | null {
+  return typeof raw === 'string' ? raw.replace(/[^\w.\-]/g, '').slice(0, 16) || null : null;
+}
+
 /** Mengurai body POST dari alat. `scan` opsional; tanpa `scan` berarti heartbeat/polling biasa. */
 export function parseRfidDevicePoll(raw: unknown): RfidDevicePoll | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -158,8 +169,8 @@ export function parseRfidDevicePoll(raw: unknown): RfidDevicePoll | null {
     scanUid = normalizeRfidUid(typeof scan === 'object' ? scan.uid : null);
     if (!scanUid) return null;
   }
-  const ip = typeof data.ip === 'string' && /^[0-9.]{7,15}$/.test(data.ip) ? data.ip : null;
-  const firmware = typeof data.fw === 'string' ? data.fw.replace(/[^\w.\-]/g, '').slice(0, 16) || null : null;
+  const ip = sanitizeRfidIp(data.ip);
+  const firmware = sanitizeRfidFirmware(data.fw);
   return { mode: isRfidMode(data.mode) ? data.mode : null, ip, firmware, scanUid };
 }
 
@@ -172,4 +183,11 @@ export function isRfidDeviceOnline(lastSeenAt: Date | string | null | undefined,
 /** Token alat: 32 karakter heksadesimal huruf kecil (128 bit). */
 export function isValidRfidDeviceToken(token: unknown): token is string {
   return typeof token === 'string' && /^[0-9a-f]{32}$/.test(token);
+}
+
+/** Kode pairing alat dari layar LCD: 6 digit angka (spasi diabaikan). */
+export function normalizeRfidPairCode(raw: unknown): string | null {
+  if (typeof raw !== 'string' && typeof raw !== 'number') return null;
+  const digits = String(raw).replace(/\s+/g, '');
+  return /^\d{6}$/.test(digits) ? digits : null;
 }

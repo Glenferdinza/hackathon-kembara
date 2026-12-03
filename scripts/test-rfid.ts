@@ -6,10 +6,13 @@ import {
   isRfidDeviceOnline,
   isRfidMode,
   isValidRfidDeviceToken,
+  normalizeRfidPairCode,
   normalizeRfidUid,
   parseRfidDevicePoll,
   parseRfidScanPayload,
   sanitizeRfidDeviceMessage,
+  sanitizeRfidFirmware,
+  sanitizeRfidIp,
   toDeviceText,
 } from '../src/lib/rfid';
 
@@ -122,4 +125,16 @@ assert.ok(isRfidDeviceOnline(new Date(now - RFID_DEVICE_ONLINE_MS).toISOString()
 assert.ok(!isRfidDeviceOnline(new Date(now - RFID_DEVICE_ONLINE_MS - 1), now));
 assert.ok(!isRfidDeviceOnline(null, now));
 
-console.log('PASS: RFID UID normalization, ESP32 HTTP device contract, web-to-device messages, and device token/online status.');
+// ---------------------------------------------------------------------------
+// 7. Kode pairing 6 digit & sanitasi IP/firmware
+// ---------------------------------------------------------------------------
+assert.equal(normalizeRfidPairCode('482910'), '482910');
+assert.equal(normalizeRfidPairCode(' 482 910 '), '482910');
+assert.equal(normalizeRfidPairCode(123456), '123456');
+assert.equal(normalizeRfidPairCode('12345'), null);
+assert.equal(normalizeRfidPairCode('12345a'), null);
+assert.equal(sanitizeRfidIp('192.168.1.25'), '192.168.1.25');
+assert.equal(sanitizeRfidIp('bad-ip'), null);
+assert.equal(sanitizeRfidFirmware('2.1-http'), '2.1-http');
+
+console.log('PASS: RFID UID normalization, ESP32 HTTP device contract, web-to-device messages, pairing code, and device token/online status.');

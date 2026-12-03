@@ -5,8 +5,8 @@
 # Alur koneksi (tanpa broker MQTT):
 #   Alat --WiFi pabrik--> internet --HTTPS--> API web (POST /api/rfid/device, token alat)
 #   Halaman Stasiun RFID di web membaca tap dari server dan mengantre balasan untuk alat.
-# WiFi pabrik, alamat server, dan token diisi lewat WiFi setup yang dipancarkan alat
-# (lihat lib/setup_portal.py dan README.md).
+# Setup WiFi cukup pilih WiFi + isi sandi lewat WiFi setup yang dipancarkan alat;
+# token alat terisi otomatis lewat pairing kode 6 digit di menu Stasiun RFID.
 # ==============================================================================
 
 import sys
@@ -25,7 +25,7 @@ import config
 import http_client
 import setup_portal
 
-FW_VERSION = "2.0-http"
+FW_VERSION = "2.1-http"
 
 # ==============================================================================
 # INISIALISASI HARDWARE (SESUAI RANGKAIAN)
@@ -102,14 +102,21 @@ HTTP_TIMEOUT_S = 8
 
 last_retry_ms = 0
 RETRY_WIFI_MS = 15000
-WIFI_WAIT_S = 15
+WIFI_WAIT_S = 20
 LONG_PRESS_MS = 3000
+last_wifi_lcd = "WiFi Gagal"
+last_wifi_error = ""
 
 last_btn_ms = {"mode": 0, "mute": 0, "reset": 0}
 DEBOUNCE_MS = 250
 
 last_status_line1 = "Siap Scan RFID"
 last_status_line2 = "Tap Kartu..."
+
+
+def get_server_url():
+    return (settings.get("server") or getattr(config, "DEFAULT_SERVER_URL", "") or "").strip().rstrip("/")
+
 
 # ==============================================================================
 # HELPER DISPLAY & BUZZER
@@ -187,31 +194,87 @@ def set_status(line1, line2):
     show_both(line1, line2)
 
 
+def _describe_wifi_fail(ssid, status):
+    if status == getattr(network, "STAT_NO_AP_FOUND", 201) or status == 201:
+        return (
+            "SSID Tdk Ketemu",
+            "Gagal konek ke \"%s\" (kode 201: SSID tidak ditemukan oleh ESP32). Pastikan WiFi/hotspot memakai 2.4 GHz (bukan 5 GHz), tidak disembunyikan, dan dekat dengan alat." % ssid,
+        )
+    if status == getattr(network, "STAT_WRONG_PASSWORD", 202) or status == 202:
+        return (
+            "Sandi/WPA3 Tolak",
+            "Gagal konek ke \"%s\" (kode 202: sandi ditolak). Periksa sandi WiFi, atau ubah keamanan hotspot/router ke WPA2-PSK (jangan WPA3-only)." % ssid,
+        )
+    if status in (200, 203, 204):
+        return (
+            "Gagal Handshake",
+            "Gagal konek ke \"%s\" (kode %d: autentikasi/asosiasi gagal). Pastikan hotspot memakai 2.4 GHz dan mode keamanan WPA2-PSK." % (ssid, status),
+        )
+    return (
+        "WiFi Gagal (%s)" % status,
+        "Gagal konek ke \"%s\" (kode %s). Pastikan WiFi 2.4 GHz, sandi benar, dan router memberi IP (DHCP)." % (ssid, status),
+    )
+
+
 def connect_wifi(wait_s=WIFI_WAIT_S, interactive=True):
-    global wifi_ok, device_ip
+    global wifi_ok, device_ip, last_wifi_lcd, last_wifi_error
+    try:
+        network.WLAN(network.AP_IF).active(False)
+    except Exception:
+        pass
+    try:
+        network.country("ID")
+    except Exception:
+        pass
+
     wlan = network.WLAN(network.STA_IF)
     wlan.active(True)
     if wlan.isconnected():
         wifi_ok = True
         device_ip = wlan.ifconfig()[0]
+        last_wifi_error = ""
         return True
 
     ssid = settings.get("ssid", "")
+    password = settings.get("password", "")
     if interactive:
         show_both("Connecting WiFi", ssid[:16])
+
     try:
         wlan.disconnect()
     except Exception:
         pass
     try:
-        wlan.connect(ssid, settings.get("password", ""))
+        wlan.active(False)
+        time.sleep_ms(200)
+        wlan.active(True)
+        if hasattr(wlan, "PM_NONE"):
+            wlan.config(pm=wlan.PM_NONE)
+    except Exception:
+        pass
+
+    try:
+        if password:
+            wlan.connect(ssid, password)
+        else:
+            wlan.connect(ssid)
     except Exception as e:
         print("[ERR] WiFi connect:", e)
         wifi_ok = False
+        last_wifi_lcd = "Err WiFi Connect"
+        last_wifi_error = "Gagal memulai koneksi ke \"%s\": %s" % (ssid, e)
         return False
 
     t = wait_s
+    last_st = None
     while not wlan.isconnected() and t > 0:
+        last_st = wlan.status()
+        elapsed = wait_s - t
+        # Sandi ditolak langsung berhenti; NO_AP / ASSOC tunggu minimal 5 detik agar driver sempat mencoba
+        if last_st == 202 and elapsed >= 2:
+            break
+        if last_st in (200, 201, 203, 204) and elapsed >= 6:
+            break
         if interactive:
             lcd_show(ssid[:16], "Tunggu {}s".format(t))
         time.sleep(1)
@@ -220,17 +283,146 @@ def connect_wifi(wait_s=WIFI_WAIT_S, interactive=True):
     wifi_ok = wlan.isconnected()
     if wifi_ok:
         device_ip = wlan.ifconfig()[0]
+        last_wifi_error = ""
         print("[OK] WiFi", ssid, "IP:", device_ip)
         if interactive:
             show_both("WiFi Connected", device_ip)
             time.sleep(1)
     else:
-        print("[ERR] WiFi gagal:", ssid)
+        st = wlan.status()
+        last_wifi_lcd, last_wifi_error = _describe_wifi_fail(ssid, st)
+        print("[ERR] WiFi gagal:", ssid, "status=", st)
     return wifi_ok
 
 
 def wifi_connected():
     return network.WLAN(network.STA_IF).isconnected()
+
+
+# ==============================================================================
+# PAIRING OTOMATIS 6 DIGIT
+# ==============================================================================
+def _wait_step_ms(total_ms):
+    """Tidur bertahap sambil memantau tombol Reset."""
+    elapsed = 0
+    while elapsed < total_ms:
+        if pressed(btn_reset, "reset"):
+            if held_long(btn_reset):
+                open_setup("Diminta tombol")
+            return True
+        time.sleep_ms(50)
+        elapsed += 50
+    return False
+
+
+def ensure_server_and_token():
+    """Memastikan alamat server dan token tersedia sebelum masuk loop scan RFID."""
+    global settings, token_rejected
+    while True:
+        if not wifi_connected():
+            if not connect_wifi():
+                show_both(last_wifi_lcd, settings.get("ssid", "")[:16])
+                beep_fail()
+                time.sleep(2)
+                open_setup(last_wifi_lcd, last_wifi_error)
+
+        server_url = get_server_url()
+        if not server_url:
+            res = setup_portal.run_server_config_lan(
+                config, show_both, settings.get("ssid", ""), device_ip, btn_reset, held_long
+            )
+            if res == "OPEN_WIFI_SETUP":
+                open_setup("Diminta tombol")
+            elif isinstance(res, dict):
+                settings = res
+            continue
+
+        if settings.get("token"):
+            return
+
+        # Belum punya token -> minta kode pairing 6 digit dari server
+        show_both("Minta Kode Web", "Mohon tunggu...")
+        gc.collect()
+        pair_code = ""
+        claim_secret = ""
+        last_http = 0
+        try:
+            status, payload = http_client.request(
+                "POST",
+                server_url + "/api/rfid/device",
+                ujson.dumps({
+                    "action": "pair_start",
+                    "deviceId": config.DEVICE_ID,
+                    "ip": device_ip,
+                    "fw": FW_VERSION,
+                }),
+                {"Content-Type": "application/json"},
+                HTTP_TIMEOUT_S,
+            )
+            last_http = status
+            if status == 200:
+                data = ujson.loads(payload)
+                pair_code = data.get("pair_code", "")
+                claim_secret = data.get("claim_secret", "")
+            else:
+                print("[PAIR] HTTP", status, payload[:120])
+        except Exception as e:
+            print("[PAIR] Gagal:", e)
+        finally:
+            gc.collect()
+
+        if not pair_code or not claim_secret:
+            if last_http:
+                show_both("Server HTTP %d" % last_http, "Cek Deploy/URL")
+            else:
+                show_both("Server Gagal", "Cek alamat web")
+            beep_fail()
+            _wait_step_ms(4000)
+            continue
+
+        beep_ok()
+        show_both("Kode Web: " + pair_code, "Buka menu RFID")
+        print("[PAIR] Kode pairing:", pair_code)
+
+        # Polling sampai admin memasukkan kode 6 digit di menu Stasiun RFID
+        while True:
+            if _wait_step_ms(2000):
+                break  # Tombol reset ditekan -> minta kode baru
+            if not wifi_connected():
+                break
+
+            gc.collect()
+            try:
+                status, payload = http_client.request(
+                    "POST",
+                    server_url + "/api/rfid/device",
+                    ujson.dumps({
+                        "action": "pair_poll",
+                        "pair_code": pair_code,
+                        "claim_secret": claim_secret,
+                        "ip": device_ip,
+                        "fw": FW_VERSION,
+                    }),
+                    {"Content-Type": "application/json"},
+                    HTTP_TIMEOUT_S,
+                )
+                if status == 200:
+                    data = ujson.loads(payload)
+                    if data.get("paired") and data.get("token"):
+                        settings["server"] = server_url
+                        settings["token"] = data["token"]
+                        setup_portal.save_settings(settings)
+                        token_rejected = False
+                        beep_ok()
+                        show_both("Terhubung Web!", "Siap Scan RFID")
+                        time.sleep(1)
+                        return
+                elif status == 410:
+                    break  # Kode kedaluwarsa, buat kode baru
+            except Exception as e:
+                print("[PAIR] Poll:", e)
+            finally:
+                gc.collect()
 
 
 # ==============================================================================
@@ -280,6 +472,12 @@ def call_server(scan_uid=None):
         server_ok = False
         return False
 
+    server_url = get_server_url()
+    token = settings.get("token", "")
+    if not server_url or not token:
+        server_ok = False
+        return False
+
     body = {"mode": MODES[mode_idx], "ip": device_ip, "fw": FW_VERSION}
     if scan_uid:
         body["scan"] = {"uid": scan_uid}
@@ -288,9 +486,9 @@ def call_server(scan_uid=None):
     try:
         status, payload = http_client.request(
             "POST",
-            settings["server"] + "/api/rfid/device",
+            server_url + "/api/rfid/device",
             ujson.dumps(body),
-            {"Content-Type": "application/json", "Authorization": "Bearer " + settings["token"]},
+            {"Content-Type": "application/json", "Authorization": "Bearer " + token},
             HTTP_TIMEOUT_S,
         )
     except Exception as e:
@@ -305,7 +503,7 @@ def call_server(scan_uid=None):
         if not token_rejected:
             token_rejected = True
             beep_fail()
-            set_status("Token ditolak", "Setup ulang alat")
+            set_status("Token ditolak", "Reset: Pair Ulang")
         return False
     if status != 200:
         print("[ERR] Server HTTP", status, payload[:120])
@@ -362,33 +560,38 @@ def held_long(pin_obj):
     return False
 
 
-def open_setup(reason):
+def open_setup(reason, initial_error=""):
     beep(2500, 200)
-    setup_portal.run(config, show_both, reason)  # berakhir dengan machine.reset()
+    try:
+        setup_portal.run(config, show_both, reason, initial_error)  # berakhir dengan machine.reset()
+    except TypeError:
+        setup_portal.run(config, show_both, reason)
 
 
 # ==============================================================================
 # MAIN LOOP
 # ==============================================================================
 def main():
-    global mode_idx, mute_buzzer, last_uid, last_seen_ms
+    global mode_idx, mute_buzzer, last_uid, last_seen_ms, token_rejected
     global awaiting_uid, awaiting_since_ms, last_tap_ms, last_poll_ms, last_retry_ms
 
     show_both("SmartTool YPTI", "Init System...")
     beep_ok()
     time.sleep(0.8)
 
-    # Belum disetel, atau tombol Reconnect ditahan saat menyala -> WiFi setup
+    # Belum ada WiFi, atau tombol Reconnect ditahan saat menyala -> WiFi setup
     if not setup_portal.settings_ready(settings):
         open_setup("Belum disetel")
     if btn_reset.value() == 0 and held_long(btn_reset):
         open_setup("Diminta tombol")
 
     if not connect_wifi():
-        show_both("WiFi Gagal", settings.get("ssid", "")[:16])
+        show_both(last_wifi_lcd, settings.get("ssid", "")[:16])
         beep_fail()
         time.sleep(2)
-        open_setup("WiFi gagal")
+        open_setup(last_wifi_lcd, last_wifi_error)
+
+    ensure_server_and_token()
 
     show_both("Hubungi Server", "Mohon tunggu")
     if call_server():
@@ -425,12 +628,18 @@ def main():
             lcd_show(MODE_LABELS[MODES[mode_idx]], status_txt)
             oled_update(status_txt, "Tap Kartu...")
 
-        # 3. Tombol 3 (Pin 26): tekan = sambung ulang, tahan 3 detik = WiFi setup
+        # 3. Tombol 3 (Pin 26): tekan = sambung ulang / pair ulang bila token ditolak, tahan 3 detik = WiFi setup
         if pressed(btn_reset, "reset"):
             if held_long(btn_reset):
                 open_setup("Diminta tombol")
             beep(2500, 90)
-            connect_wifi()
+            if token_rejected:
+                settings["token"] = ""
+                setup_portal.save_settings(settings)
+                token_rejected = False
+                ensure_server_and_token()
+            else:
+                connect_wifi()
             if call_server():
                 set_status("Server OK", MODE_LABELS[MODES[mode_idx]])
             elif not token_rejected:

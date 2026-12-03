@@ -9,6 +9,14 @@ export function generateRfidDeviceToken(): string {
   return crypto.randomBytes(16).toString('hex');
 }
 
+export function generateRfidPairCode(): string {
+  return String(crypto.randomInt(100000, 1000000));
+}
+
+export function isUnpairedRfidDevice(device: { tokenHash: string; tokenHint: string }): boolean {
+  return device.tokenHint === '----' || device.tokenHash.startsWith('unpaired:');
+}
+
 /**
  * Respons JSON dengan Content-Length eksplisit. Klien HTTP MicroPython di ESP32 sederhana,
  * jadi body tidak boleh dikirim chunked dan tidak boleh di-cache.

@@ -1,13 +1,14 @@
 # ==============================================================================
 # KONFIGURASI SMARTTOOL-CHECK YPTI (LOLIN32 LITE + MFRC522)
 # ==============================================================================
-# WiFi pabrik, alamat server, dan token alat TIDAK diisi di sini.
-# Semuanya diisi lewat halaman setup alat:
+# WiFi pabrik, alamat server, dan token alat TIDAK wajib diisi manual di sini.
+# Semuanya bisa diisi lewat portal setup alat & pairing 6 digit:
 #   1. Alat memancarkan WiFi SETUP_AP_SSID (saat belum disetel, saat WiFi gagal,
 #      atau saat tombol Reconnect ditahan 3 detik).
 #   2. Sambungkan HP/laptop ke WiFi tersebut, halaman setup terbuka sendiri
-#      (atau buka http://192.168.4.1).
-#   3. Isi WiFi pabrik + alamat server + token dari menu Stasiun RFID di web.
+#      (atau buka http://192.168.4.1), lalu cukup pilih WiFi & isi sandinya.
+#   3. Jika DEFAULT_SERVER_URL sudah diisi, alat langsung menampilkan Kode 6 Digit
+#      di layar LCD untuk dimasukkan di menu Stasiun RFID pada web.
 # Hasilnya disimpan di file settings.json pada ESP32 (bukan di repo).
 
 DEVICE_ID = "ESP32-YPTI-01"

@@ -9,11 +9,17 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { SkeletonTable } from '@/components/ui/SkeletonTable';
 import { ResponsiveSelect, type ResponsiveSelectOption } from '@/components/ui/ResponsiveSelect';
 import { useBarcodeScanner } from '@/hooks/useBarcodeScanner';
-import { useRfidStation, type RfidStationDevice, type RfidStationStatus } from '@/hooks/useRfidStation';
+import {
+  useRfidStation,
+  type RfidPendingPair,
+  type RfidStationDevice,
+  type RfidStationStatus,
+} from '@/hooks/useRfidStation';
 import { invalidateDashboardSummaryCache } from '@/lib/dashboard-client';
 import {
   RFID_MODES,
   RFID_MODE_LABELS,
+  normalizeRfidPairCode,
   normalizeRfidUid,
   type RfidDeviceMessage,
   type RfidMode,
@@ -99,13 +105,51 @@ interface TapLogEntry {
   ok: boolean;
 }
 
+function buildEsp32ConfigPy(serverUrl: string): string {
+  const safeUrl = serverUrl.replace(/["\\]/g, '').trim().replace(/\/+$/, '');
+  return `# KONFIGURASI SMARTTOOL-CHECK YPTI (LOLIN32 LITE + MFRC522)
+DEVICE_ID = "ESP32-YPTI-01"
+
+SETUP_AP_SSID = "${DEVICE_SETUP_SSID}"
+SETUP_AP_PASSWORD = "${DEVICE_SETUP_PASSWORD}"
+SETUP_TIMEOUT_S = 600
+
+# Terisi otomatis saat diunduh dari halaman Stasiun RFID
+DEFAULT_SERVER_URL = "${safeUrl}"
+
+PIN_I2C_SDA = 19
+PIN_I2C_SCL = 23
+I2C_FREQ = 400000
+LCD_ADDR = 0x27
+
+PIN_SPI_SCK = 18
+PIN_SPI_MOSI = 13
+PIN_SPI_MISO = 12
+PIN_RFID_RST = 15
+PIN_RFID_CS = 5
+
+PIN_BTN_MODE = 14
+PIN_BTN_MUTE = 27
+PIN_BTN_RESET = 26
+
+PIN_BUZZER = 25
+`;
+}
+
 function describeDevice(
   status: RfidStationStatus,
-  device: RfidStationDevice | null
+  device: RfidStationDevice | null,
+  pendingPair: RfidPendingPair | null
 ): { label: string; className: string } {
   if (status === 'loading') return { label: 'Memeriksa...', className: 'text-slate-600' };
   if (status === 'error') return { label: 'Server tidak terjangkau', className: 'text-[#991B1B]' };
-  if (!device) return { label: 'Belum disiapkan', className: 'text-[#92400E]' };
+  if (pendingPair && !device?.online) {
+    return {
+      label: `Menunggu kode pairing${pendingPair.ip ? ` · ${pendingPair.ip}` : ''}`,
+      className: 'text-[#92400E]',
+    };
+  }
+  if (!device) return { label: 'Belum terhubung', className: 'text-[#92400E]' };
   if (!device.lastSeenAt) return { label: 'Belum pernah terhubung', className: 'text-[#92400E]' };
   if (!device.online) {
     return {
@@ -143,6 +187,9 @@ function RfidStation() {
   const { showToast } = useToast();
   const { confirm } = useConfirm();
 
+  const [pairCode, setPairCode] = useState('');
+  const [pairing, setPairing] = useState(false);
+  const [deviceLanIp, setDeviceLanIp] = useState('');
   const [newToken, setNewToken] = useState<{ token: string; serverUrl: string } | null>(null);
   const [generatingToken, setGeneratingToken] = useState(false);
   const [mode, setMode] = useState<RfidMode>('checkout');
@@ -323,7 +370,7 @@ function RfidStation() {
     [appendLog, replyToDevice, resetForms]
   );
 
-  const { status, errorText, device, send, refresh } = useRfidStation(handleScan);
+  const { status, errorText, device, pendingPair, send, refresh } = useRfidStation(handleScan);
 
   useEffect(() => {
     sendRef.current = send;
@@ -350,6 +397,61 @@ function RfidStation() {
     activeTapRef.current = null;
     setPending(null);
     setLookup(null);
+  };
+
+  const handlePairSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const code = normalizeRfidPairCode(pairCode);
+    if (!code) {
+      showToast('Masukkan 6 digit angka yang tampil di layar LCD alat.', 'error');
+      return;
+    }
+    setPairing(true);
+    try {
+      const res = await fetch('/api/rfid/station', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'PAIR', code }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(json.error || 'Gagal menghubungkan alat.', 'error');
+        return;
+      }
+      setPairCode('');
+      setNewToken(null);
+      showToast('Alat terhubung. Status akan berubah menjadi Online dalam beberapa detik.', 'success');
+      void refresh();
+    } catch {
+      showToast('Terjadi kesalahan jaringan.', 'error');
+    } finally {
+      setPairing(false);
+    }
+  };
+
+  const handleOpenDeviceLan = (e: React.FormEvent) => {
+    e.preventDefault();
+    const ip = deviceLanIp.trim();
+    if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) {
+      showToast('Masukkan alamat IP alat yang tampil di layar LCD, contoh: 192.168.1.25.', 'error');
+      return;
+    }
+    const targetUrl = `http://${ip}/?server=${encodeURIComponent(window.location.origin)}`;
+    window.open(targetUrl, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleDownloadConfig = () => {
+    const content = buildEsp32ConfigPy(window.location.origin);
+    const blob = new Blob([content], { type: 'text/x-python;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'config.py';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast('config.py siap pakai diunduh dengan alamat server ini.', 'success');
   };
 
   const handleGenerateToken = async () => {
@@ -594,7 +696,7 @@ function RfidStation() {
     [employees]
   );
 
-  const deviceInfo = describeDevice(status, device);
+  const deviceInfo = describeDevice(status, device, pendingPair);
   const isDeviceOnline = Boolean(device?.online);
 
   return (
@@ -754,8 +856,6 @@ function RfidStation() {
               <dd className={`font-semibold ${deviceInfo.className}`}>{deviceInfo.label}</dd>
               <dt className="text-slate-600">Mode alat</dt>
               <dd className="text-slate-900">{device?.mode ? RFID_MODE_LABELS[device.mode] : '-'}</dd>
-              <dt className="text-slate-600">Token</dt>
-              <dd className="font-mono text-slate-900">{device ? `....${device.tokenHint}` : 'Belum dibuat'}</dd>
               {device?.firmware && (
                 <>
                   <dt className="text-slate-600">Firmware</dt>
@@ -765,68 +865,134 @@ function RfidStation() {
             </dl>
             {errorText && <p className="text-[#991B1B]">{errorText}</p>}
 
-            <button
-              type="button"
-              onClick={() => void handleGenerateToken()}
-              disabled={generatingToken || status !== 'ready'}
-              className={device ? secondaryBtn : primaryBtn}
-            >
-              {generatingToken ? 'Membuat...' : device ? 'Ganti Token Alat' : 'Buat Token Alat'}
-            </button>
-
-            {newToken && (
-              <div className="pt-3 border-t border-slate-100 space-y-2">
-                <p className="font-semibold text-[#92400E]">
-                  Token hanya ditampilkan sekali. Masukkan ke halaman setup alat sebelum menutup halaman ini.
+            {/* Pairing utama lewat kode 6 digit di layar LCD alat */}
+            <form onSubmit={handlePairSubmit} className="pt-3 border-t border-slate-100 space-y-2">
+              <label htmlFor="rfid-pair-code" className={labelClass}>
+                Hubungkan Alat (Kode 6 Digit di Layar Alat)
+              </label>
+              {pendingPair && !isDeviceOnline && (
+                <p className="text-[12px] font-semibold text-[#1E40AF]">
+                  Alat terdeteksi di WiFi{pendingPair.ip ? ` (${pendingPair.ip})` : ''}. Masukkan 6 digit angka yang tampil di layar LCD.
                 </p>
-                <div>
-                  <div className="text-[11px] text-slate-600">Alamat Server</div>
-                  <div className="flex items-center gap-2">
-                    <code className="flex-1 min-w-0 break-all font-mono text-[12px] text-slate-900">
-                      {newToken.serverUrl}
-                    </code>
-                    <button
-                      type="button"
-                      onClick={() => void copyText(newToken.serverUrl, 'Alamat server')}
-                      className={secondaryBtn}
-                    >
-                      Salin
-                    </button>
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[11px] text-slate-600">Token Alat</div>
-                  <div className="flex items-center gap-2">
-                    <code className="flex-1 min-w-0 break-all font-mono text-[12px] text-slate-900">
-                      {newToken.token}
-                    </code>
-                    <button
-                      type="button"
-                      onClick={() => void copyText(newToken.token, 'Token alat')}
-                      className={secondaryBtn}
-                    >
-                      Salin
-                    </button>
-                  </div>
-                </div>
+              )}
+              <div className="flex gap-2">
+                <input
+                  id="rfid-pair-code"
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={pairCode}
+                  onChange={(e) => setPairCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="Contoh: 482910"
+                  className={`${inputClass} font-mono tracking-widest`}
+                  autoComplete="off"
+                />
+                <button type="submit" disabled={pairing || status !== 'ready'} className={primaryBtn}>
+                  {pairing ? 'Menghubungkan...' : 'Hubungkan'}
+                </button>
               </div>
-            )}
+            </form>
 
             <ol className="pt-3 border-t border-slate-100 list-decimal pl-4 space-y-1 text-[12px] text-slate-700 leading-relaxed">
-              <li>Tekan Buat Token Alat, lalu salin alamat server dan token.</li>
               <li>
-                Nyalakan alat. Bila belum disetel, alat memancarkan WiFi{' '}
+                Nyalakan alat. Sambungkan HP/laptop ke WiFi{' '}
                 <span className="font-mono font-semibold text-slate-900">{DEVICE_SETUP_SSID}</span> (sandi{' '}
-                <span className="font-mono font-semibold text-slate-900">{DEVICE_SETUP_PASSWORD}</span>). Untuk setel
-                ulang, tahan tombol Reconnect 3 detik.
+                <span className="font-mono font-semibold text-slate-900">{DEVICE_SETUP_PASSWORD}</span>), lalu buka{' '}
+                <span className="font-mono font-semibold text-slate-900">http://192.168.4.1</span>.{' '}
+                <span className="text-slate-600">(Setel ulang WiFi: tahan tombol Reconnect 3 detik.)</span>
               </li>
               <li>
-                Sambungkan HP/laptop ke WiFi tersebut. Halaman setup terbuka sendiri, atau buka{' '}
-                <span className="font-mono font-semibold text-slate-900">http://192.168.4.1</span>.
+                Pilih WiFi (2.4 GHz) dan isi sandinya, lalu Simpan. Gunakan tombol <strong>Scan Ulang</strong> bila WiFi baru saja dinyalakan.
               </li>
-              <li>Pilih WiFi pabrik (2.4 GHz), isi sandinya, tempel alamat server dan token, lalu Simpan.</li>
-              <li>Sambungkan kembali perangkat ini ke internet. Status alat di atas berubah menjadi Online.</li>
+              <li>
+                Sambungkan kembali perangkat ini ke internet, lalu masukkan <strong>kode 6 digit</strong> yang tampil di layar LCD alat pada kolom di atas.
+              </li>
             </ol>
+
+            {/* Jika layar alat menampilkan IP (DEFAULT_SERVER_URL belum terpasang di config.py) */}
+            <form onSubmit={handleOpenDeviceLan} className="pt-3 border-t border-slate-100 space-y-2">
+              <label htmlFor="rfid-lan-ip" className={labelClass}>
+                Layar Alat Menampilkan IP (Belum Tahu Server)?
+              </label>
+              <p className="text-[11px] text-slate-600 leading-relaxed">
+                Jika LCD menampilkan alamat IP (mis. 192.168.1.25), masukkan IP tersebut untuk mengirim alamat web ini ke alat, atau unduh <span className="font-mono">config.py</span> siap pakai.
+              </p>
+              <div className="flex gap-2">
+                <input
+                  id="rfid-lan-ip"
+                  type="text"
+                  value={deviceLanIp}
+                  onChange={(e) => setDeviceLanIp(e.target.value)}
+                  placeholder="192.168.1.25"
+                  className={`${inputClass} font-mono`}
+                  autoComplete="off"
+                />
+                <button type="submit" className={secondaryBtn}>
+                  Kirim Server
+                </button>
+              </div>
+              <button type="button" onClick={handleDownloadConfig} className={secondaryBtn}>
+                Unduh config.py Siap Pakai
+              </button>
+            </form>
+
+            {/* Opsi lanjutan: token manual */}
+            <details className="pt-3 border-t border-slate-100 space-y-2">
+              <summary className="text-xs font-semibold text-slate-700 cursor-pointer">
+                Opsi Lanjutan: Token Alat Manual {device ? `(....${device.tokenHint})` : ''}
+              </summary>
+              <div className="pt-2 space-y-2">
+                <p className="text-[11px] text-slate-600 leading-relaxed">
+                  Token adalah kunci autentikasi alat ke server dan otomatis terisi saat pairing 6 digit. Gunakan tombol ini hanya bila Anda ingin mengisi token secara manual.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void handleGenerateToken()}
+                  disabled={generatingToken || status !== 'ready'}
+                  className={secondaryBtn}
+                >
+                  {generatingToken ? 'Membuat...' : device ? 'Ganti Token Manual' : 'Buat Token Manual'}
+                </button>
+
+                {newToken && (
+                  <div className="pt-2 border-t border-slate-100 space-y-2">
+                    <p className="font-semibold text-[#92400E]">
+                      Token hanya ditampilkan sekali. Masukkan ke Pengaturan Lanjutan di setup alat sebelum menutup halaman ini.
+                    </p>
+                    <div>
+                      <div className="text-[11px] text-slate-600">Alamat Server</div>
+                      <div className="flex items-center gap-2">
+                        <code className="flex-1 min-w-0 break-all font-mono text-[12px] text-slate-900">
+                          {newToken.serverUrl}
+                        </code>
+                        <button
+                          type="button"
+                          onClick={() => void copyText(newToken.serverUrl, 'Alamat server')}
+                          className={secondaryBtn}
+                        >
+                          Salin
+                        </button>
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-slate-600">Token Alat</div>
+                      <div className="flex items-center gap-2">
+                        <code className="flex-1 min-w-0 break-all font-mono text-[12px] text-slate-900">
+                          {newToken.token}
+                        </code>
+                        <button
+                          type="button"
+                          onClick={() => void copyText(newToken.token, 'Token alat')}
+                          className={secondaryBtn}
+                        >
+                          Salin
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </details>
           </div>
 
           <form onSubmit={handleSimulate} className="px-4 sm:px-5 pb-5 pt-4 border-t border-slate-100 space-y-2">

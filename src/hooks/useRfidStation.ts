@@ -13,6 +13,11 @@ export interface RfidStationDevice {
   tokenHint: string;
 }
 
+export interface RfidPendingPair {
+  ip: string | null;
+  createdAt: string;
+}
+
 /** loading = belum ada respons pertama; ready = server terjangkau; error = gagal memuat (dicoba ulang otomatis). */
 export type RfidStationStatus = 'loading' | 'ready' | 'error';
 
@@ -21,6 +26,7 @@ const POLL_HIDDEN_MS = 5000;
 
 interface StationResponse {
   device: (Omit<RfidStationDevice, 'mode'> & { mode: string }) | null;
+  pendingPair: RfidPendingPair | null;
   scans: Array<{ id: number; uid: string; mode: string | null; deviceId: string }>;
   cursor: number;
   error?: string;
@@ -35,6 +41,7 @@ export function useRfidStation(onScan: (event: RfidScanEvent) => void) {
   const [status, setStatus] = useState<RfidStationStatus>('loading');
   const [errorText, setErrorText] = useState('');
   const [device, setDevice] = useState<RfidStationDevice | null>(null);
+  const [pendingPair, setPendingPair] = useState<RfidPendingPair | null>(null);
   const cursorRef = useRef<number | null>(null);
   const onScanRef = useRef(onScan);
 
@@ -57,6 +64,7 @@ export function useRfidStation(onScan: (event: RfidScanEvent) => void) {
       setErrorText('');
       const dev = json.device ?? null;
       setDevice(dev ? { ...dev, mode: isRfidMode(dev.mode) ? dev.mode : null } : null);
+      setPendingPair(json.pendingPair ?? null);
       // Cursor baru dipasang setelah alat ada, agar tap lama tidak diputar ulang saat halaman dibuka.
       if (dev && typeof json.cursor === 'number') {
         const hadCursor = cursorRef.current !== null;
@@ -105,5 +113,5 @@ export function useRfidStation(onScan: (event: RfidScanEvent) => void) {
     }
   }, []);
 
-  return { status, errorText, device, send, refresh: pollOnce };
+  return { status, errorText, device, pendingPair, send, refresh: pollOnce };
 }
