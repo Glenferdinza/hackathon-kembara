@@ -8,6 +8,7 @@ import {
   parseUserBarcodeNik,
   resolveEmployeeBarcode,
 } from '@/lib/user-barcode';
+import { parseItemImageInput } from '@/lib/item-image';
 import bcrypt from 'bcryptjs';
 
 export async function GET(request: Request) {
@@ -62,8 +63,9 @@ export async function GET(request: Request) {
                   : []),
               ],
             },
+            omit: { imageData: true },
             include: {
-              user: { select: { id: true, email: true, role: true, status: true } },
+              user: { select: { id: true, email: true, role: true, status: true, imageUpdatedAt: true } },
               loans: {
                 where: { status: { not: 'SELESAI' } },
                 include: {
@@ -162,13 +164,15 @@ export async function GET(request: Request) {
             department: true,
             shift: true,
             status: true,
+            imageUpdatedAt: true,
           },
           orderBy: isOperator ? { name: 'asc' } : { nik: 'asc' },
         })
       : await prisma.employee.findMany({
           where,
+          omit: { imageData: true },
           include: {
-            user: { select: { id: true, email: true, role: true, status: true } },
+            user: { select: { id: true, email: true, role: true, status: true, imageUpdatedAt: true } },
           },
           orderBy: { nik: 'asc' },
         });
@@ -206,6 +210,7 @@ export async function POST(request: Request) {
       phone,
       email,
       operatorPassword,
+      imageData,
     } = body;
 
     // 1. Aktivasi / Reset Akun Login Operator untuk Karyawan yang sudah ada (atomik dalam $transaction)
@@ -457,8 +462,16 @@ export async function POST(request: Request) {
       }
     }
 
+    const imageInput = parseItemImageInput(imageData);
+    if (imageInput.kind === 'invalid') {
+      return NextResponse.json({ error: imageInput.error }, { status: 400 });
+    }
+    const initialImageData = imageInput.kind === 'set' ? imageInput.dataUrl : null;
+    const initialImageAt = imageInput.kind === 'set' ? new Date() : null;
+
     const newEmp = await prisma.$transaction(async (tx) => {
       const emp = await tx.employee.create({
+        omit: { imageData: true },
         data: {
           nik: cleanNik,
           employeeCode: cleanEmployeeCode,
@@ -471,6 +484,8 @@ export async function POST(request: Request) {
           email: typeof email === 'string' && email.trim() ? email.trim() : null,
           status: 'AKTIF',
           cardVersion: 1,
+          imageData: initialImageData,
+          imageUpdatedAt: initialImageAt,
         },
       });
 
@@ -484,6 +499,8 @@ export async function POST(request: Request) {
           status: 'AKTIF',
           mustChangePassword: true,
           employeeId: emp.id,
+          imageData: initialImageData,
+          imageUpdatedAt: initialImageAt,
         },
       });
 
@@ -518,7 +535,12 @@ export async function PUT(request: Request) {
     const session = auth.session;
 
     const body = await request.json();
-    const { id, employeeCode, name, role, department, shift, phone, email, status } = body;
+    const { id, employeeCode, name, role, department, shift, phone, email, status, imageData } = body;
+
+    const imageInput = parseItemImageInput(imageData);
+    if (imageInput.kind === 'invalid') {
+      return NextResponse.json({ error: imageInput.error }, { status: 400 });
+    }
 
     if (typeof id !== 'string' || !id.trim()) {
       return NextResponse.json({ error: 'ID karyawan wajib disertakan.' }, { status: 400 });
@@ -602,8 +624,16 @@ export async function PUT(request: Request) {
         }
       }
 
+      const imagePatch =
+        imageInput.kind === 'set'
+          ? { imageData: imageInput.dataUrl, imageUpdatedAt: new Date() }
+          : imageInput.kind === 'remove'
+          ? { imageData: null, imageUpdatedAt: null }
+          : {};
+
       const updated = await tx.employee.update({
         where: { id: cleanId },
+        omit: { imageData: true },
         data: {
           ...(nextEmployeeCode !== undefined ? { employeeCode: nextEmployeeCode } : {}),
           ...(typeof name === 'string' ? { name: name.trim() } : {}),
@@ -613,8 +643,9 @@ export async function PUT(request: Request) {
           ...(phone !== undefined ? { phone: typeof phone === 'string' && phone.trim() ? phone.trim() : null } : {}),
           ...(email !== undefined ? { email: typeof email === 'string' && email.trim() ? email.trim() : null } : {}),
           ...(status ? { status } : {}),
+          ...imagePatch,
         },
-        include: { user: true },
+        include: { user: { select: { id: true, email: true, role: true, status: true, imageUpdatedAt: true } } },
       });
 
       if (updated.user && updated.user.role === 'OPERATOR') {
@@ -624,6 +655,7 @@ export async function PUT(request: Request) {
             name: updated.name,
             department: updated.department,
             ...(status ? { status: status === 'NONAKTIF' ? 'NONAKTIF' : 'AKTIF' } : {}),
+            ...imagePatch,
           },
         });
       }

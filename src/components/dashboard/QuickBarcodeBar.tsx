@@ -3,9 +3,11 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useToast } from '@/components/ui/Toast';
+import { UserAvatar } from '@/components/ui/UserAvatar';
 import { isUserBarcode, resolveEmployeeBarcode } from '@/lib/user-barcode';
 
 interface ScannedEmployeeData {
+  id?: string;
   name: string;
   nik: string;
   employeeCode?: string | null;
@@ -14,6 +16,7 @@ interface ScannedEmployeeData {
   department: string;
   shift?: string | null;
   status?: string;
+  imageUpdatedAt?: string | null;
   loans?: Array<unknown>;
 }
 
@@ -282,9 +285,16 @@ export function QuickBarcodeBar() {
           {result.type === 'EMPLOYEE' && (
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
               <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-full bg-slate-100 text-slate-800 font-semibold flex items-center justify-center shrink-0 text-xs">
-                  {result.data.name.charAt(0)}
-                </div>
+                <UserAvatar
+                  src={
+                    result.data.id && result.data.imageUpdatedAt
+                      ? `/api/employees/${encodeURIComponent(result.data.id)}/image?v=${encodeURIComponent(result.data.imageUpdatedAt)}`
+                      : null
+                  }
+                  name={result.data.name}
+                  sizeClass="w-9 h-9"
+                  textClass="text-xs"
+                />
                 <div>
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                     <span className="font-heading font-bold text-slate-900">{result.data.name}</span>

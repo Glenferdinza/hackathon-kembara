@@ -29,6 +29,7 @@ export interface ActiveUser {
   mustChangePassword?: boolean;
   employeeId?: string | null;
   employeeNik?: string | null;
+  avatarUpdatedAt?: string | null;
 }
 
 const isOperatorAllowedRoute = (path: string) =>
@@ -275,11 +276,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       >
         <Header
           onToggleSidebar={() => setDesktopSidebarOpen((prev) => !prev)}
+          userId={currentUser?.id}
           userName={currentUser?.name}
           userRole={currentUser?.role}
           userIdCode={currentUser?.email}
           userDepartment={currentUser?.department}
           employeeNik={currentUser?.employeeNik}
+          avatarUpdatedAt={currentUser?.avatarUpdatedAt}
           onUserUpdated={(nextUser) => {
             setCurrentUser(nextUser);
             try {

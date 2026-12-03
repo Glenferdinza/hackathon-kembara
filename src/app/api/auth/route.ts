@@ -129,6 +129,7 @@ export async function PATCH(request: Request) {
       name: body?.name,
       currentPassword: body?.currentPassword,
       newPassword: body?.newPassword,
+      imageData: body?.imageData,
     });
 
     if (!result.success) {

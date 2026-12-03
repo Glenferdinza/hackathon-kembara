@@ -20,6 +20,8 @@ model User {
   department             String?             @default("Tool Room & Warehouse")
   status                 String              @default("AKTIF") // AKTIF, NONAKTIF
   mustChangePassword     Boolean             @default(false)
+  imageData              String? // Foto profil akun (data URL JPEG terkompresi)
+  imageUpdatedAt         DateTime?
   employeeId             String?             @unique
   employee               Employee?           @relation(fields: [employeeId], references: [id], onDelete: SetNull)
   createdAt              DateTime            @default(now())
@@ -48,6 +50,8 @@ model Employee {
   status            String             @default("AKTIF")
   cardVersion       Int                @default(1)
   userBarcode       String?            @unique // Barcode 1D unik user e.g. USR-2600101 (tidak pernah bentrok dengan TOL-/INV-)
+  imageData         String? // Foto profil karyawan (data URL JPEG terkompresi)
+  imageUpdatedAt    DateTime?
   createdAt         DateTime           @default(now())
   updatedAt         DateTime           @updatedAt
   user              User?

@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowUpRight, RotateCcw, UserCheck, AlertTriangle } from 'lucide-react';
 import { ModalDialog } from '@/components/ui/ModalDialog';
+import { UserAvatar } from '@/components/ui/UserAvatar';
 import { resolveEmployeeBarcode } from '@/lib/user-barcode';
 
 interface ScannedLoanItem {
@@ -38,6 +39,7 @@ export interface ScannedEmployeeProfile {
   phone?: string | null;
   email?: string | null;
   status: string;
+  imageUpdatedAt?: string | null;
   loans?: ScannedActiveLoan[];
 }
 
@@ -190,9 +192,17 @@ export function UserScanQuickModal({ scannedCode, onClose }: UserScanQuickModalP
             <div className="space-y-4">
               {/* Profil Utama */}
               <div className="flex items-start gap-3">
-                <div className="w-12 h-12 rounded-full bg-slate-100 border border-slate-300 text-slate-800 font-bold text-base flex items-center justify-center shrink-0">
-                  {emp.name.charAt(0).toUpperCase()}
-                </div>
+                <UserAvatar
+                  src={
+                    emp.imageUpdatedAt
+                      ? `/api/employees/${encodeURIComponent(emp.id)}/image?v=${encodeURIComponent(emp.imageUpdatedAt)}`
+                      : null
+                  }
+                  name={emp.name}
+                  sizeClass="w-12 h-12"
+                  textClass="text-base font-bold"
+                  borderClass="border border-slate-300"
+                />
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="text-sm sm:text-base font-bold font-heading text-slate-900 truncate">

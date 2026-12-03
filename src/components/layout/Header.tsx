@@ -18,6 +18,8 @@ import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { PushNotificationControl } from '@/components/pwa/PushNotificationControl';
 import { ModalDialog } from '@/components/ui/ModalDialog';
 import { PasswordInput } from '@/components/ui/PasswordInput';
+import { ItemImageField } from '@/components/ui/ItemImageField';
+import { UserAvatar } from '@/components/ui/UserAvatar';
 import { unsubscribeCurrentPushDevice } from '@/lib/push-client';
 
 function buildNotifStorageKey(prefix: string, scopeKey?: string): string {
@@ -81,15 +83,18 @@ interface HeaderUserSummary {
   department: string;
   employeeId?: string | null;
   employeeNik?: string | null;
+  avatarUpdatedAt?: string | null;
 }
 
 interface HeaderProps {
   onToggleSidebar: () => void;
+  userId?: string;
   userName?: string;
   userRole?: string;
   userIdCode?: string;
   userDepartment?: string;
   employeeNik?: string | null;
+  avatarUpdatedAt?: string | null;
   onUserUpdated?: (user: HeaderUserSummary) => void;
 }
 
@@ -303,11 +308,13 @@ const MENU_SUGGESTIONS = [
 
 export function Header({
   onToggleSidebar,
+  userId,
   userName,
   userRole,
   userIdCode,
   userDepartment,
   employeeNik,
+  avatarUpdatedAt,
   onUserUpdated,
 }: HeaderProps) {
   const pathname = usePathname();
@@ -318,6 +325,7 @@ export function Header({
   const [showAccountMenu, setShowAccountMenu] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [profileName, setProfileName] = useState('');
+  const [avatarImageData, setAvatarImageData] = useState<string | null | undefined>(undefined);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -406,9 +414,15 @@ export function Header({
     };
   }, []);
 
+  const currentAvatarUrl =
+    avatarUpdatedAt && userId
+      ? `/api/auth/avatar?userId=${encodeURIComponent(userId)}&v=${encodeURIComponent(avatarUpdatedAt)}`
+      : null;
+
   const openProfileModal = () => {
     setShowAccountMenu(false);
     setProfileName(displayName);
+    setAvatarImageData(undefined);
     setCurrentPassword('');
     setNewPassword('');
     setConfirmPassword('');
@@ -423,6 +437,7 @@ export function Header({
     const trimmedName = profileName.trim();
     const wantsNameChange = effectiveRole !== 'OPERATOR' && trimmedName !== displayName;
     const wantsPasswordChange = newPassword.length > 0;
+    const wantsAvatarChange = avatarImageData !== undefined;
 
     if (effectiveRole !== 'OPERATOR' && trimmedName.length < 2) {
       setProfileError('Nama tampilan minimal terdiri dari 2 karakter.');
@@ -444,8 +459,8 @@ export function Header({
       }
     }
 
-    if (!wantsNameChange && !wantsPasswordChange) {
-      setProfileError('Belum ada perubahan nama atau kata sandi untuk disimpan.');
+    if (!wantsNameChange && !wantsPasswordChange && !wantsAvatarChange) {
+      setProfileError('Belum ada perubahan foto profil, nama, atau kata sandi untuk disimpan.');
       return;
     }
 
@@ -458,6 +473,7 @@ export function Header({
           name: wantsNameChange ? trimmedName : undefined,
           currentPassword: wantsPasswordChange ? currentPassword : undefined,
           newPassword: wantsPasswordChange ? newPassword : undefined,
+          imageData: wantsAvatarChange ? avatarImageData : undefined,
         }),
       });
       const json = await res.json();
@@ -1308,9 +1324,12 @@ export function Header({
             title={`${displayName} (${displayRole})`}
             className="flex items-center gap-2 py-1 px-1.5 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
           >
-            <div className="w-8 h-8 sm:w-8 sm:h-8 rounded-full bg-slate-100 text-slate-800 font-semibold text-[11px] flex items-center justify-center border border-slate-200/90 shrink-0">
-              {initials || 'AD'}
-            </div>
+            <UserAvatar
+              src={currentAvatarUrl}
+              name={displayName}
+              sizeClass="w-8 h-8"
+              textClass="text-[11px]"
+            />
             <div className="hidden sm:flex flex-col text-left">
               <span className="text-xs font-semibold text-slate-900 leading-tight">
                 {displayName}
@@ -1393,9 +1412,29 @@ export function Header({
                   ID Pengguna {employeeNik || userIdCode || '-'}
                 </div>
               </div>
-              <div className="w-9 h-9 rounded-md bg-slate-100 text-slate-800 font-semibold text-xs flex items-center justify-center border border-slate-200 shrink-0">
-                {initials || 'AD'}
-              </div>
+              <UserAvatar
+                src={currentAvatarUrl}
+                name={displayName}
+                sizeClass="w-9 h-9"
+                textClass="text-xs"
+                borderClass="border border-slate-200"
+              />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1.5">
+                Foto Profil
+              </label>
+              <ItemImageField
+                variant="avatar"
+                maxDim={512}
+                existingUrl={currentAvatarUrl}
+                value={avatarImageData}
+                onChange={setAvatarImageData}
+                onError={setProfileError}
+                fallbackInitials={initials || 'AD'}
+                helperText="PNG/JPG/WEBP, otomatis dikompres. Dapat diubah oleh Admin maupun Operator."
+              />
             </div>
 
             <div>

@@ -10,6 +10,8 @@ import { SkeletonTable } from '@/components/ui/SkeletonTable';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { RefreshButton } from '@/components/ui/RefreshButton';
 import { ModalDialog } from '@/components/ui/ModalDialog';
+import { ItemImageField } from '@/components/ui/ItemImageField';
+import { UserAvatar } from '@/components/ui/UserAvatar';
 import { Code128Svg } from '@/components/barcode/Code128Svg';
 import type { PrintableBarcodeItem } from '@/components/qr/QrStickerModal';
 import type { ImportSuccessResult } from '@/components/modals/ImportExcelModal';
@@ -43,11 +45,19 @@ interface Employee {
   email?: string;
   status: string;
   cardVersion: number;
+  imageUpdatedAt?: string | null;
   user?: {
     id: string;
     email: string;
     status: string;
+    imageUpdatedAt?: string | null;
   } | null;
+}
+
+function getEmployeeAvatarUrl(emp: Employee): string | null {
+  const ts = emp.imageUpdatedAt || emp.user?.imageUpdatedAt;
+  if (!ts) return null;
+  return `/api/employees/${encodeURIComponent(emp.id)}/image?v=${encodeURIComponent(String(ts))}`;
 }
 
 function toPrintableUserUnits(list: Employee[]): PrintableBarcodeItem[] {
@@ -92,6 +102,7 @@ export default function EmployeesPage() {
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [status, setStatus] = useState('AKTIF');
+  const [formImageData, setFormImageData] = useState<string | null | undefined>(undefined);
 
   const handleDeptChange = (newDept: string) => {
     setDepartment(newDept);
@@ -173,6 +184,7 @@ export default function EmployeesPage() {
     setShift('Shift 1 (Pagi)');
     setPhone('');
     setEmail('');
+    setFormImageData(undefined);
     setIsAddOpen(true);
   };
 
@@ -190,6 +202,7 @@ export default function EmployeesPage() {
     setPhone(emp.phone || '');
     setEmail(emp.email || '');
     setStatus(emp.status);
+    setFormImageData(undefined);
     setIsEditOpen(true);
   };
 
@@ -225,6 +238,7 @@ export default function EmployeesPage() {
           shift,
           phone,
           email,
+          imageData: formImageData,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -308,6 +322,7 @@ export default function EmployeesPage() {
           phone,
           email,
           status,
+          imageData: formImageData,
         }),
       });
       const data = await res.json();
@@ -516,22 +531,30 @@ export default function EmployeesPage() {
               {employees.map((emp) => (
                 <div key={emp.id} className="p-3.5 space-y-2.5 text-xs">
                   <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="font-mono font-bold text-slate-900 tabular-nums">
-                        {emp.nik}
-                        {emp.employeeCode && (
-                          <span className="ml-2 text-slate-600 font-medium">({emp.employeeCode})</span>
-                        )}
-                      </div>
-                      <div className="font-mono text-[11px] font-semibold text-[#1E40AF] tabular-nums mt-0.5">
-                        {resolveEmployeeBarcode(emp)}
-                      </div>
-                      <div className="text-[13px] font-bold text-slate-900 mt-0.5">{emp.name}</div>
-                      <div className="text-xs text-slate-600 mt-0.5">
-                        {emp.role || 'Operator CNC'} | {emp.department}
-                      </div>
-                      <div className="text-xs text-slate-600 mt-0.5 tabular-nums">
-                        {isMachineDept(emp.department) ? (emp.shift || 'Shift 1 (Pagi)') : 'Non-Shift (Jam Kantor)'} | WA {emp.phone || '-'}
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <UserAvatar
+                        src={getEmployeeAvatarUrl(emp)}
+                        name={emp.name}
+                        sizeClass="w-10 h-10"
+                        textClass="text-xs"
+                      />
+                      <div className="min-w-0">
+                        <div className="font-mono font-bold text-slate-900 tabular-nums">
+                          {emp.nik}
+                          {emp.employeeCode && (
+                            <span className="ml-2 text-slate-600 font-medium">({emp.employeeCode})</span>
+                          )}
+                        </div>
+                        <div className="font-mono text-[11px] font-semibold text-[#1E40AF] tabular-nums mt-0.5">
+                          {resolveEmployeeBarcode(emp)}
+                        </div>
+                        <div className="text-[13px] font-bold text-slate-900 mt-0.5">{emp.name}</div>
+                        <div className="text-xs text-slate-600 mt-0.5">
+                          {emp.role || 'Operator CNC'} | {emp.department}
+                        </div>
+                        <div className="text-xs text-slate-600 mt-0.5 tabular-nums">
+                          {isMachineDept(emp.department) ? (emp.shift || 'Shift 1 (Pagi)') : 'Non-Shift (Jam Kantor)'} | WA {emp.phone || '-'}
+                        </div>
                       </div>
                     </div>
                     <div className="text-right shrink-0">
@@ -629,7 +652,15 @@ export default function EmployeesPage() {
                         )}
                       </td>
                       <td className="py-2.5 px-3 font-medium text-slate-900 whitespace-nowrap">
-                        {emp.name}
+                        <div className="flex items-center gap-2.5">
+                          <UserAvatar
+                            src={getEmployeeAvatarUrl(emp)}
+                            name={emp.name}
+                            sizeClass="w-7 h-7"
+                            textClass="text-[10px]"
+                          />
+                          <span>{emp.name}</span>
+                        </div>
                       </td>
                       <td className="py-2.5 px-3 text-slate-700 whitespace-nowrap">
                         {emp.role || 'Operator CNC'}
@@ -781,6 +812,22 @@ export default function EmployeesPage() {
                 <span className="font-mono font-bold text-[#1E40AF] tabular-nums">
                   {nik.length === 7 ? `USR-${nik}` : 'USR-<7 digit NIK>'}
                 </span>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1.5">
+                  Foto Profil Karyawan
+                </label>
+                <ItemImageField
+                  variant="avatar"
+                  maxDim={512}
+                  existingUrl={null}
+                  value={formImageData}
+                  onChange={setFormImageData}
+                  onError={(msg) => showToast(msg, 'error')}
+                  fallbackInitials={name ? name.charAt(0).toUpperCase() : 'OP'}
+                  helperText="Opsional. Foto tampil pada profil header, Kartu ID, dan popup scan barcode."
+                />
               </div>
 
               <div>
@@ -953,6 +1000,22 @@ export default function EmployeesPage() {
               </div>
 
               <div>
+                <label className="block font-semibold text-slate-700 mb-1.5">
+                  Foto Profil Karyawan
+                </label>
+                <ItemImageField
+                  variant="avatar"
+                  maxDim={512}
+                  existingUrl={null}
+                  value={formImageData}
+                  onChange={setFormImageData}
+                  onError={(msg) => showToast(msg, 'error')}
+                  fallbackInitials={name ? name.charAt(0).toUpperCase() : 'OP'}
+                  helperText="Opsional. Foto tampil pada profil header, Kartu ID, dan popup scan barcode."
+                />
+              </div>
+
+              <div>
                 <label className="block font-semibold text-slate-700 mb-1">
                   Nama Lengkap *
                 </label>
@@ -1049,6 +1112,22 @@ export default function EmployeesPage() {
                 />
               </div>
 
+              <div className="pt-2">
+                <label className="block font-semibold text-slate-700 mb-1.5">
+                  Foto Profil Karyawan
+                </label>
+                <ItemImageField
+                  variant="avatar"
+                  maxDim={512}
+                  existingUrl={getEmployeeAvatarUrl(selectedEmp)}
+                  value={formImageData}
+                  onChange={setFormImageData}
+                  onError={(msg) => showToast(msg, 'error')}
+                  fallbackInitials={selectedEmp.name.charAt(0).toUpperCase()}
+                  helperText="Opsional. PNG/JPG/WEBP, otomatis disinkronkan dengan akun portal Operator."
+                />
+              </div>
+
               <div className="pt-3 border-t border-slate-200 flex items-center justify-end gap-2">
                 <button
                   type="button"
@@ -1105,9 +1184,15 @@ export default function EmployeesPage() {
                 </div>
 
                 {/* Photo & Identity */}
-                <div className="my-3">
-                  <div className="w-16 h-16 mx-auto rounded-full bg-slate-100 border-2 border-slate-300 flex items-center justify-center text-slate-700 font-bold text-lg mb-2">
-                    {selectedEmp.name.charAt(0)}
+                <div className="my-3 flex flex-col items-center">
+                  <div className="mb-2">
+                    <UserAvatar
+                      src={getEmployeeAvatarUrl(selectedEmp)}
+                      name={selectedEmp.name}
+                      sizeClass="w-16 h-16"
+                      textClass="text-lg font-bold"
+                      borderClass="border-2 border-slate-300"
+                    />
                   </div>
                   <h3 className="font-bold font-heading text-slate-900 text-sm">
                     {selectedEmp.name}

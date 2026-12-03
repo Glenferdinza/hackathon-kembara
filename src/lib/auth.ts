@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from './prisma';
 import bcrypt from 'bcryptjs';
 import { signSessionToken, verifySessionToken } from './session-token';
+import { parseItemImageInput } from './item-image';
 
 const SESSION_COOKIE = 'ypti_erp_session';
 const VALID_ROLES = new Set(['SUPER_ADMIN', 'ADMIN', 'OPERATOR']);
@@ -32,6 +33,7 @@ export interface AdminSession {
   mustChangePassword?: boolean;
   employeeId?: string | null;
   employeeNik?: string | null;
+  avatarUpdatedAt?: string | null;
   sv?: string;
 }
 
@@ -90,9 +92,10 @@ export async function getSession(): Promise<AdminSession | null> {
           department: true,
           status: true,
           mustChangePassword: true,
+          imageUpdatedAt: true,
           employeeId: true,
           employee: {
-            select: { id: true, nik: true, department: true, status: true },
+            select: { id: true, nik: true, department: true, status: true, imageUpdatedAt: true },
           },
         },
       });
@@ -134,6 +137,8 @@ export async function getSession(): Promise<AdminSession | null> {
       mustChangePassword: Boolean(dbUser.mustChangePassword),
       employeeId: dbUser.employeeId ?? dbUser.employee?.id ?? null,
       employeeNik: dbUser.employee?.nik ?? null,
+      avatarUpdatedAt:
+        (dbUser.imageUpdatedAt ?? dbUser.employee?.imageUpdatedAt)?.toISOString() ?? null,
       sv: expectedSv,
     };
   } catch {
@@ -193,7 +198,7 @@ export async function loginAdmin(
     where: { email: cleanUsername },
     include: {
       employee: {
-        select: { id: true, nik: true, department: true, status: true },
+        select: { id: true, nik: true, department: true, status: true, imageUpdatedAt: true },
       },
     },
   });
@@ -203,7 +208,7 @@ export async function loginAdmin(
       where: { email: cleanUsername.toUpperCase() },
       include: {
         employee: {
-          select: { id: true, nik: true, department: true, status: true },
+          select: { id: true, nik: true, department: true, status: true, imageUpdatedAt: true },
         },
       },
     });
@@ -214,7 +219,7 @@ export async function loginAdmin(
       where: { email: { equals: cleanUsername, mode: 'insensitive' } },
       include: {
         employee: {
-          select: { id: true, nik: true, department: true, status: true },
+          select: { id: true, nik: true, department: true, status: true, imageUpdatedAt: true },
         },
       },
     });
@@ -228,7 +233,7 @@ export async function loginAdmin(
         user: {
           include: {
             employee: {
-              select: { id: true, nik: true, department: true, status: true },
+              select: { id: true, nik: true, department: true, status: true, imageUpdatedAt: true },
             },
           },
         },
@@ -288,7 +293,7 @@ export async function loginAdmin(
         data: { email: pendingLegacyNikSyncEmp.nik },
         include: {
           employee: {
-            select: { id: true, nik: true, department: true, status: true },
+            select: { id: true, nik: true, department: true, status: true, imageUpdatedAt: true },
           },
         },
       })
@@ -315,6 +320,8 @@ export async function loginAdmin(
     mustChangePassword: Boolean(user.mustChangePassword),
     employeeId: user.employeeId ?? user.employee?.id ?? null,
     employeeNik: user.employee?.nik ?? null,
+    avatarUpdatedAt:
+      (user.imageUpdatedAt ?? user.employee?.imageUpdatedAt)?.toISOString() ?? null,
     sv,
   };
 
@@ -347,13 +354,23 @@ export async function loginAdmin(
 
 export async function updateOwnAccountProfile(
   userId: string,
-  payload: { name?: string; currentPassword?: string; newPassword?: string }
+  payload: {
+    name?: string;
+    currentPassword?: string;
+    newPassword?: string;
+    imageData?: string | null;
+  }
 ): Promise<{ success: boolean; error?: string; user?: AdminSession }> {
+  const imageInput = parseItemImageInput(payload.imageData);
+  if (imageInput.kind === 'invalid') {
+    return { success: false, error: imageInput.error };
+  }
+
   const dbUser = await prisma.user.findUnique({
     where: { id: userId },
     include: {
       employee: {
-        select: { id: true, nik: true, department: true },
+        select: { id: true, nik: true, department: true, imageUpdatedAt: true },
       },
     },
   });
@@ -362,7 +379,13 @@ export async function updateOwnAccountProfile(
     return { success: false, error: 'Akun pengguna tidak ditemukan atau berstatus nonaktif.' };
   }
 
-  const updateData: { name?: string; passwordHash?: string; mustChangePassword?: boolean } = {};
+  const updateData: {
+    name?: string;
+    passwordHash?: string;
+    mustChangePassword?: boolean;
+    imageData?: string | null;
+    imageUpdatedAt?: Date | null;
+  } = {};
   const trimmedName = typeof payload.name === 'string' ? payload.name.trim() : '';
   const currentPassword = typeof payload.currentPassword === 'string' ? payload.currentPassword : '';
   const newPassword = typeof payload.newPassword === 'string' ? payload.newPassword : '';
@@ -393,13 +416,34 @@ export async function updateOwnAccountProfile(
     updateData.mustChangePassword = false;
   }
 
-  if (Object.keys(updateData).length === 0) {
-    return { success: false, error: 'Tidak ada perubahan nama atau kata sandi untuk disimpan.' };
+  const now = new Date();
+  if (imageInput.kind === 'set') {
+    updateData.imageData = imageInput.dataUrl;
+    updateData.imageUpdatedAt = now;
+  } else if (imageInput.kind === 'remove') {
+    updateData.imageData = null;
+    updateData.imageUpdatedAt = null;
   }
 
-  const updated = await prisma.user.update({
-    where: { id: dbUser.id },
-    data: updateData,
+  if (Object.keys(updateData).length === 0) {
+    return { success: false, error: 'Tidak ada perubahan profil atau kata sandi untuk disimpan.' };
+  }
+
+  const updated = await prisma.$transaction(async (tx) => {
+    const savedUser = await tx.user.update({
+      where: { id: dbUser.id },
+      data: updateData,
+    });
+    if (dbUser.employeeId && imageInput.kind !== 'unchanged') {
+      await tx.employee.update({
+        where: { id: dbUser.employeeId },
+        data: {
+          imageData: imageInput.kind === 'set' ? imageInput.dataUrl : null,
+          imageUpdatedAt: imageInput.kind === 'set' ? now : null,
+        },
+      });
+    }
+    return savedUser;
   });
 
   const sv = await computeSessionVersion({
@@ -408,6 +452,11 @@ export async function updateOwnAccountProfile(
     status: updated.status,
     mustChangePassword: Boolean(updated.mustChangePassword),
   });
+
+  const effectiveAvatarDate =
+    imageInput.kind === 'unchanged'
+      ? updated.imageUpdatedAt ?? dbUser.employee?.imageUpdatedAt ?? null
+      : updated.imageUpdatedAt ?? null;
 
   const sessionData: AdminSession = {
     id: updated.id,
@@ -419,6 +468,7 @@ export async function updateOwnAccountProfile(
     mustChangePassword: Boolean(updated.mustChangePassword),
     employeeId: updated.employeeId ?? dbUser.employee?.id ?? null,
     employeeNik: dbUser.employee?.nik ?? null,
+    avatarUpdatedAt: effectiveAvatarDate ? effectiveAvatarDate.toISOString() : null,
     sv,
   };
 
@@ -442,11 +492,13 @@ export async function updateOwnAccountProfile(
         adminId: updated.id,
         adminName: updated.name,
         details: `Pengguna ${updated.name} (ID ${updated.email}) memperbarui ${
-          updateData.name && updateData.passwordHash
-            ? 'nama dan kata sandi'
-            : updateData.passwordHash
-            ? 'kata sandi'
-            : 'nama tampilan'
+          [
+            updateData.name ? 'nama tampilan' : '',
+            updateData.passwordHash ? 'kata sandi' : '',
+            imageInput.kind === 'set' ? 'foto profil' : imageInput.kind === 'remove' ? 'hapus foto profil' : '',
+          ]
+            .filter(Boolean)
+            .join(', ') || 'profil'
         } secara mandiri.`,
       },
     })
@@ -463,7 +515,7 @@ export async function changeMandatoryOperatorPassword(
     where: { id: userId },
     include: {
       employee: {
-        select: { id: true, nik: true, department: true },
+        select: { id: true, nik: true, department: true, imageUpdatedAt: true },
       },
     },
   });
@@ -537,6 +589,8 @@ export async function changeMandatoryOperatorPassword(
     mustChangePassword: false,
     employeeId: updated.employeeId ?? dbUser.employee?.id ?? null,
     employeeNik: dbUser.employee?.nik ?? null,
+    avatarUpdatedAt:
+      (updated.imageUpdatedAt ?? dbUser.employee?.imageUpdatedAt)?.toISOString() ?? null,
     sv,
   };
 

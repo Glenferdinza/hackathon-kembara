@@ -42,6 +42,8 @@ async function main() {
     },
   });
 
+  const validationPasswordHash = await bcrypt.hash('validasi123', salt);
+
   await prisma.user.createMany({
     data: [
       {
@@ -51,6 +53,15 @@ async function main() {
         role: 'ADMIN',
         department: 'Admin Tool Room & Gudang',
         status: 'AKTIF',
+      },
+      {
+        email: '90001',
+        name: 'Admin Validasi',
+        passwordHash: validationPasswordHash,
+        role: 'ADMIN',
+        department: 'QA & Validasi Sistem',
+        status: 'AKTIF',
+        mustChangePassword: false,
       },
     ],
   });
@@ -161,7 +172,34 @@ async function main() {
       employeeId: emp.id,
     })),
   });
-  console.log(`Created ${employees.length} Operator login accounts (password: operator123).`);
+
+  // 4C. Akun Khusus Validasi Operator (siap langsung pakai tanpa wajib ganti sandi perdana)
+  const valOperatorEmp = await prisma.employee.create({
+    data: {
+      nik: '2609901',
+      employeeCode: 'EMP-VAL01',
+      userBarcode: buildUserBarcode('2609901', 1),
+      name: 'Operator Validasi',
+      role: 'Operator CNC',
+      department: 'Machining CNC',
+      shift: 'Shift 1 (Pagi)',
+      phone: '6281200009901',
+      email: 'operator.validasi@ypti.co.id',
+    },
+  });
+  await prisma.user.create({
+    data: {
+      email: '2609901',
+      name: valOperatorEmp.name,
+      passwordHash: validationPasswordHash,
+      role: 'OPERATOR',
+      department: valOperatorEmp.department,
+      status: 'AKTIF',
+      mustChangePassword: false,
+      employeeId: valOperatorEmp.id,
+    },
+  });
+  console.log(`Created ${employees.length + 1} Operator login accounts.`);
 
   // 5. Read real data from Excel
   const excelPath = path.join(process.cwd(), 'SAMPEL_DATABASE_INVENTARIS_TOOLS.xlsx');
