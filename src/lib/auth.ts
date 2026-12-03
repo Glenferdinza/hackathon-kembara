@@ -266,11 +266,18 @@ export async function loginAdmin(
     return { success: false, error: genericAuthError };
   }
 
+  // Sandi sudah terverifikasi: aman memberi tahu tab login yang benar.
   if (loginScope === 'OPERATOR' && user.role !== 'OPERATOR') {
-    return { success: false, error: genericAuthError };
+    return {
+      success: false,
+      error: 'Akun ini adalah akun Admin. Silakan masuk melalui tab Admin Tool Room.',
+    };
   }
   if (loginScope === 'ADMIN' && user.role === 'OPERATOR') {
-    return { success: false, error: genericAuthError };
+    return {
+      success: false,
+      error: 'Akun ini adalah akun Operator. Silakan masuk melalui tab Portal Operator.',
+    };
   }
 
   // Jalankan penyelarasan ID NIK HANYA setelah verifikasi kata sandi sukses

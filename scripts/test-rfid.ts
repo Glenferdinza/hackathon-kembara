@@ -1,19 +1,15 @@
 import assert from 'node:assert/strict';
 import {
-  RFID_BROKER_PRESETS,
-  buildEsp32MqttConfigSnippet,
+  RFID_DEVICE_ONLINE_MS,
   buildRfidResponsePayload,
-  buildUniqueRfidTopics,
-  deriveDeviceBroker,
-  deriveRfidStatusTopic,
-  hasBrokerPlaceholder,
-  parseRfidStatusPayload,
   buildRfidSetModePayload,
+  isRfidDeviceOnline,
   isRfidMode,
-  isValidMqttTopic,
-  isValidMqttWsUrl,
+  isValidRfidDeviceToken,
   normalizeRfidUid,
+  parseRfidDevicePoll,
   parseRfidScanPayload,
+  sanitizeRfidDeviceMessage,
   toDeviceText,
 } from '../src/lib/rfid';
 
@@ -77,73 +73,53 @@ assert.ok(isRfidMode('checkout') && isRfidMode('checkin') && isRfidMode('registe
 assert.ok(!isRfidMode('CHECKOUT'));
 
 // ---------------------------------------------------------------------------
-// 4. Validasi konfigurasi broker & topic
+// 4. Body POST /api/rfid/device dari firmware (persis seperti ujson.dumps di main.py)
 // ---------------------------------------------------------------------------
-assert.ok(isValidMqttWsUrl('wss://broker.emqx.io:8084/mqtt'));
-assert.ok(isValidMqttWsUrl('ws://192.168.1.100:9001'));
-assert.ok(!isValidMqttWsUrl('http://broker.emqx.io'));
-assert.ok(!isValidMqttWsUrl('javascript:alert(1)'));
-assert.ok(!isValidMqttWsUrl('broker.emqx.io:8084'));
-assert.ok(isValidMqttTopic('ypti/rfid/scan'));
-assert.ok(!isValidMqttTopic('ypti/#'));
-assert.ok(!isValidMqttTopic('ypti/+/scan'));
-assert.ok(!isValidMqttTopic('  '));
-
-// ---------------------------------------------------------------------------
-// 5. Status alat, preset broker, dan potongan config.py untuk ESP32
-// ---------------------------------------------------------------------------
-assert.equal(deriveRfidStatusTopic('ypti/rfid/scan'), 'ypti/rfid/status');
-assert.equal(deriveRfidStatusTopic('pabrik/rfid'), 'pabrik/rfid/status');
 assert.deepEqual(
-  parseRfidStatusPayload('{"online":true,"device_id":"ESP32-YPTI-01","ip":"192.168.1.20","mode":"checkin"}'),
-  { online: true, deviceId: 'ESP32-YPTI-01', ip: '192.168.1.20', mode: 'checkin' }
+  parseRfidDevicePoll({ mode: 'checkout', ip: '192.168.1.20', fw: '2.0', scan: { uid: 'a3 4f 2b 11' } }),
+  { mode: 'checkout', ip: '192.168.1.20', firmware: '2.0', scanUid: 'A3 4F 2B 11' }
 );
-assert.deepEqual(parseRfidStatusPayload('{"online":false,"device_id":"ESP32-YPTI-01"}'), {
-  online: false,
-  deviceId: 'ESP32-YPTI-01',
-  ip: null,
+assert.deepEqual(parseRfidDevicePoll({ mode: 'checkin' }), { mode: 'checkin', ip: null, firmware: null, scanUid: null });
+assert.deepEqual(parseRfidDevicePoll({ mode: 'hack', ip: '<script>', fw: 'x;rm -rf' }), {
   mode: null,
+  ip: null,
+  firmware: 'xrm-rf',
+  scanUid: null,
 });
-assert.equal(parseRfidStatusPayload('online'), null);
-assert.equal(parseRfidStatusPayload('{"uid":"A3 4F 2B 11"}'), null);
+assert.equal(parseRfidDevicePoll({ scan: { uid: 'zz' } }), null, 'scan dengan UID rusak harus ditolak');
+assert.equal(parseRfidDevicePoll(null), null);
+assert.equal(parseRfidDevicePoll('text'), null);
 
-for (const preset of RFID_BROKER_PRESETS) {
-  assert.ok(isValidMqttWsUrl(preset.webUrl), `preset ${preset.id} harus URL ws/wss`);
-}
-assert.ok(hasBrokerPlaceholder('wss://ISI-CLUSTER.s1.eu.hivemq.cloud:8884/mqtt'));
-assert.ok(!hasBrokerPlaceholder('wss://broker.hivemq.com:8884/mqtt'));
-
-assert.deepEqual(deriveDeviceBroker('wss://broker.emqx.io:8084/mqtt'), { host: 'broker.emqx.io', port: 1883, ssl: false });
-assert.deepEqual(deriveDeviceBroker('wss://abc123.s1.eu.hivemq.cloud:8884/mqtt'), {
-  host: 'abc123.s1.eu.hivemq.cloud',
-  port: 8883,
-  ssl: true,
+// ---------------------------------------------------------------------------
+// 5. Pesan web -> alat (diantre lewat /api/rfid/station)
+// ---------------------------------------------------------------------------
+assert.deepEqual(sanitizeRfidDeviceMessage({ set_mode: 'register' }), { set_mode: 'register' });
+assert.equal(sanitizeRfidDeviceMessage({ set_mode: 'format' }), null);
+assert.deepEqual(
+  sanitizeRfidDeviceMessage({ uid: 'a34f2b11', ok: true, tool: 'TOL-001-U01', msg: 'Pengembalian Selesai', pending: true }),
+  { uid: 'A3 4F 2B 11', ok: true, tool: 'TOL-001-U01', msg: 'Pengembalian Sel', pending: true }
+);
+assert.deepEqual(sanitizeRfidDeviceMessage({ uid: 'A3 4F 2B 11', ok: false, msg: 'Belum Terdaftar', extra: 1 }), {
+  uid: 'A3 4F 2B 11',
+  ok: false,
+  tool: '',
+  msg: 'Belum Terdaftar',
 });
-assert.deepEqual(deriveDeviceBroker('ws://192.168.1.100:9001'), { host: '192.168.1.100', port: 1883, ssl: false });
-assert.equal(deriveDeviceBroker('http://broker.emqx.io'), null);
+assert.equal(sanitizeRfidDeviceMessage({ uid: 'A3 4F 2B 11', ok: 'yes' }), null);
+assert.equal(sanitizeRfidDeviceMessage({ uid: 'bad', ok: true }), null);
+assert.equal(sanitizeRfidDeviceMessage(null), null);
 
-const unique = buildUniqueRfidTopics('3FA9C1d2');
-assert.deepEqual(unique, { topicScan: 'ypti-3fa9c1/rfid/scan', topicResponse: 'ypti-3fa9c1/rfid/response' });
-assert.ok(isValidMqttTopic(unique.topicScan) && isValidMqttTopic(unique.topicResponse));
+// ---------------------------------------------------------------------------
+// 6. Token alat & status online
+// ---------------------------------------------------------------------------
+assert.ok(isValidRfidDeviceToken('0123456789abcdef0123456789abcdef'));
+assert.ok(!isValidRfidDeviceToken('0123456789ABCDEF0123456789ABCDEF'));
+assert.ok(!isValidRfidDeviceToken('short'));
+assert.ok(!isValidRfidDeviceToken(undefined));
+const now = Date.parse('2026-12-02T08:00:00Z');
+assert.ok(isRfidDeviceOnline(new Date(now - 1000), now));
+assert.ok(isRfidDeviceOnline(new Date(now - RFID_DEVICE_ONLINE_MS).toISOString(), now));
+assert.ok(!isRfidDeviceOnline(new Date(now - RFID_DEVICE_ONLINE_MS - 1), now));
+assert.ok(!isRfidDeviceOnline(null, now));
 
-const snippet = buildEsp32MqttConfigSnippet({
-  url: 'wss://abc123.s1.eu.hivemq.cloud:8884/mqtt',
-  topicScan: unique.topicScan,
-  topicResponse: unique.topicResponse,
-  username: 'ypti-alat',
-});
-assert.ok(snippet);
-assert.ok(snippet.includes('MQTT_BROKER = "abc123.s1.eu.hivemq.cloud"'));
-assert.ok(snippet.includes('MQTT_PORT = 8883') && snippet.includes('MQTT_SSL = True'));
-assert.ok(snippet.includes('MQTT_USER = "ypti-alat"') && snippet.includes('MQTT_PASS = "ISI_PASSWORD_BROKER"'));
-assert.ok(snippet.includes('MQTT_TOPIC_STATUS = b"ypti-3fa9c1/rfid/status"'));
-const publicSnippet = buildEsp32MqttConfigSnippet({
-  url: 'wss://broker.emqx.io:8084/mqtt',
-  topicScan: 'ypti/rfid/scan',
-  topicResponse: 'ypti/rfid/response',
-});
-assert.ok(publicSnippet?.includes('MQTT_USER = None') && publicSnippet.includes('MQTT_PASS = None'));
-assert.equal(buildEsp32MqttConfigSnippet({ url: 'ftp://x', topicScan: 'a', topicResponse: 'b' }), null);
-assert.equal(buildEsp32MqttConfigSnippet({ url: 'wss://x.io/mqtt', topicScan: 'a/#', topicResponse: 'b' }), null);
-
-console.log('PASS: RFID UID normalization, ESP32 MQTT payload contract, device status, broker presets, and config.py snippet.');
+console.log('PASS: RFID UID normalization, ESP32 HTTP device contract, web-to-device messages, and device token/online status.');

@@ -51,6 +51,7 @@ export async function proxy(request: NextRequest) {
     pathname === '/api/health' ||
     pathname === '/api/cron/overdue-push' ||
     pathname === '/api/tool-usage/telemetry' ||
+    pathname === '/api/rfid/device' ||
     pathname === '/api/download/desktop' ||
     isStaticAsset
   ) {

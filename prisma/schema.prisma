@@ -36,25 +36,25 @@ model User {
 // 2. EMPLOYEES / BORROWERS (MASTER DATA KARYAWAN & OPERATOR)
 // -------------------------------------------------------------
 model Employee {
-  id                String            @id @default(uuid())
-  nik               String            @unique // NIK KTP 16 digit angka e.g. 3404071504950001
-  employeeCode      String?           @unique // Kode badge/karyawan internal opsional e.g. EMP-0101
+  id                String             @id @default(uuid())
+  nik               String             @unique // NIK KTP 16 digit angka e.g. 3404071504950001
+  employeeCode      String?            @unique // Kode badge/karyawan internal opsional e.g. EMP-0101
   name              String
-  role              String?           @default("Operator CNC")
+  role              String?            @default("Operator CNC")
   department        String
-  shift             String?           @default("Shift 1 (Pagi)")
+  shift             String?            @default("Shift 1 (Pagi)")
   phone             String?
   email             String?
-  status            String            @default("AKTIF")
-  cardVersion       Int               @default(1)
-  createdAt         DateTime          @default(now())
-  updatedAt         DateTime          @updatedAt
+  status            String             @default("AKTIF")
+  cardVersion       Int                @default(1)
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
   user              User?
   loans             LoanTransaction[]
-  heldItems         LoanItem[]        @relation("CurrentHolder")
+  heldItems         LoanItem[]         @relation("CurrentHolder")
   loanRequests      LoanRequest[]
-  handoversSent     ShiftHandover[]   @relation("HandoverFrom")
-  handoversReceived ShiftHandover[]   @relation("HandoverTo")
+  handoversSent     ShiftHandover[]    @relation("HandoverFrom")
+  handoversReceived ShiftHandover[]    @relation("HandoverTo")
   usageLogs         ToolUsageLog[]
   returnRequests    ReturnRequest[]
   pushSubscriptions PushSubscription[]
@@ -114,7 +114,7 @@ model ToolUnit {
   toolId               String
   tool                 Tool            @relation(fields: [toolId], references: [id], onDelete: Cascade)
   unitCode             String          @unique // Contoh: TOL-001-U01
-  supplierCode         String?         // Kode unit bawaan supplier (opsional)
+  supplierCode         String? // Kode unit bawaan supplier (opsional)
   rfidUid              String?         @unique // UID tag RFID MFRC522 terpasang, format "A3 4F 2B 11"
   maxLifeMinutes       Int             @default(1200)
   usedLifeMinutes      Int             @default(0)
@@ -158,7 +158,7 @@ model ToolUsageLog {
   isUnused            Boolean            @default(false)
   trackingSource      String             @default("MANUAL") // MANUAL, DASHCAM
   externalEventId     String?            @unique
-  actionType          String             // HANDOVER, RETURN, RESHARPEN, ADJUSTMENT, DASHCAM_TELEMETRY
+  actionType          String // HANDOVER, RETURN, RESHARPEN, ADJUSTMENT, DASHCAM_TELEMETRY
   notes               String?
   createdAt           DateTime           @default(now())
 
@@ -228,13 +228,13 @@ model LoanRequestItem {
   id              String      @id @default(uuid())
   loanRequestId   String
   loanRequest     LoanRequest @relation(fields: [loanRequestId], references: [id], onDelete: Cascade)
-  itemType        String      // TOOL | INVENTORY
+  itemType        String // TOOL | INVENTORY
   toolId          String?
   tool            Tool?       @relation(fields: [toolId], references: [id])
   inventoryId     String?
   inventory       Inventory?  @relation(fields: [inventoryId], references: [id])
   requestedQty    Int         @default(1)
-  assignedUnitIds String?     // JSON array string of ToolUnit IDs yang discan Admin
+  assignedUnitIds String? // JSON array string of ToolUnit IDs yang discan Admin
   createdAt       DateTime    @default(now())
 }
 
@@ -272,7 +272,7 @@ model LoanItem {
   id                String          @id @default(uuid())
   loanTransactionId String
   loanTransaction   LoanTransaction @relation(fields: [loanTransactionId], references: [id], onDelete: Cascade)
-  itemType          String          // TOOL or INVENTORY
+  itemType          String // TOOL or INVENTORY
   toolId            String?
   tool              Tool?           @relation(fields: [toolId], references: [id])
   toolUnitId        String?
@@ -314,7 +314,7 @@ model ShiftHandover {
   isUnused          Boolean         @default(false)
   trackingSource    String          @default("MANUAL") // MANUAL, DASHCAM
   externalEventId   String?
-  proofImageData    String?         // Foto bukti opsional (terkompresi ringan)
+  proofImageData    String? // Foto bukti opsional (terkompresi ringan)
   conditionNotes    String?
   status            String          @default("PENDING") // PENDING, ACCEPTED, REJECTED, CANCELLED
   respondedAt       DateTime?
@@ -400,7 +400,7 @@ model Notification {
   title      String
   message    String
   type       String   @default("INFO") // WARNING, OVERDUE, STOCK, INFO, HANDOVER, REQUEST, TOOL_LIFE
-  targetRole String?  // ADMIN, OPERATOR, ALL
+  targetRole String? // ADMIN, OPERATOR, ALL
   employeeId String?
   isRead     Boolean  @default(false)
   link       String?
@@ -432,7 +432,7 @@ model PushSubscription {
   user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   employeeId   String?
   employee     Employee? @relation(fields: [employeeId], references: [id], onDelete: SetNull)
-  role         String    // SUPER_ADMIN, ADMIN, OPERATOR
+  role         String // SUPER_ADMIN, ADMIN, OPERATOR
   endpoint     String    @unique
   p256dh       String
   auth         String
@@ -444,4 +444,34 @@ model PushSubscription {
   @@index([userId])
   @@index([employeeId])
   @@index([role])
+}
+
+// -------------------------------------------------------------
+// 12. STASIUN RFID ESP32 (HTTP LANGSUNG KE API, TANPA BROKER MQTT)
+// -------------------------------------------------------------
+model RfidDevice {
+  id         String        @id @default(uuid())
+  deviceId   String        @unique // Contoh: ESP32-YPTI-01
+  tokenHash  String        @unique // SHA-256 token alat; token asli hanya ditampilkan sekali
+  tokenHint  String // 4 karakter terakhir token untuk identifikasi di UI
+  mode       String        @default("checkout") // checkout, checkin, register
+  ip         String?
+  firmware   String?
+  lastSeenAt DateTime?
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+  messages   RfidMessage[]
+}
+
+model RfidMessage {
+  id          Int        @id @default(autoincrement())
+  deviceId    String
+  device      RfidDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  direction   String // TO_WEB (tap dari alat) | TO_DEVICE (balasan/perintah web)
+  payload     String
+  deliveredAt DateTime?
+  createdAt   DateTime   @default(now())
+
+  @@index([deviceId, direction, id])
+  @@index([createdAt])
 }

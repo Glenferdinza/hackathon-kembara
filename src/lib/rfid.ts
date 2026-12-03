@@ -1,11 +1,13 @@
 /**
  * Utilitas murni (tanpa I/O) untuk integrasi alat RFID SmartTool-Check
- * (ESP32 Lolin32 Lite + MFRC522) yang berkomunikasi lewat MQTT.
+ * (ESP32 Lolin32 Lite + MFRC522) yang berkomunikasi langsung lewat HTTPS ke API web.
  *
- * Kontrak payload mengikuti firmware `hardware/rfid-esp32/main.py`:
- * - ESP32 -> Web (topic scan):     {"uid":"A3 4F 2B 11","mode":"checkout","device_id":"ESP32-YPTI-01"}
- * - Web -> ESP32 (topic response): {"uid":"A3 4F 2B 11","ok":true,"tool":"TOL-001-U01","msg":"Pinjam OK"}
- *                                  atau {"set_mode":"checkin"}
+ * Kontrak mengikuti firmware `hardware/rfid-esp32/main.py`:
+ * - ESP32 -> POST /api/rfid/device (Bearer token alat):
+ *     {"mode":"checkout","ip":"192.168.1.20","fw":"2.0","scan":{"uid":"A3 4F 2B 11"}}
+ *   Balasan: {"ok":true,"messages":[ <pesan untuk alat> ]}
+ * - Pesan untuk alat (diantre web lewat /api/rfid/station):
+ *     {"uid":"A3 4F 2B 11","ok":true,"tool":"TOL-001-U01","msg":"Pinjam OK"}  atau  {"set_mode":"checkin"}
  */
 
 export const RFID_MODES = ['checkout', 'checkin', 'register'] as const;
@@ -17,10 +19,14 @@ export const RFID_MODE_LABELS: Record<RfidMode, string> = {
   register: 'Daftarkan Tag',
 };
 
-export const DEFAULT_RFID_MQTT_URL =
-  process.env.NEXT_PUBLIC_RFID_MQTT_URL?.trim() || 'wss://broker.emqx.io:8084/mqtt';
-export const DEFAULT_RFID_TOPIC_SCAN = 'ypti/rfid/scan';
-export const DEFAULT_RFID_TOPIC_RESPONSE = 'ypti/rfid/response';
+/** Satu stasiun RFID per instalasi. */
+export const RFID_DEVICE_ID = 'ESP32-YPTI-01';
+
+/** Alat dianggap online bila menghubungi server dalam rentang ini (alat polling tiap 1-3 detik). */
+export const RFID_DEVICE_ONLINE_MS = 20_000;
+
+/** Tap yang lebih tua dari ini tidak lagi ditampilkan ke halaman web (mis. halaman baru dibuka). */
+export const RFID_SCAN_MAX_AGE_MS = 60_000;
 
 /** Panjang baris LCD 16x2 & OLED pada alat. */
 export const RFID_DEVICE_TEXT_MAX = 16;
@@ -108,150 +114,62 @@ export function buildRfidSetModePayload(mode: RfidMode): string {
   return JSON.stringify({ set_mode: mode });
 }
 
-/** Hanya izinkan URL broker WebSocket (ws/wss) agar tidak ada skema lain yang disuntikkan. */
-export function isValidMqttWsUrl(url: string): boolean {
-  try {
-    const parsed = new URL(url);
-    return parsed.protocol === 'ws:' || parsed.protocol === 'wss:';
-  } catch {
-    return false;
-  }
-}
-
-/** Topic MQTT tidak boleh kosong, wildcard, atau karakter NUL. */
-export function isValidMqttTopic(topic: string): boolean {
-  const t = topic.trim();
-  return t.length > 0 && t.length <= 128 && !/[#+\u0000]/.test(t);
-}
+export type RfidDeviceMessage =
+  | { uid: string; ok: boolean; tool: string; msg: string; pending?: true }
+  | { set_mode: RfidMode };
 
 /**
- * Topic status alat diturunkan dari topic scan agar cukup satu prefix yang dikonfigurasi:
- * "ypti/rfid/scan" -> "ypti/rfid/status". Firmware memakai aturan yang sama.
+ * Memvalidasi pesan web -> alat sebelum diantre. Hanya dua bentuk yang diterima
+ * (balasan tap atau ganti mode); teks dipotong ke 16 kolom ASCII LCD.
  */
-export function deriveRfidStatusTopic(topicScan: string): string {
-  const t = topicScan.trim();
-  return t.endsWith('/scan') ? `${t.slice(0, -'/scan'.length)}/status` : `${t}/status`;
+export function sanitizeRfidDeviceMessage(raw: unknown): RfidDeviceMessage | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const data = raw as Record<string, unknown>;
+  if ('set_mode' in data) {
+    return isRfidMode(data.set_mode) ? { set_mode: data.set_mode } : null;
+  }
+  const uid = normalizeRfidUid(data.uid);
+  if (!uid || typeof data.ok !== 'boolean') return null;
+  return JSON.parse(
+    buildRfidResponsePayload({
+      uid,
+      ok: data.ok,
+      tool: typeof data.tool === 'string' ? data.tool : '',
+      msg: typeof data.msg === 'string' ? data.msg : '',
+      pending: data.pending === true,
+    })
+  ) as RfidDeviceMessage;
 }
 
-export interface RfidDeviceStatus {
-  online: boolean;
-  deviceId: string | null;
-  ip: string | null;
+export interface RfidDevicePoll {
   mode: RfidMode | null;
+  ip: string | null;
+  firmware: string | null;
+  scanUid: string | null;
 }
 
-/** Mengurai pesan status alat (`online` saat terhubung, Last Will `offline` saat putus). */
-export function parseRfidStatusPayload(raw: string): RfidDeviceStatus | null {
-  const text = raw.trim();
-  if (!text.startsWith('{')) return null;
-  try {
-    const data = JSON.parse(text) as Record<string, unknown>;
-    if (typeof data.online !== 'boolean') return null;
-    return {
-      online: data.online,
-      deviceId: typeof data.device_id === 'string' ? data.device_id.slice(0, 64) : null,
-      ip: typeof data.ip === 'string' ? data.ip.slice(0, 64) : null,
-      mode: isRfidMode(data.mode) ? data.mode : null,
-    };
-  } catch {
-    return null;
+/** Mengurai body POST dari alat. `scan` opsional; tanpa `scan` berarti heartbeat/polling biasa. */
+export function parseRfidDevicePoll(raw: unknown): RfidDevicePoll | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const data = raw as Record<string, unknown>;
+  let scanUid: string | null = null;
+  if (data.scan !== undefined && data.scan !== null) {
+    const scan = data.scan as Record<string, unknown>;
+    scanUid = normalizeRfidUid(typeof scan === 'object' ? scan.uid : null);
+    if (!scanUid) return null;
   }
+  const ip = typeof data.ip === 'string' && /^[0-9.]{7,15}$/.test(data.ip) ? data.ip : null;
+  const firmware = typeof data.fw === 'string' ? data.fw.replace(/[^\w.\-]/g, '').slice(0, 16) || null : null;
+  return { mode: isRfidMode(data.mode) ? data.mode : null, ip, firmware, scanUid };
 }
 
-export interface RfidBrokerPreset {
-  id: string;
-  label: string;
-  /** URL MQTT-over-WebSocket untuk browser. `ISI-...` wajib diganti pengguna. */
-  webUrl: string;
-  note: string;
+export function isRfidDeviceOnline(lastSeenAt: Date | string | null | undefined, now = Date.now()): boolean {
+  if (!lastSeenAt) return false;
+  const t = new Date(lastSeenAt).getTime();
+  return Number.isFinite(t) && now - t <= RFID_DEVICE_ONLINE_MS;
 }
 
-export const RFID_BROKER_PRESETS: readonly RfidBrokerPreset[] = [
-  {
-    id: 'emqx-public',
-    label: 'EMQX Publik (uji coba)',
-    webUrl: 'wss://broker.emqx.io:8084/mqtt',
-    note: 'Tanpa akun. Siapa pun dapat membaca topic yang sama, jadi gunakan topic unik.',
-  },
-  {
-    id: 'hivemq-public',
-    label: 'HiveMQ Publik (uji coba)',
-    webUrl: 'wss://broker.hivemq.com:8884/mqtt',
-    note: 'Tanpa akun. Siapa pun dapat membaca topic yang sama, jadi gunakan topic unik.',
-  },
-  {
-    id: 'hivemq-cloud',
-    label: 'HiveMQ Cloud (akun sendiri)',
-    webUrl: 'wss://ISI-CLUSTER.s1.eu.hivemq.cloud:8884/mqtt',
-    note: 'Gratis dan privat. Ganti ISI-CLUSTER dengan alamat cluster, lalu isi username dan password broker.',
-  },
-  {
-    id: 'mosquitto-lan',
-    label: 'Mosquitto Server Pabrik (LAN)',
-    webUrl: 'ws://ISI-IP-SERVER:9001',
-    note: 'Untuk produksi. Alamat ws:// harus didaftarkan lewat NEXT_PUBLIC_RFID_MQTT_URL saat build.',
-  },
-];
-
-/** Bagian URL yang masih berupa placeholder preset (`ISI-...`) belum boleh dipakai untuk konek. */
-export function hasBrokerPlaceholder(url: string): boolean {
-  return /ISI-/i.test(url);
-}
-
-export interface RfidDeviceBroker {
-  host: string;
-  port: number;
-  ssl: boolean;
-}
-
-/**
- * Menurunkan alamat broker TCP untuk ESP32 dari URL WebSocket browser.
- * HiveMQ Cloud mewajibkan TLS (8883); broker lain memakai port MQTT standar 1883 tanpa TLS.
- */
-export function deriveDeviceBroker(webUrl: string): RfidDeviceBroker | null {
-  if (!isValidMqttWsUrl(webUrl)) return null;
-  const host = new URL(webUrl).hostname;
-  if (!host) return null;
-  if (/\.hivemq\.cloud$/i.test(host)) return { host, port: 8883, ssl: true };
-  return { host, port: 1883, ssl: false };
-}
-
-/** Topic unik acak, mis. "ypti-3fa9c1/rfid/scan", agar tidak bertabrakan di broker publik. */
-export function buildUniqueRfidTopics(randomHex: string): { topicScan: string; topicResponse: string } {
-  const suffix = randomHex.toLowerCase().replace(/[^0-9a-f]/g, '').slice(0, 6) || '000000';
-  return {
-    topicScan: `ypti-${suffix}/rfid/scan`,
-    topicResponse: `ypti-${suffix}/rfid/response`,
-  };
-}
-
-function pyString(value: string): string {
-  return JSON.stringify(value);
-}
-
-/**
- * Membuat potongan `config.py` bagian MQTT yang cocok dengan pengaturan web, untuk disalin
- * pemegang alat. Password broker sengaja tidak pernah disisipkan.
- */
-export function buildEsp32MqttConfigSnippet(params: {
-  url: string;
-  topicScan: string;
-  topicResponse: string;
-  username?: string;
-}): string | null {
-  const broker = deriveDeviceBroker(params.url);
-  if (!broker || !isValidMqttTopic(params.topicScan) || !isValidMqttTopic(params.topicResponse)) return null;
-  const user = params.username?.trim();
-  const scan = params.topicScan.trim();
-  return [
-    `MQTT_BROKER = ${pyString(broker.host)}`,
-    `MQTT_PORT = ${broker.port}`,
-    `MQTT_SSL = ${broker.ssl ? 'True' : 'False'}`,
-    `MQTT_USER = ${user ? pyString(user) : 'None'}`,
-    `MQTT_PASS = ${user ? '"ISI_PASSWORD_BROKER"' : 'None'}`,
-    '',
-    `MQTT_TOPIC_SCAN = b${pyString(scan)}`,
-    `MQTT_TOPIC_RESP = b${pyString(params.topicResponse.trim())}`,
-    `MQTT_TOPIC_STATUS = b${pyString(deriveRfidStatusTopic(scan))}`,
-  ].join('\n');
+/** Token alat: 32 karakter heksadesimal huruf kecil (128 bit). */
+export function isValidRfidDeviceToken(token: unknown): token is string {
+  return typeof token === 'string' && /^[0-9a-f]{32}$/.test(token);
 }

@@ -9,31 +9,20 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { SkeletonTable } from '@/components/ui/SkeletonTable';
 import { ResponsiveSelect, type ResponsiveSelectOption } from '@/components/ui/ResponsiveSelect';
 import { useBarcodeScanner } from '@/hooks/useBarcodeScanner';
-import {
-  useRfidMqtt,
-  type RfidDeviceState,
-  type RfidMqttConfig,
-  type RfidMqttStatus,
-} from '@/hooks/useRfidMqtt';
+import { useRfidStation, type RfidStationDevice, type RfidStationStatus } from '@/hooks/useRfidStation';
 import { invalidateDashboardSummaryCache } from '@/lib/dashboard-client';
 import {
-  DEFAULT_RFID_MQTT_URL,
-  DEFAULT_RFID_TOPIC_RESPONSE,
-  DEFAULT_RFID_TOPIC_SCAN,
-  RFID_BROKER_PRESETS,
   RFID_MODES,
   RFID_MODE_LABELS,
-  buildEsp32MqttConfigSnippet,
-  buildRfidResponsePayload,
-  buildUniqueRfidTopics,
-  hasBrokerPlaceholder,
-  buildRfidSetModePayload,
   normalizeRfidUid,
+  type RfidDeviceMessage,
   type RfidMode,
   type RfidScanEvent,
 } from '@/lib/rfid';
 
-const CONFIG_STORAGE_KEY = 'ypti_rfid_mqtt_config';
+/** Nama & sandi WiFi setup yang dipancarkan alat (harus sama dengan config.py firmware). */
+const DEVICE_SETUP_SSID = 'YPTI-RFID-SETUP';
+const DEVICE_SETUP_PASSWORD = 'ypti1234';
 const RETURN_CONDITIONS = [
   { value: 'BAIK', label: 'Baik' },
   { value: 'PERLU_ASAH', label: 'Perlu Asah' },
@@ -110,62 +99,22 @@ interface TapLogEntry {
   ok: boolean;
 }
 
-function readStoredConfig(): RfidMqttConfig {
-  const fallback: RfidMqttConfig = {
-    url: DEFAULT_RFID_MQTT_URL,
-    topicScan: DEFAULT_RFID_TOPIC_SCAN,
-    topicResponse: DEFAULT_RFID_TOPIC_RESPONSE,
-    username: '',
-  };
-  if (typeof window === 'undefined') return fallback;
-  try {
-    const raw = window.localStorage.getItem(CONFIG_STORAGE_KEY);
-    if (!raw) return fallback;
-    const parsed = JSON.parse(raw) as Partial<RfidMqttConfig>;
-    return {
-      url: typeof parsed.url === 'string' && parsed.url ? parsed.url : fallback.url,
-      topicScan: typeof parsed.topicScan === 'string' && parsed.topicScan ? parsed.topicScan : fallback.topicScan,
-      topicResponse:
-        typeof parsed.topicResponse === 'string' && parsed.topicResponse
-          ? parsed.topicResponse
-          : fallback.topicResponse,
-      username: typeof parsed.username === 'string' ? parsed.username : '',
-    };
-  } catch {
-    return fallback;
-  }
-}
-
-function findPresetId(url: string): string {
-  const exact = RFID_BROKER_PRESETS.find((p) => p.webUrl === url);
-  if (exact) return exact.id;
-  try {
-    const { hostname, protocol } = new URL(url);
-    if (/\.hivemq\.cloud$/i.test(hostname)) return 'hivemq-cloud';
-    if (protocol === 'ws:' && !/emqx|hivemq/i.test(hostname)) return 'mosquitto-lan';
-  } catch {
-    // URL belum lengkap saat diketik
-  }
-  return 'custom';
-}
-
 function describeDevice(
-  brokerConnected: boolean,
-  device: RfidDeviceState | null
+  status: RfidStationStatus,
+  device: RfidStationDevice | null
 ): { label: string; className: string } {
-  if (!brokerConnected) return { label: 'Belum terhubung ke broker', className: 'text-slate-600' };
-  if (!device) return { label: 'Belum terdeteksi', className: 'text-[#92400E]' };
+  if (status === 'loading') return { label: 'Memeriksa...', className: 'text-slate-600' };
+  if (status === 'error') return { label: 'Server tidak terjangkau', className: 'text-[#991B1B]' };
+  if (!device) return { label: 'Belum disiapkan', className: 'text-[#92400E]' };
+  if (!device.lastSeenAt) return { label: 'Belum pernah terhubung', className: 'text-[#92400E]' };
   if (!device.online) {
-    return { label: `Offline${device.deviceId ? ` (${device.deviceId})` : ''}`, className: 'text-[#991B1B]' };
+    return {
+      label: `Offline · terakhir ${new Date(device.lastSeenAt).toLocaleTimeString('id-ID')}`,
+      className: 'text-[#991B1B]',
+    };
   }
   const parts = [device.deviceId, device.ip].filter(Boolean).join(' · ');
   return { label: `Online${parts ? ` · ${parts}` : ''}`, className: 'text-[#1E40AF]' };
-}
-
-function randomHex(bytes: number): string {
-  const buf = new Uint8Array(bytes);
-  window.crypto.getRandomValues(buf);
-  return Array.from(buf, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 function toLocalDateTimeInput(date: Date): string {
@@ -174,14 +123,6 @@ function toLocalDateTimeInput(date: Date): string {
     date.getMinutes()
   )}`;
 }
-
-const STATUS_TEXT: Record<RfidMqttStatus, { label: string; className: string }> = {
-  idle: { label: 'Belum terhubung', className: 'text-slate-600' },
-  connecting: { label: 'Menghubungkan...', className: 'text-slate-700' },
-  connected: { label: 'Terhubung', className: 'text-[#1E40AF]' },
-  reconnecting: { label: 'Menyambung ulang...', className: 'text-[#92400E]' },
-  error: { label: 'Gagal terhubung', className: 'text-[#991B1B]' },
-};
 
 function unitStatusClass(status: string): string {
   if (status === 'TERSEDIA') return 'text-[#1E40AF]';
@@ -202,8 +143,8 @@ function RfidStation() {
   const { showToast } = useToast();
   const { confirm } = useConfirm();
 
-  const [config, setConfig] = useState<RfidMqttConfig>(readStoredConfig);
-  const [mqttPassword, setMqttPassword] = useState('');
+  const [newToken, setNewToken] = useState<{ token: string; serverUrl: string } | null>(null);
+  const [generatingToken, setGeneratingToken] = useState(false);
   const [mode, setMode] = useState<RfidMode>('checkout');
   const modeRef = useRef<RfidMode>('checkout');
 
@@ -226,11 +167,12 @@ function RfidStation() {
   const [tapLog, setTapLog] = useState<TapLogEntry[]>([]);
   const logKeyRef = useRef(0);
 
-  const publishRef = useRef<(payload: string) => boolean>(() => false);
+  const sendRef = useRef<(message: RfidDeviceMessage) => Promise<boolean>>(async () => false);
   // Tap yang sedang ditangani + balasan terakhir ke alat. Tap ulang tag yang sama (mode sama)
   // tidak boleh mereset form yang sedang diisi admin; cukup kirim ulang balasan terakhir.
-  const activeTapRef = useRef<{ uid: string; mode: RfidMode } | null>(null);
-  const lastReplyRef = useRef<{ uid: string; payload: string } | null>(null);
+  // Tap simulasi tidak dibalas ke alat fisik.
+  const activeTapRef = useRef<{ uid: string; mode: RfidMode; simulated: boolean } | null>(null);
+  const lastReplyRef = useRef<{ uid: string; message: RfidDeviceMessage } | null>(null);
 
   const appendLog = useCallback((entry: Omit<TapLogEntry, 'key' | 'at'>) => {
     logKeyRef.current += 1;
@@ -240,9 +182,11 @@ function RfidStation() {
 
   const replyToDevice = useCallback(
     (uid: string, ok: boolean, tool: string, msg: string, pending = false) => {
-      const payload = buildRfidResponsePayload({ uid, ok, tool, msg, pending });
-      lastReplyRef.current = { uid, payload };
-      publishRef.current(payload);
+      const message: RfidDeviceMessage = { uid, ok, tool, msg, ...(pending ? { pending: true as const } : {}) };
+      lastReplyRef.current = { uid, message };
+      const active = activeTapRef.current;
+      if (active?.simulated && active.uid === uid) return;
+      void sendRef.current(message);
     },
     []
   );
@@ -302,7 +246,7 @@ function RfidStation() {
       const active = activeTapRef.current;
       if (active && active.uid === event.uid && active.mode === effectiveMode) {
         const last = lastReplyRef.current;
-        if (last && last.uid === event.uid) publishRef.current(last.payload);
+        if (last && last.uid === event.uid && !active.simulated) void sendRef.current(last.message);
         return;
       }
 
@@ -311,7 +255,7 @@ function RfidStation() {
         setMode(event.mode);
       }
 
-      activeTapRef.current = { uid: event.uid, mode: effectiveMode };
+      activeTapRef.current = { uid: event.uid, mode: effectiveMode, simulated: event.deviceId === 'SIMULASI' };
       lastReplyRef.current = null;
       const seq = ++lookupSeqRef.current;
       resetForms();
@@ -379,11 +323,11 @@ function RfidStation() {
     [appendLog, replyToDevice, resetForms]
   );
 
-  const { status, errorText, device, connect, disconnect, publish } = useRfidMqtt(handleScan);
+  const { status, errorText, device, send, refresh } = useRfidStation(handleScan);
 
   useEffect(() => {
-    publishRef.current = publish;
-  }, [publish]);
+    sendRef.current = send;
+  }, [send]);
 
   // Scanner USB dipakai saat mode Daftarkan Tag: tembak barcode stiker unit untuk mengisi kode unit
   useBarcodeScanner({
@@ -398,7 +342,7 @@ function RfidStation() {
     activeTapRef.current = null;
     setPending(null);
     setLookup(null);
-    publish(buildRfidSetModePayload(next));
+    if (device) void send({ set_mode: next });
   };
 
   const clearPending = () => {
@@ -408,45 +352,44 @@ function RfidStation() {
     setLookup(null);
   };
 
-  const handleConnect = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (hasBrokerPlaceholder(config.url)) {
-      showToast('Ganti bagian ISI-... pada URL broker dengan alamat broker yang sebenarnya.', 'error');
-      return;
-    }
-    const clean: RfidMqttConfig = {
-      url: config.url.trim(),
-      topicScan: config.topicScan.trim(),
-      topicResponse: config.topicResponse.trim(),
-      username: config.username?.trim() || '',
-    };
-    try {
-      window.localStorage.setItem(CONFIG_STORAGE_KEY, JSON.stringify(clean));
-    } catch {
-      // penyimpanan lokal opsional
-    }
-    void connect({ ...clean, password: mqttPassword });
-  };
-
-  const deviceSnippet = hasBrokerPlaceholder(config.url)
-    ? null
-    : buildEsp32MqttConfigSnippet({
-        url: config.url.trim(),
-        topicScan: config.topicScan,
-        topicResponse: config.topicResponse,
-        username: config.username,
+  const handleGenerateToken = async () => {
+    if (device) {
+      const ok = await confirm({
+        title: 'Ganti Token Alat',
+        message:
+          'Token lama langsung tidak berlaku dan alat ESP32 berhenti terhubung sampai token baru dimasukkan lewat WiFi setup alat. Lanjutkan?',
+        confirmText: 'Ganti Token',
+        cancelText: 'Batal',
+        type: 'danger',
       });
-
-  const handleGenerateTopics = () => {
-    setConfig((c) => ({ ...c, ...buildUniqueRfidTopics(randomHex(3)) }));
-    showToast('Topic unik dibuat. Tekan Hubungkan, lalu salin pengaturan alat ke config.py.', 'success');
+      if (!ok) return;
+    }
+    setGeneratingToken(true);
+    try {
+      const res = await fetch('/api/rfid/station', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'GENERATE_TOKEN' }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || typeof json.data?.token !== 'string') {
+        showToast(json.error || 'Gagal membuat token alat.', 'error');
+        return;
+      }
+      setNewToken({ token: json.data.token, serverUrl: window.location.origin });
+      showToast('Token alat dibuat. Masukkan ke halaman setup alat sebelum menutup halaman ini.', 'success');
+      void refresh();
+    } catch {
+      showToast('Terjadi kesalahan jaringan.', 'error');
+    } finally {
+      setGeneratingToken(false);
+    }
   };
 
-  const handleCopySnippet = async () => {
-    if (!deviceSnippet) return;
+  const copyText = async (text: string, label: string) => {
     try {
-      await navigator.clipboard.writeText(deviceSnippet);
-      showToast('Pengaturan alat disalin. Tempel ke bagian MQTT di config.py.', 'success');
+      await navigator.clipboard.writeText(text);
+      showToast(`${label} disalin.`, 'success');
     } catch {
       showToast('Browser menolak akses clipboard. Salin teks secara manual.', 'error');
     }
@@ -651,11 +594,8 @@ function RfidStation() {
     [employees]
   );
 
-  const statusInfo = STATUS_TEXT[status];
-  const isConnected = status === 'connected' || status === 'reconnecting';
-  const deviceInfo = describeDevice(status === 'connected', device);
-  const presetId = findPresetId(config.url);
-  const activePreset = RFID_BROKER_PRESETS.find((p) => p.id === presetId);
+  const deviceInfo = describeDevice(status, device);
+  const isDeviceOnline = Boolean(device?.online);
 
   return (
     <div className="max-w-7xl mx-auto space-y-4">
@@ -666,13 +606,8 @@ function RfidStation() {
             Tap tag RFID pada alat ESP32 (MFRC522) untuk pinjam, kembali, atau memasangkan tag ke unit tool.
           </p>
         </div>
-        <div className="text-xs text-slate-600 space-y-0.5 sm:text-right">
-          <div>
-            Broker: <span className={`font-semibold ${statusInfo.className}`}>{statusInfo.label}</span>
-          </div>
-          <div>
-            Alat: <span className={`font-semibold ${deviceInfo.className}`}>{deviceInfo.label}</span>
-          </div>
+        <div className="text-xs text-slate-600 sm:text-right">
+          Alat: <span className={`font-semibold ${deviceInfo.className}`}>{deviceInfo.label}</span>
         </div>
       </div>
 
@@ -705,9 +640,9 @@ function RfidStation() {
               <EmptyState
                 title="Menunggu Tap Tag RFID"
                 description={
-                  isConnected
+                  isDeviceOnline
                     ? `Mode ${RFID_MODE_LABELS[mode]}. Dekatkan tag pada pembaca MFRC522.`
-                    : 'Hubungkan ke broker MQTT di panel kanan, atau gunakan simulasi tap untuk uji coba tanpa alat.'
+                    : 'Alat belum online. Ikuti langkah di panel Koneksi Alat, atau gunakan simulasi tap untuk uji coba tanpa alat.'
                 }
               />
             ) : (
@@ -808,148 +743,90 @@ function RfidStation() {
           </div>
         </section>
 
-        {/* Kolom kanan: koneksi broker + simulasi */}
+        {/* Kolom kanan: koneksi alat + simulasi */}
         <section className="bg-white border border-slate-200 rounded-lg">
           <div className="px-4 sm:px-5 py-3 bg-slate-50 border-b border-slate-200 rounded-t-lg">
-            <h2 className="text-sm font-bold text-slate-900 font-heading">Koneksi Alat (MQTT)</h2>
+            <h2 className="text-sm font-bold text-slate-900 font-heading">Koneksi Alat</h2>
           </div>
-          <form onSubmit={handleConnect} className="p-4 sm:p-5 space-y-3">
-            <div>
-              <label htmlFor="mqtt-preset" className={labelClass}>
-                Pilihan Broker
-              </label>
-              <select
-                id="mqtt-preset"
-                value={presetId}
-                onChange={(e) => {
-                  const preset = RFID_BROKER_PRESETS.find((p) => p.id === e.target.value);
-                  if (preset) setConfig((c) => ({ ...c, url: preset.webUrl }));
-                }}
-                className={inputClass}
-              >
-                {RFID_BROKER_PRESETS.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.label}
-                  </option>
-                ))}
-                <option value="custom">Alamat Lain (isi manual)</option>
-              </select>
-              {activePreset && <p className="mt-1 text-[12px] text-slate-600 leading-relaxed">{activePreset.note}</p>}
-            </div>
-            <div>
-              <label htmlFor="mqtt-url" className={labelClass}>
-                URL Broker WebSocket
-              </label>
-              <input
-                id="mqtt-url"
-                type="text"
-                value={config.url}
-                onChange={(e) => setConfig((c) => ({ ...c, url: e.target.value }))}
-                className={`${inputClass} font-mono`}
-                autoComplete="off"
-              />
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-3">
-              <div>
-                <label htmlFor="mqtt-topic-scan" className={labelClass}>
-                  Topic Scan (dari alat)
-                </label>
-                <input
-                  id="mqtt-topic-scan"
-                  type="text"
-                  value={config.topicScan}
-                  onChange={(e) => setConfig((c) => ({ ...c, topicScan: e.target.value }))}
-                  className={`${inputClass} font-mono`}
-                  autoComplete="off"
-                />
-              </div>
-              <div>
-                <label htmlFor="mqtt-topic-resp" className={labelClass}>
-                  Topic Balasan (ke alat)
-                </label>
-                <input
-                  id="mqtt-topic-resp"
-                  type="text"
-                  value={config.topicResponse}
-                  onChange={(e) => setConfig((c) => ({ ...c, topicResponse: e.target.value }))}
-                  className={`${inputClass} font-mono`}
-                  autoComplete="off"
-                />
-              </div>
-              <div>
-                <label htmlFor="mqtt-user" className={labelClass}>
-                  Username (opsional)
-                </label>
-                <input
-                  id="mqtt-user"
-                  type="text"
-                  value={config.username || ''}
-                  onChange={(e) => setConfig((c) => ({ ...c, username: e.target.value }))}
-                  className={inputClass}
-                  autoComplete="off"
-                />
-              </div>
-              <div>
-                <label htmlFor="mqtt-pass" className={labelClass}>
-                  Password (opsional, tidak disimpan)
-                </label>
-                <input
-                  id="mqtt-pass"
-                  type="password"
-                  value={mqttPassword}
-                  onChange={(e) => setMqttPassword(e.target.value)}
-                  className={inputClass}
-                  autoComplete="off"
-                />
-              </div>
-            </div>
+          <div className="p-4 sm:p-5 space-y-3 text-xs">
+            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5">
+              <dt className="text-slate-600">Status</dt>
+              <dd className={`font-semibold ${deviceInfo.className}`}>{deviceInfo.label}</dd>
+              <dt className="text-slate-600">Mode alat</dt>
+              <dd className="text-slate-900">{device?.mode ? RFID_MODE_LABELS[device.mode] : '-'}</dd>
+              <dt className="text-slate-600">Token</dt>
+              <dd className="font-mono text-slate-900">{device ? `....${device.tokenHint}` : 'Belum dibuat'}</dd>
+              {device?.firmware && (
+                <>
+                  <dt className="text-slate-600">Firmware</dt>
+                  <dd className="font-mono text-slate-900">{device.firmware}</dd>
+                </>
+              )}
+            </dl>
+            {errorText && <p className="text-[#991B1B]">{errorText}</p>}
 
-            <button type="button" onClick={handleGenerateTopics} className={secondaryBtn}>
-              Buat Topic Unik
+            <button
+              type="button"
+              onClick={() => void handleGenerateToken()}
+              disabled={generatingToken || status !== 'ready'}
+              className={device ? secondaryBtn : primaryBtn}
+            >
+              {generatingToken ? 'Membuat...' : device ? 'Ganti Token Alat' : 'Buat Token Alat'}
             </button>
 
-            <div className="text-xs text-slate-700">
-              Status: <span className={`font-semibold ${statusInfo.className}`}>{statusInfo.label}</span>
-              {errorText && <span className="block mt-1 text-[#991B1B]">{errorText}</span>}
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              <button type="submit" disabled={status === 'connecting'} className={primaryBtn}>
-                {isConnected ? 'Hubungkan Ulang' : 'Hubungkan'}
-              </button>
-              {status !== 'idle' && (
-                <button type="button" onClick={disconnect} className={secondaryBtn}>
-                  Putuskan
-                </button>
-              )}
-            </div>
-          </form>
-
-          <div className="px-4 sm:px-5 pb-4 pt-4 border-t border-slate-100 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-xs font-bold text-slate-900">Pengaturan untuk config.py Alat</h3>
-              <button
-                type="button"
-                onClick={() => void handleCopySnippet()}
-                disabled={!deviceSnippet}
-                className={secondaryBtn}
-              >
-                Salin
-              </button>
-            </div>
-            {deviceSnippet ? (
-              <pre className="text-[12px] leading-relaxed font-mono text-slate-900 bg-slate-50 px-3 py-2 overflow-x-auto whitespace-pre">
-                {deviceSnippet}
-              </pre>
-            ) : (
-              <p className="text-[12px] text-[#92400E]">
-                Lengkapi URL broker dan topic terlebih dahulu agar pengaturan alat dapat dibuat.
-              </p>
+            {newToken && (
+              <div className="pt-3 border-t border-slate-100 space-y-2">
+                <p className="font-semibold text-[#92400E]">
+                  Token hanya ditampilkan sekali. Masukkan ke halaman setup alat sebelum menutup halaman ini.
+                </p>
+                <div>
+                  <div className="text-[11px] text-slate-600">Alamat Server</div>
+                  <div className="flex items-center gap-2">
+                    <code className="flex-1 min-w-0 break-all font-mono text-[12px] text-slate-900">
+                      {newToken.serverUrl}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() => void copyText(newToken.serverUrl, 'Alamat server')}
+                      className={secondaryBtn}
+                    >
+                      Salin
+                    </button>
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-slate-600">Token Alat</div>
+                  <div className="flex items-center gap-2">
+                    <code className="flex-1 min-w-0 break-all font-mono text-[12px] text-slate-900">
+                      {newToken.token}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() => void copyText(newToken.token, 'Token alat')}
+                      className={secondaryBtn}
+                    >
+                      Salin
+                    </button>
+                  </div>
+                </div>
+              </div>
             )}
-            <p className="text-[12px] text-slate-600 leading-relaxed">
-              Ganti baris MQTT di <span className="font-mono">config.py</span> dengan teks ini. Alat dan halaman ini
-              harus memakai broker dan topic yang sama. Password broker tidak ikut disalin.
-            </p>
+
+            <ol className="pt-3 border-t border-slate-100 list-decimal pl-4 space-y-1 text-[12px] text-slate-700 leading-relaxed">
+              <li>Tekan Buat Token Alat, lalu salin alamat server dan token.</li>
+              <li>
+                Nyalakan alat. Bila belum disetel, alat memancarkan WiFi{' '}
+                <span className="font-mono font-semibold text-slate-900">{DEVICE_SETUP_SSID}</span> (sandi{' '}
+                <span className="font-mono font-semibold text-slate-900">{DEVICE_SETUP_PASSWORD}</span>). Untuk setel
+                ulang, tahan tombol Reconnect 3 detik.
+              </li>
+              <li>
+                Sambungkan HP/laptop ke WiFi tersebut. Halaman setup terbuka sendiri, atau buka{' '}
+                <span className="font-mono font-semibold text-slate-900">http://192.168.4.1</span>.
+              </li>
+              <li>Pilih WiFi pabrik (2.4 GHz), isi sandinya, tempel alamat server dan token, lalu Simpan.</li>
+              <li>Sambungkan kembali perangkat ini ke internet. Status alat di atas berubah menjadi Online.</li>
+            </ol>
           </div>
 
           <form onSubmit={handleSimulate} className="px-4 sm:px-5 pb-5 pt-4 border-t border-slate-100 space-y-2">

@@ -47,3 +47,6 @@ backups/
 deploy/certs/
 deploy/snapshot/*.json
 public/downloads/*.exe
+
+.vercel
+.env*

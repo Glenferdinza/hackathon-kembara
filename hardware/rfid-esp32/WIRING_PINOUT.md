@@ -50,6 +50,6 @@ Dokumentasi ini menyesuaikan 100% dengan gambar rangkaian Fritzing dan komponen 
 |---|---|---|---|
 | **Push Button 1** | Kaki 1 → `GPIO 14`, Kaki 2 → `GND` | `GPIO 14` (`PULL_UP`) | Ganti Mode (`CHECK-OUT` / `CHECK-IN` / `REGISTER`) |
 | **Push Button 2** | Kaki 1 → `GPIO 27`, Kaki 2 → `GND` | `GPIO 27` (`PULL_UP`) | Mute / Unmute Buzzer |
-| **Push Button 3** | Kaki 1 → `GPIO 26`, Kaki 2 → `GND` | `GPIO 26` (`PULL_UP`) | Reconnect WiFi & MQTT |
+| **Push Button 3** | Kaki 1 → `GPIO 26`, Kaki 2 → `GND` | `GPIO 26` (`PULL_UP`) | Tekan: sambung ulang WiFi / server; tahan 3 detik: WiFi setup |
 | **Buzzer** | Positif (`+`) | `GPIO 25` (PWM) | Bunyi notifikasi OK / Error |
 | **Buzzer** | Negatif (`-`) | `GND` | Ground |

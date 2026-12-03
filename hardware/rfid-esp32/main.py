@@ -1,6 +1,12 @@
 # ==============================================================================
-# SMARTTOOL-CHECK YPTI — FIRMWARE MICROPYTHON (THONNY IDE)
+# SMARTTOOL-CHECK YPTI - FIRMWARE MICROPYTHON (THONNY IDE)
 # Hardware: Lolin32 Lite + MFRC522 + OLED 128x64 + I2C LCD 16x2 + 3 Button + Buzzer
+#
+# Alur koneksi (tanpa broker MQTT):
+#   Alat --WiFi pabrik--> internet --HTTPS--> API web (POST /api/rfid/device, token alat)
+#   Halaman Stasiun RFID di web membaca tap dari server dan mengantre balasan untuk alat.
+# WiFi pabrik, alamat server, dan token diisi lewat WiFi setup yang dipancarkan alat
+# (lihat lib/setup_portal.py dan README.md).
 # ==============================================================================
 
 import sys
@@ -16,13 +22,10 @@ from mfrc522 import MFRC522
 from i2c_lcd import I2cLcd
 from ssd1306 import SSD1306_I2C
 import config
+import http_client
+import setup_portal
 
-try:
-    from umqtt.simple import MQTTClient
-    HAS_UMQTT = True
-except ImportError:
-    HAS_UMQTT = False
-    print("[WARN] umqtt.simple belum terinstall! Install via Thonny > Tools > Manage packages")
+FW_VERSION = "2.0-http"
 
 # ==============================================================================
 # INISIALISASI HARDWARE (SESUAI RANGKAIAN)
@@ -71,36 +74,42 @@ MODE_LABELS = {
 mode_idx = 0
 mute_buzzer = False
 
+settings = setup_portal.load_settings()
 wifi_ok = False
-mqtt_client = None
-mqtt_ok = False
+server_ok = False
+token_rejected = False
+device_ip = ""
 
 last_uid = ""
 last_seen_ms = 0
 # Tag yang sama baru dikirim ulang setelah diangkat dari pembaca selama >= TAG_GONE_MS.
-# Tag yang dibiarkan menempel tidak lagi terkirim berulang (dulu tiap 2 detik dan mereset form web).
 TAG_GONE_MS = 1500
 
 # Menunggu balasan web setelah tap; bila lewat batas, LCD memberi tahu web tidak merespons.
 awaiting_uid = ""
 awaiting_since_ms = 0
-RESPONSE_TIMEOUT_MS = 6000
+RESPONSE_TIMEOUT_MS = 10000
+
+# Polling server: cepat setelah tap (admin sedang mengisi form di web), lambat saat diam.
+last_tap_ms = 0
+last_poll_ms = 0
+POLL_FAST_MS = 1000
+POLL_IDLE_MS = 3000
+POLL_ERROR_MS = 5000
+POLL_TOKEN_REJECTED_MS = 15000
+FAST_WINDOW_MS = 120000
+HTTP_TIMEOUT_S = 8
+
+last_retry_ms = 0
+RETRY_WIFI_MS = 15000
+WIFI_WAIT_S = 15
+LONG_PRESS_MS = 3000
 
 last_btn_ms = {"mode": 0, "mute": 0, "reset": 0}
 DEBOUNCE_MS = 250
 
 last_status_line1 = "Siap Scan RFID"
 last_status_line2 = "Tap Kartu..."
-
-device_ip = ""
-last_ping_ms = 0
-last_retry_ms = 0
-PING_INTERVAL_MS = 20000   # jaga koneksi broker tetap hidup saat tidak ada tap
-RETRY_INTERVAL_MS = 15000  # coba sambung ulang WiFi/MQTT otomatis bila putus
-MQTT_KEEPALIVE_S = 60
-MQTT_CONNECT_TIMEOUT_S = 5
-WIFI_WAIT_BOOT_S = 12      # saat boot / tombol reconnect ditekan
-WIFI_WAIT_RETRY_S = 5      # saat sambung ulang otomatis, agar alat tidak lama membeku
 
 # ==============================================================================
 # HELPER DISPLAY & BUZZER
@@ -152,7 +161,7 @@ def oled_update(line1="", line2=""):
     mode_str = "MODE: " + MODE_LABELS[MODES[mode_idx]]
     oled_draw_center(mode_str, 16)
 
-    net_str = "MQTT:OK" if mqtt_ok else ("WIFI:OK" if wifi_ok else "OFFLINE")
+    net_str = "SERVER:OK" if server_ok else ("WIFI:OK" if wifi_ok else "OFFLINE")
     if mute_buzzer:
         net_str += " [MUTE]"
     oled_draw_center(net_str, 28)
@@ -164,259 +173,166 @@ def oled_update(line1="", line2=""):
 
 
 # ==============================================================================
-# WIFI & MQTT
+# WIFI
 # ==============================================================================
-def wifi_networks():
-    nets = getattr(config, "WIFI_NETWORKS", None)
-    if not nets:
-        # Kompatibel dengan config.py lama yang hanya punya WIFI_SSID / WIFI_PASS
-        nets = [(getattr(config, "WIFI_SSID", ""), getattr(config, "WIFI_PASS", ""))]
-    return [(ssid, pwd) for (ssid, pwd) in nets if ssid and not ssid.startswith("ISI_")]
+def show_both(line1, line2):
+    lcd_show(line1, line2)
+    oled_update(line1, line2)
+
+
+def set_status(line1, line2):
+    global last_status_line1, last_status_line2
+    last_status_line1 = line1
+    last_status_line2 = line2
+    show_both(line1, line2)
+
+
+def connect_wifi(wait_s=WIFI_WAIT_S, interactive=True):
+    global wifi_ok, device_ip
+    wlan = network.WLAN(network.STA_IF)
+    wlan.active(True)
+    if wlan.isconnected():
+        wifi_ok = True
+        device_ip = wlan.ifconfig()[0]
+        return True
+
+    ssid = settings.get("ssid", "")
+    if interactive:
+        show_both("Connecting WiFi", ssid[:16])
+    try:
+        wlan.disconnect()
+    except Exception:
+        pass
+    try:
+        wlan.connect(ssid, settings.get("password", ""))
+    except Exception as e:
+        print("[ERR] WiFi connect:", e)
+        wifi_ok = False
+        return False
+
+    t = wait_s
+    while not wlan.isconnected() and t > 0:
+        if interactive:
+            lcd_show(ssid[:16], "Tunggu {}s".format(t))
+        time.sleep(1)
+        t -= 1
+
+    wifi_ok = wlan.isconnected()
+    if wifi_ok:
+        device_ip = wlan.ifconfig()[0]
+        print("[OK] WiFi", ssid, "IP:", device_ip)
+        if interactive:
+            show_both("WiFi Connected", device_ip)
+            time.sleep(1)
+    else:
+        print("[ERR] WiFi gagal:", ssid)
+    return wifi_ok
 
 
 def wifi_connected():
     return network.WLAN(network.STA_IF).isconnected()
 
 
-def connect_wifi(wait_s=WIFI_WAIT_BOOT_S, interactive=True):
-    global wifi_ok, device_ip
-    wlan = network.WLAN(network.STA_IF)
-    wlan.active(True)
-
-    if wlan.isconnected():
-        wifi_ok = True
-        device_ip = wlan.ifconfig()[0]
-        return device_ip
-
-    nets = wifi_networks()
-    if not nets:
-        wifi_ok = False
-        lcd_show("WiFi belum diisi", "Edit config.py")
-        oled_update("WiFi belum diisi", "Edit config.py")
-        print("[ERR] WIFI_NETWORKS di config.py belum diisi")
-        if interactive:
-            time.sleep(1.5)
-        return None
-
-    for ssid, pwd in nets:
-        lcd_show("Connecting WiFi", ssid[:16])
-        oled_update("Connecting WiFi", ssid[:16])
-        try:
-            wlan.disconnect()
-        except Exception:
-            pass
-        try:
-            wlan.connect(ssid, pwd)
-        except Exception as e:
-            print("[ERR] WiFi connect", ssid, e)
-            continue
-
-        timeout = wait_s
-        while not wlan.isconnected() and timeout > 0:
-            lcd_show(ssid[:16], "Tunggu {}s".format(timeout))
-            time.sleep(1)
-            timeout -= 1
-
-        if wlan.isconnected():
-            device_ip = wlan.ifconfig()[0]
-            wifi_ok = True
-            lcd_show("WiFi Connected", device_ip)
-            print("[OK] WiFi", ssid, "IP:", device_ip)
-            if interactive:
-                time.sleep(1)
-            return device_ip
-        print("[ERR] WiFi gagal:", ssid)
-
-    wifi_ok = False
-    lcd_show("WiFi Gagal", "Mode Offline")
-    oled_update("WiFi Gagal", "Mode Offline")
-    print("[ERR] Semua jaringan WiFi gagal")
-    if interactive:
-        time.sleep(1.5)
-    return None
-
-
-def status_topic():
-    topic = getattr(config, "MQTT_TOPIC_STATUS", None)
-    if topic:
-        return topic
-    scan = config.MQTT_TOPIC_SCAN
-    return scan[:-5] + b"/status" if scan.endswith(b"/scan") else scan + b"/status"
-
-
-def publish_status():
-    global mqtt_ok
-    if not mqtt_ok or not mqtt_client:
+# ==============================================================================
+# SERVER (HTTPS)
+# ==============================================================================
+def handle_message(data):
+    global mode_idx, awaiting_uid
+    if not isinstance(data, dict):
         return
-    try:
-        mqtt_client.publish(
-            status_topic(),
-            ujson.dumps({
-                "online": True,
-                "device_id": config.DEVICE_ID,
-                "ip": device_ip,
-                "mode": MODES[mode_idx],
-            }),
-            True,  # retain: web yang baru terhubung langsung tahu alat online
-        )
-    except Exception as e:
-        print("[ERR] MQTT status:", e)
-        mqtt_ok = False
+
+    # Perintah ganti mode dari Web
+    if "set_mode" in data:
+        new_mode = data["set_mode"]
+        if new_mode in MODES and MODES.index(new_mode) != mode_idx:
+            mode_idx = MODES.index(new_mode)
+            beep(3000, 60)
+            set_status("Mode diubah Web", MODE_LABELS[new_mode])
+        return
+
+    # Balasan hasil tap dari Web. Balasan untuk tag lain (mis. tap simulasi di web) diabaikan.
+    uid = data.get("uid", "")
+    if uid and last_uid and uid != last_uid:
+        return
+    ok = data.get("ok", False)
+    tool_code = data.get("tool", "")
+    resp_msg = data.get("msg", "")
+    awaiting_uid = ""
+
+    if data.get("pending"):
+        beep(3000, 40)  # web sudah menerima tap; admin melengkapi form
+    elif ok:
+        beep_ok()
+    else:
+        beep_fail()
+
+    set_status(
+        tool_code[:16] if tool_code else "Info Web",
+        resp_msg[:16] if resp_msg else ("OK" if ok else "Gagal"),
+    )
 
 
-def on_mqtt_message(topic, msg):
-    global mode_idx, last_status_line1, last_status_line2, awaiting_uid
-    try:
-        data = ujson.loads(msg.decode())
-        print("[MQTT RX]", data)
-
-        # Perintah ganti mode dari Web
-        if "set_mode" in data:
-            new_mode = data["set_mode"]
-            if new_mode in MODES:
-                mode_idx = MODES.index(new_mode)
-                beep(3000, 60)
-                lcd_show("Mode Web:", MODE_LABELS[new_mode])
-                oled_update("Mode diubah Web", MODE_LABELS[new_mode])
-                publish_status()
-            return
-
-        # Balasan hasil scan dari Web
-        ok = data.get("ok", False)
-        tool_code = data.get("tool", "")
-        resp_msg = data.get("msg", "")
-        awaiting_uid = ""
-
-        if data.get("pending"):
-            # Web sudah menerima tap; admin sedang melengkapi form. Bunyi netral, bukan sukses.
-            beep(3000, 40)
-        elif ok:
-            beep_ok()
-        else:
-            beep_fail()
-
-        last_status_line1 = tool_code[:16] if tool_code else "Info Web"
-        last_status_line2 = resp_msg[:16] if resp_msg else ("OK" if ok else "Gagal")
-        lcd_show(last_status_line1, last_status_line2)
-        oled_update(last_status_line1, last_status_line2)
-
-    except Exception as e:
-        print("[ERR] Parse MQTT:", e)
-
-
-def make_mqtt_client():
-    kwargs = {
-        "port": config.MQTT_PORT,
-        "user": config.MQTT_USER,
-        "password": config.MQTT_PASS,
-        "keepalive": MQTT_KEEPALIVE_S,
-    }
-    if not getattr(config, "MQTT_SSL", False):
-        return MQTTClient(config.DEVICE_ID, config.MQTT_BROKER, **kwargs)
-
-    # TLS (wajib untuk HiveMQ Cloud port 8883). server_hostname diperlukan untuk SNI.
-    # umqtt.simple versi lama: ssl=True + ssl_params.
-    try:
-        return MQTTClient(
-            config.DEVICE_ID,
-            config.MQTT_BROKER,
-            ssl=True,
-            ssl_params={"server_hostname": config.MQTT_BROKER},
-            **kwargs
-        )
-    except TypeError:
-        pass
-    # umqtt.simple versi baru (MicroPython 1.23+): ssl berupa SSLContext dan SNI otomatis.
-    # ESP32 tidak membawa bundle sertifikat CA, jadi sertifikat server tidak diverifikasi;
-    # koneksi tetap terenkripsi dan broker tetap mewajibkan username/password.
-    import ssl
-    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    ctx.verify_mode = ssl.CERT_NONE
-    return MQTTClient(config.DEVICE_ID, config.MQTT_BROKER, ssl=ctx, **kwargs)
-
-
-def connect_mqtt(interactive=True):
-    global mqtt_client, mqtt_ok, last_ping_ms
-    if not HAS_UMQTT or not wifi_ok:
-        mqtt_ok = False
+def call_server(scan_uid=None):
+    """Kirim heartbeat (+ tap bila ada) dan terima pesan antrean dari web. True bila berhasil."""
+    global server_ok, token_rejected, wifi_ok
+    if not wifi_connected():
+        wifi_ok = False
+        server_ok = False
         return False
 
-    if mqtt_client:
-        try:
-            mqtt_client.sock.close()
-        except Exception:
-            pass
-        mqtt_client = None
+    body = {"mode": MODES[mode_idx], "ip": device_ip, "fw": FW_VERSION}
+    if scan_uid:
+        body["scan"] = {"uid": scan_uid}
 
-    lcd_show("Connecting MQTT", config.MQTT_BROKER[:16])
-    oled_update("Connecting MQTT", config.MQTT_BROKER[:16])
+    gc.collect()
     try:
+        status, payload = http_client.request(
+            "POST",
+            settings["server"] + "/api/rfid/device",
+            ujson.dumps(body),
+            {"Content-Type": "application/json", "Authorization": "Bearer " + settings["token"]},
+            HTTP_TIMEOUT_S,
+        )
+    except Exception as e:
+        print("[ERR] Server:", e)
+        server_ok = False
+        return False
+    finally:
         gc.collect()
-        client = make_mqtt_client()
-        client.set_callback(on_mqtt_message)
-        # Last Will: broker mengumumkan alat offline bila koneksi putus tanpa pamit
-        client.set_last_will(
-            status_topic(),
-            ujson.dumps({"online": False, "device_id": config.DEVICE_ID}),
-            retain=True,
-        )
-        # umqtt.simple baru menerima timeout agar broker yang tak terjangkau tidak membekukan alat;
-        # versi lama belum punya parameter ini.
-        try:
-            client.connect(timeout=MQTT_CONNECT_TIMEOUT_S)
-        except TypeError:
-            client.connect()
-        client.subscribe(config.MQTT_TOPIC_RESP)
-        mqtt_client = client
-        mqtt_ok = True
-        last_ping_ms = time.ticks_ms()
-        publish_status()
-        print("[OK] MQTT Connected:", config.MQTT_BROKER)
-        lcd_show("MQTT Connected", MODE_LABELS[MODES[mode_idx]])
-        if interactive:
-            time.sleep(1)
-        return True
-    except Exception as e:
-        mqtt_ok = False
-        print("[ERR] MQTT Connect:", e)
-        lcd_show("MQTT Gagal", str(e)[:16])
-        oled_update("MQTT Gagal", str(e)[:16])
-        if interactive:
-            time.sleep(1.5)
+
+    if status == 401:
+        server_ok = False
+        if not token_rejected:
+            token_rejected = True
+            beep_fail()
+            set_status("Token ditolak", "Setup ulang alat")
+        return False
+    if status != 200:
+        print("[ERR] Server HTTP", status, payload[:120])
+        server_ok = False
         return False
 
-
-def reconnect_all(interactive=True):
-    global wifi_ok
-    wifi_ok = wifi_connected()
-    if not wifi_ok:
-        connect_wifi(WIFI_WAIT_BOOT_S if interactive else WIFI_WAIT_RETRY_S, interactive)
-    if wifi_ok:
-        connect_mqtt(interactive)
-    lcd_show(MODE_LABELS[MODES[mode_idx]], "Tap Kartu RFID")
-    oled_update(last_status_line1, last_status_line2)
-
-
-def publish_scan(uid_str):
-    global mqtt_ok
-    payload = ujson.dumps({
-        "uid": uid_str,
-        "mode": MODES[mode_idx],
-        "device_id": config.DEVICE_ID,
-    })
-
-    if not mqtt_ok or not mqtt_client:
-        print("[OFFLINE] Scan UID:", uid_str)
-        return False
-
+    token_rejected = False
+    server_ok = True
     try:
-        mqtt_client.publish(config.MQTT_TOPIC_SCAN, payload)
-        print("[MQTT TX]", payload)
-        return True
+        data = ujson.loads(payload)
     except Exception as e:
-        print("[ERR] MQTT Publish:", e)
-        mqtt_ok = False
-        return False
+        print("[ERR] JSON server:", e)
+        return True
+    for msg in data.get("messages", []):
+        print("[RX]", msg)
+        handle_message(msg)
+    return True
+
+
+def poll_interval():
+    if token_rejected:
+        return POLL_TOKEN_REJECTED_MS
+    if not server_ok:
+        return POLL_ERROR_MS
+    if awaiting_uid or time.ticks_diff(time.ticks_ms(), last_tap_ms) < FAST_WINDOW_MS:
+        return POLL_FAST_MS
+    return POLL_IDLE_MS
 
 
 # ==============================================================================
@@ -431,28 +347,62 @@ def pressed(pin_obj, key):
     return False
 
 
+def held_long(pin_obj):
+    """Dipanggil setelah tombol ditekan. True bila ditahan >= LONG_PRESS_MS."""
+    start = time.ticks_ms()
+    shown = False
+    while pin_obj.value() == 0:
+        held = time.ticks_diff(time.ticks_ms(), start)
+        if held > 700 and not shown:
+            shown = True
+            show_both("Tahan 3 detik", "utk WiFi Setup")
+        if held >= LONG_PRESS_MS:
+            return True
+        time.sleep_ms(30)
+    return False
+
+
+def open_setup(reason):
+    beep(2500, 200)
+    setup_portal.run(config, show_both, reason)  # berakhir dengan machine.reset()
+
+
 # ==============================================================================
 # MAIN LOOP
 # ==============================================================================
 def main():
     global mode_idx, mute_buzzer, last_uid, last_seen_ms
-    global last_status_line1, last_status_line2, mqtt_ok
-    global last_ping_ms, last_retry_ms, awaiting_uid, awaiting_since_ms
+    global awaiting_uid, awaiting_since_ms, last_tap_ms, last_poll_ms, last_retry_ms
 
-    lcd_show("SmartTool YPTI", "Init System...")
-    oled_update("Booting...", "Lolin32 + RFID")
+    show_both("SmartTool YPTI", "Init System...")
     beep_ok()
     time.sleep(0.8)
 
-    connect_wifi()
-    connect_mqtt()
+    # Belum disetel, atau tombol Reconnect ditahan saat menyala -> WiFi setup
+    if not setup_portal.settings_ready(settings):
+        open_setup("Belum disetel")
+    if btn_reset.value() == 0 and held_long(btn_reset):
+        open_setup("Diminta tombol")
+
+    if not connect_wifi():
+        show_both("WiFi Gagal", settings.get("ssid", "")[:16])
+        beep_fail()
+        time.sleep(2)
+        open_setup("WiFi gagal")
+
+    show_both("Hubungi Server", "Mohon tunggu")
+    if call_server():
+        show_both("Server OK", MODE_LABELS[MODES[mode_idx]])
+        time.sleep(1)
+    elif not token_rejected:
+        show_both("Server Gagal", "Cek alamat web")
+        time.sleep(2)
+    last_poll_ms = time.ticks_ms()
     last_retry_ms = time.ticks_ms()
 
-    last_status_line1 = "Siap Scan RFID"
-    last_status_line2 = "Tap Kartu..."
-    lcd_show(MODE_LABELS[MODES[mode_idx]], "Tap Kartu RFID")
-    oled_update(last_status_line1, last_status_line2)
-
+    if not token_rejected:
+        set_status("Siap Scan RFID", "Tap Kartu...")
+        lcd_show(MODE_LABELS[MODES[mode_idx]], "Tap Kartu RFID")
     last_oled_refresh = time.ticks_ms()
 
     while True:
@@ -461,11 +411,10 @@ def main():
             mode_idx = (mode_idx + 1) % len(MODES)
             beep(3200, 70)
             m_label = MODE_LABELS[MODES[mode_idx]]
-            last_status_line1 = "Mode Aktif:"
-            last_status_line2 = m_label
+            set_status("Mode Aktif:", m_label)
             lcd_show("Mode: " + m_label, "Tap Kartu RFID")
-            oled_update(last_status_line1, last_status_line2)
-            publish_status()
+            call_server()  # laporkan mode baru ke web segera
+            last_poll_ms = time.ticks_ms()
 
         # 2. Tombol 2 (Pin 27): Mute / Unmute Buzzer
         if pressed(btn_mute, "mute"):
@@ -476,39 +425,43 @@ def main():
             lcd_show(MODE_LABELS[MODES[mode_idx]], status_txt)
             oled_update(status_txt, "Tap Kartu...")
 
-        # 3. Tombol 3 (Pin 26): Reconnect WiFi & MQTT
+        # 3. Tombol 3 (Pin 26): tekan = sambung ulang, tahan 3 detik = WiFi setup
         if pressed(btn_reset, "reset"):
+            if held_long(btn_reset):
+                open_setup("Diminta tombol")
             beep(2500, 90)
-            reconnect_all()
+            connect_wifi()
+            if call_server():
+                set_status("Server OK", MODE_LABELS[MODES[mode_idx]])
+            elif not token_rejected:
+                set_status("Server Gagal", "Cek WiFi/alamat")
+            last_poll_ms = time.ticks_ms()
             last_retry_ms = time.ticks_ms()
 
-        # 4. Cek pesan masuk dari Web via MQTT + ping keepalive
-        if mqtt_ok and mqtt_client:
-            try:
-                mqtt_client.check_msg()
-                if time.ticks_diff(time.ticks_ms(), last_ping_ms) > PING_INTERVAL_MS:
-                    mqtt_client.ping()
-                    last_ping_ms = time.ticks_ms()
-            except Exception as e:
-                print("[WARN] MQTT putus:", e)
-                mqtt_ok = False
-
-        # 4b. Sambung ulang otomatis bila WiFi/MQTT putus
-        if not mqtt_ok and HAS_UMQTT and time.ticks_diff(time.ticks_ms(), last_retry_ms) > RETRY_INTERVAL_MS:
-            print("[INFO] Mencoba sambung ulang WiFi/MQTT...")
-            reconnect_all(interactive=False)
+        # 4. Sambung ulang WiFi otomatis bila putus
+        if not wifi_connected() and time.ticks_diff(time.ticks_ms(), last_retry_ms) > RETRY_WIFI_MS:
+            print("[INFO] WiFi putus, sambung ulang...")
+            set_status("WiFi putus", "Sambung ulang..")
+            connect_wifi(5, interactive=False)
             last_retry_ms = time.ticks_ms()
 
-        # 4c. Web tidak membalas tap (halaman /rfid tidak dibuka, beda broker/topic, dsb.)
+        # 5. Polling server: ambil balasan / perintah dari web + heartbeat status online
+        if time.ticks_diff(time.ticks_ms(), last_poll_ms) > poll_interval():
+            was_ok = server_ok
+            call_server()
+            last_poll_ms = time.ticks_ms()
+            if was_ok and not server_ok and not token_rejected:
+                set_status("Server putus", "Coba lagi...")
+            elif not was_ok and server_ok and not awaiting_uid:
+                set_status("Server OK", "Tap Kartu...")
+
+        # 6. Web tidak membalas tap (halaman Stasiun RFID tidak dibuka)
         if awaiting_uid and time.ticks_diff(time.ticks_ms(), awaiting_since_ms) > RESPONSE_TIMEOUT_MS:
             awaiting_uid = ""
             beep_fail()
-            last_status_line1 = "Web tdk respon"
-            last_status_line2 = "Buka menu RFID"
-            lcd_show(last_status_line1, last_status_line2)
-            oled_update(last_status_line1, last_status_line2)
+            set_status("Web tdk respon", "Buka menu RFID")
 
-        # 5. Scan Kartu RFID MFRC522 (UID lengkap 4/7/10 byte)
+        # 7. Scan Kartu RFID MFRC522 (UID lengkap 4/7/10 byte)
         stat, _ = rfid.request(rfid.REQIDL)
         if stat == rfid.OK:
             stat2, uid = rfid.read_uid()
@@ -520,20 +473,22 @@ def main():
                 last_seen_ms = now
                 if is_new_tap:
                     last_uid = uid_str
+                    last_tap_ms = now
                     beep(4000, 60)
-
-                    last_status_line1 = uid_disp
-                    last_status_line2 = "Kirim ke Web..."
-                    lcd_show(uid_disp, "Kirim ke Web...")
-                    oled_update(last_status_line1, last_status_line2)
-
-                    if publish_scan(uid_str):
+                    set_status(uid_disp, "Kirim ke Web...")
+                    if call_server(uid_str):
                         awaiting_uid = uid_str
-                        awaiting_since_ms = now
+                        awaiting_since_ms = time.ticks_ms()
+                        if last_status_line2 == "Kirim ke Web...":
+                            set_status(uid_disp, "Tunggu Web...")
                     else:
                         awaiting_uid = ""
-                        lcd_show(uid_disp, "Offline / NoMQTT")
-                        oled_update(uid_disp, "Offline/NoMQTT")
+                        beep_fail()
+                        if not token_rejected:
+                            set_status(uid_disp, "Gagal kirim")
+                    last_poll_ms = time.ticks_ms()
+                    # Waktu kirim HTTPS ikut dihitung sebagai waktu tag menempel
+                    last_seen_ms = time.ticks_ms()
 
         # Refresh OLED periodik tiap 1 detik
         if time.ticks_diff(time.ticks_ms(), last_oled_refresh) > 1000:
@@ -551,3 +506,6 @@ except KeyboardInterrupt:
 except Exception as e:
     print("Fatal Error:", e)
     lcd_show("Error!", str(e)[:16])
+    time.sleep(5)
+    import machine
+    machine.reset()

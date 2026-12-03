@@ -24,18 +24,6 @@ const nextConfig: NextConfig = {
   },
   async headers() {
     const isProd = process.env.NODE_ENV === 'production';
-    // Broker MQTT-over-WebSocket untuk Stasiun RFID (/rfid). `wss:` diizinkan umum agar admin bisa
-    // mengganti broker dari UI; broker `ws://` LAN tanpa TLS harus didaftarkan lewat NEXT_PUBLIC_RFID_MQTT_URL.
-    const rfidMqttOrigins = ['wss:'];
-    const rfidBrokerUrl = process.env.NEXT_PUBLIC_RFID_MQTT_URL?.trim();
-    if (rfidBrokerUrl) {
-      try {
-        const parsed = new URL(rfidBrokerUrl);
-        if (parsed.protocol === 'ws:') rfidMqttOrigins.push(`ws://${parsed.host}`);
-      } catch {
-        // URL tidak valid diabaikan; halaman /rfid akan menampilkan galat validasi
-      }
-    }
     const scriptSrc = isProd
       ? "script-src 'self' 'unsafe-inline'"
       : "script-src 'self' 'unsafe-inline' 'unsafe-eval'";
@@ -52,7 +40,7 @@ const nextConfig: NextConfig = {
           "style-src 'self' 'unsafe-inline'",
           "img-src 'self' data: blob:",
           "font-src 'self' data:",
-          `connect-src 'self' https: ws://localhost:* wss://localhost:* http://127.0.0.1:* ${rfidMqttOrigins.join(' ')}`,
+          `connect-src 'self' https: ws://localhost:* wss://localhost:* http://127.0.0.1:*`,
           "frame-ancestors 'none'",
           "base-uri 'self'",
           "form-action 'self'",
