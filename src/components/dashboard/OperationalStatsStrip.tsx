@@ -39,31 +39,31 @@ export function OperationalStatsStrip({ kpi, loading = false }: OperationalStats
   const borrowedPct = formatPercentage(kpi.totalBorrowed, total);
 
   return (
-    <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3">
+    <div className="grid grid-cols-2 sm:grid-cols-3 2xl:grid-cols-6 gap-3">
       {/* 1. Total Fisik */}
-      <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-4 min-w-0 flex flex-col justify-between">
-        <div className="text-xs font-heading font-medium text-slate-600 whitespace-nowrap truncate">
+      <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-4 min-w-0 overflow-hidden flex flex-col justify-between">
+        <div className="text-xs font-heading font-medium text-slate-600">
           Total Fisik
         </div>
-        <div className="flex items-baseline justify-between gap-2 mt-2">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 mt-2">
           <span className="text-xl sm:text-2xl font-semibold text-slate-900 tabular-nums leading-none">
             {loading ? '—' : kpi.totalPhysicalUnits.toLocaleString('id-ID')}
           </span>
-          <span className="text-[11px] font-medium text-slate-500 whitespace-nowrap">
+          <span className="text-[11px] font-medium text-slate-600 whitespace-nowrap">
             Unit
           </span>
         </div>
-        <div className="text-[11px] text-slate-500 mt-2 whitespace-nowrap truncate">
+        <div className="text-[11px] text-slate-600 mt-2 leading-snug">
           Tool &amp; Inventaris
         </div>
       </div>
 
       {/* 2. Stok Tersedia */}
-      <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-4 min-w-0 flex flex-col justify-between">
-        <div className="text-xs font-heading font-medium text-slate-600 whitespace-nowrap truncate">
+      <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-4 min-w-0 overflow-hidden flex flex-col justify-between">
+        <div className="text-xs font-heading font-medium text-slate-600">
           Stok Tersedia
         </div>
-        <div className="flex items-baseline justify-between gap-2 mt-2">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 mt-2">
           <span className="text-xl sm:text-2xl font-semibold text-[#1E40AF] tabular-nums leading-none">
             {loading ? '—' : kpi.totalAvailable.toLocaleString('id-ID')}
           </span>
@@ -73,17 +73,17 @@ export function OperationalStatsStrip({ kpi, loading = false }: OperationalStats
             </span>
           )}
         </div>
-        <div className="text-[11px] text-slate-500 mt-2 whitespace-nowrap truncate">
+        <div className="text-[11px] text-slate-600 mt-2 leading-snug">
           Siap dipinjam di rak
         </div>
       </div>
 
       {/* 3. Sedang Dipinjam */}
-      <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-4 min-w-0 flex flex-col justify-between">
-        <div className="text-xs font-heading font-medium text-slate-600 whitespace-nowrap truncate">
+      <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-4 min-w-0 overflow-hidden flex flex-col justify-between">
+        <div className="text-xs font-heading font-medium text-slate-600">
           Sedang Dipinjam
         </div>
-        <div className="flex items-baseline justify-between gap-2 mt-2">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 mt-2">
           <span className="text-xl sm:text-2xl font-semibold text-slate-900 tabular-nums leading-none">
             {loading ? '—' : kpi.totalBorrowed.toLocaleString('id-ID')}
           </span>
@@ -93,17 +93,17 @@ export function OperationalStatsStrip({ kpi, loading = false }: OperationalStats
             </span>
           )}
         </div>
-        <div className="text-[11px] text-slate-500 mt-2 whitespace-nowrap truncate">
+        <div className="text-[11px] text-slate-600 mt-2 leading-snug">
           Di lantai produksi
         </div>
       </div>
 
       {/* 4. Jatuh Tempo */}
-      <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-4 min-w-0 flex flex-col justify-between">
-        <div className="text-xs font-heading font-medium text-slate-600 whitespace-nowrap truncate">
+      <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-4 min-w-0 overflow-hidden flex flex-col justify-between">
+        <div className="text-xs font-heading font-medium text-slate-600">
           Jatuh Tempo
         </div>
-        <div className="flex items-baseline justify-between gap-2 mt-2">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 mt-2">
           <span className={`text-xl sm:text-2xl font-semibold tabular-nums leading-none ${!loading && kpi.dueSoonCount > 0 ? 'text-[#92400E]' : 'text-slate-900'}`}>
             {loading ? '—' : kpi.dueSoonCount}
           </span>
@@ -113,17 +113,17 @@ export function OperationalStatsStrip({ kpi, loading = false }: OperationalStats
             </span>
           )}
         </div>
-        <div className="text-[11px] text-slate-500 mt-2 whitespace-nowrap truncate">
+        <div className="text-[11px] text-slate-600 mt-2 leading-snug">
           Batas akhir shift
         </div>
       </div>
 
       {/* 5. Terlambat */}
-      <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-4 min-w-0 flex flex-col justify-between">
-        <div className="text-xs font-heading font-medium text-slate-600 whitespace-nowrap truncate">
+      <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-4 min-w-0 overflow-hidden flex flex-col justify-between">
+        <div className="text-xs font-heading font-medium text-slate-600">
           Terlambat
         </div>
-        <div className="flex items-baseline justify-between gap-2 mt-2">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 mt-2">
           <span className={`text-xl sm:text-2xl font-semibold tabular-nums leading-none ${!loading && kpi.overdueLoansCount > 0 ? 'text-[#991B1B]' : 'text-slate-900'}`}>
             {loading ? '—' : kpi.overdueLoansCount}
           </span>
@@ -133,17 +133,17 @@ export function OperationalStatsStrip({ kpi, loading = false }: OperationalStats
             </span>
           )}
         </div>
-        <div className="text-[11px] text-slate-500 mt-2 whitespace-nowrap truncate">
+        <div className="text-[11px] text-slate-600 mt-2 leading-snug">
           Melewati batas waktu
         </div>
       </div>
 
       {/* 6. Stok Menipis */}
-      <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-4 min-w-0 flex flex-col justify-between">
-        <div className="text-xs font-heading font-medium text-slate-600 whitespace-nowrap truncate">
+      <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-4 min-w-0 overflow-hidden flex flex-col justify-between">
+        <div className="text-xs font-heading font-medium text-slate-600">
           Stok Menipis
         </div>
-        <div className="flex items-baseline justify-between gap-2 mt-2">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 mt-2">
           <span className={`text-xl sm:text-2xl font-semibold tabular-nums leading-none ${!loading && kpi.lowStockCount > 0 ? 'text-[#92400E]' : 'text-slate-900'}`}>
             {loading ? '—' : kpi.lowStockCount}
           </span>
@@ -153,7 +153,7 @@ export function OperationalStatsStrip({ kpi, loading = false }: OperationalStats
             </span>
           )}
         </div>
-        <div className="text-[11px] text-slate-500 mt-2 whitespace-nowrap truncate">
+        <div className="text-[11px] text-slate-600 mt-2 leading-snug">
           Perlu pengadaan baru
         </div>
       </div>
