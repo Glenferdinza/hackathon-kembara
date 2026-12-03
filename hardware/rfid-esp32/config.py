@@ -19,7 +19,7 @@ SETUP_AP_PASSWORD = "ypti1234"   # minimal 8 karakter; samakan dengan teks di ha
 SETUP_TIMEOUT_S = 600            # bila alat sudah pernah disetel, portal ditutup & alat restart setelah 10 menit
 
 # Alamat server bawaan yang terisi di form setup (opsional), contoh: "https://nama-app.vercel.app"
-DEFAULT_SERVER_URL = ""
+DEFAULT_SERVER_URL = "https://hackathon-kembara-hdu2s943q-asyas-projects-43fcc9eb.vercel.app"
 
 # --- Pemetaan Pin (SESUAI GAMBAR RANGKAIAN FRITZING LOLIN32 LITE) ---
 # I2C Bus 0 (OLED 128x64 + I2C LCD 16x2 via Boost Converter 5V)

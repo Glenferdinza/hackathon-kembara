@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { AppShell } from '@/components/layout/AppShell';
 import { useToast } from '@/components/ui/Toast';
@@ -9,6 +9,13 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { SkeletonTable } from '@/components/ui/SkeletonTable';
 import { ResponsiveSelect, type ResponsiveSelectOption } from '@/components/ui/ResponsiveSelect';
 import { useBarcodeScanner } from '@/hooks/useBarcodeScanner';
+import {
+  isWebSerialSupported,
+  scanEsp32WifiViaUsb,
+  writeEsp32SettingsViaUsb,
+  type Esp32PortHandle,
+  type Esp32WifiNetwork,
+} from '@/lib/esp32-serial';
 import {
   useRfidStation,
   type RfidPendingPair,
@@ -183,15 +190,26 @@ const primaryBtn =
 const secondaryBtn =
   'min-h-[44px] sm:min-h-[38px] px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-md cursor-pointer disabled:opacity-50 transition-colors';
 
+const subscribeNoop = () => () => {};
+
 function RfidStation() {
   const { showToast } = useToast();
   const { confirm } = useConfirm();
+  const webSerialSupported = useSyncExternalStore(subscribeNoop, isWebSerialSupported, () => false);
 
   const [pairCode, setPairCode] = useState('');
   const [pairing, setPairing] = useState(false);
   const [deviceLanIp, setDeviceLanIp] = useState('');
   const [newToken, setNewToken] = useState<{ token: string; serverUrl: string } | null>(null);
   const [generatingToken, setGeneratingToken] = useState(false);
+  const [usbSsid, setUsbSsid] = useState('');
+  const [usbPassword, setUsbPassword] = useState('');
+  const [showUsbPassword, setShowUsbPassword] = useState(false);
+  const [usbNetworks, setUsbNetworks] = useState<Esp32WifiNetwork[]>([]);
+  const [usbScanning, setUsbScanning] = useState(false);
+  const [usbSaving, setUsbSaving] = useState(false);
+  const [usbMessage, setUsbMessage] = useState<{ text: string; ok: boolean } | null>(null);
+  const usbPortRef = useRef<Esp32PortHandle | null>(null);
   const [mode, setMode] = useState<RfidMode>('checkout');
   const modeRef = useRef<RfidMode>('checkout');
 
@@ -452,6 +470,87 @@ function RfidStation() {
     a.remove();
     URL.revokeObjectURL(url);
     showToast('config.py siap pakai diunduh dengan alamat server ini.', 'success');
+  };
+
+  const handleUsbScanWifi = async () => {
+    setUsbScanning(true);
+    setUsbMessage(null);
+    try {
+      const { networks, port } = await scanEsp32WifiViaUsb(usbPortRef.current);
+      usbPortRef.current = port;
+      setUsbNetworks(networks);
+      if (networks.length > 0 && !usbSsid.trim()) {
+        setUsbSsid(networks[0].ssid);
+      }
+      setUsbMessage({
+        text:
+          networks.length > 0
+            ? `Ditemukan ${networks.length} WiFi 2.4 GHz di sekitar alat.`
+            : 'Tidak ada WiFi 2.4 GHz terdeteksi. Pastikan hotspot memakai 2.4 GHz atau ketik nama WiFi manual.',
+        ok: networks.length > 0,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal memindai WiFi lewat USB.';
+      if (!/No port selected|cancelled|aborted/i.test(msg)) {
+        usbPortRef.current = null;
+        setUsbMessage({ text: msg, ok: false });
+        showToast(msg, 'error');
+      }
+    } finally {
+      setUsbScanning(false);
+    }
+  };
+
+  const handleUsbSaveSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const ssid = usbSsid.trim();
+    if (!ssid) {
+      showToast('Isi atau pilih nama WiFi (2.4 GHz) terlebih dahulu.', 'error');
+      return;
+    }
+    setUsbSaving(true);
+    setUsbMessage(null);
+    try {
+      const tokenRes = await fetch('/api/rfid/station', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'GENERATE_TOKEN' }),
+      });
+      const tokenJson = await tokenRes.json().catch(() => ({}));
+      if (!tokenRes.ok || typeof tokenJson.data?.token !== 'string') {
+        const errMsg = tokenJson.error || 'Gagal membuat token alat di server.';
+        setUsbMessage({ text: errMsg, ok: false });
+        showToast(errMsg, 'error');
+        return;
+      }
+
+      const port = await writeEsp32SettingsViaUsb(
+        {
+          ssid,
+          password: usbPassword,
+          server: window.location.origin,
+          token: tokenJson.data.token,
+        },
+        usbPortRef.current
+      );
+      usbPortRef.current = port;
+      setNewToken(null);
+      setPairCode('');
+      setUsbPassword('');
+      const okMsg = `WiFi "${ssid}", alamat server ini, dan token tersimpan ke ESP32. Alat sedang restart menuju Online.`;
+      setUsbMessage({ text: okMsg, ok: true });
+      showToast('Pengaturan tersimpan di ESP32. Tunggu beberapa detik hingga status Online.', 'success');
+      void refresh();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal menulis pengaturan ke ESP32 via USB.';
+      if (!/No port selected|cancelled|aborted/i.test(msg)) {
+        usbPortRef.current = null;
+        setUsbMessage({ text: msg, ok: false });
+        showToast(msg, 'error');
+      }
+    } finally {
+      setUsbSaving(false);
+    }
   };
 
   const handleGenerateToken = async () => {
@@ -891,6 +990,101 @@ function RfidStation() {
                   {pairing ? 'Menghubungkan...' : 'Hubungkan'}
                 </button>
               </div>
+            </form>
+
+            {/* Setup cepat lewat kabel USB (Web Serial Chrome/Edge): otomatis isi alamat server & token */}
+            <form onSubmit={handleUsbSaveSettings} className="pt-3 border-t border-slate-100 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label htmlFor="rfid-usb-ssid" className="text-xs font-semibold text-slate-700">
+                  Setel WiFi Alat via Kabel USB (Tanpa Pindah WiFi)
+                </label>
+                {webSerialSupported && (
+                  <button
+                    type="button"
+                    onClick={() => void handleUsbScanWifi()}
+                    disabled={usbScanning || usbSaving}
+                    className={secondaryBtn}
+                  >
+                    {usbScanning ? 'Memindai...' : 'Scan WiFi (USB)'}
+                  </button>
+                )}
+              </div>
+              {!webSerialSupported ? (
+                <p className="text-[12px] text-slate-600 leading-relaxed">
+                  Gunakan browser Chrome atau Edge di laptop bila ingin menyetel WiFi alat langsung lewat kabel USB tanpa pindah ke WiFi setup.
+                </p>
+              ) : (
+                <>
+                  <p className="text-[12px] text-slate-600 leading-relaxed">
+                    Colok kabel USB ESP32 ke laptop (tutup Thonny dulu). Alamat web ini dan token alat otomatis disimpan tanpa perlu buka 192.168.4.1 atau kode 6 digit.
+                  </p>
+                  {usbNetworks.length > 0 && (
+                    <div>
+                      <label htmlFor="rfid-usb-ssid-select" className={labelClass}>
+                        Pilih WiFi Terdeteksi (2.4 GHz)
+                      </label>
+                      <select
+                        id="rfid-usb-ssid-select"
+                        value={usbNetworks.some((n) => n.ssid === usbSsid) ? usbSsid : ''}
+                        onChange={(e) => setUsbSsid(e.target.value)}
+                        className={inputClass}
+                      >
+                        <option value="">Pilih WiFi dari hasil scan...</option>
+                        {usbNetworks.map((n) => (
+                          <option key={n.ssid} value={n.ssid}>
+                            {n.ssid} ({n.rssi} dBm)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                  <div>
+                    <label htmlFor="rfid-usb-ssid" className={labelClass}>
+                      Nama WiFi (2.4 GHz)
+                    </label>
+                    <input
+                      id="rfid-usb-ssid"
+                      type="text"
+                      value={usbSsid}
+                      onChange={(e) => setUsbSsid(e.target.value)}
+                      placeholder="Nama WiFi pabrik atau hotspot 2.4 GHz"
+                      className={inputClass}
+                      autoComplete="off"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="rfid-usb-password" className={labelClass}>
+                      Sandi WiFi
+                    </label>
+                    <input
+                      id="rfid-usb-password"
+                      type={showUsbPassword ? 'text' : 'password'}
+                      value={usbPassword}
+                      onChange={(e) => setUsbPassword(e.target.value)}
+                      placeholder="Kosongkan bila WiFi tanpa sandi"
+                      className={inputClass}
+                      autoComplete="off"
+                    />
+                    <label className="mt-1.5 inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={showUsbPassword}
+                        onChange={(e) => setShowUsbPassword(e.target.checked)}
+                        className="w-4 h-4 accent-[#1E40AF]"
+                      />
+                      Tampilkan sandi
+                    </label>
+                  </div>
+                  {usbMessage && (
+                    <p className={`text-[12px] font-semibold ${usbMessage.ok ? 'text-[#1E40AF]' : 'text-[#991B1B]'}`}>
+                      {usbMessage.text}
+                    </p>
+                  )}
+                  <button type="submit" disabled={usbSaving || usbScanning || status !== 'ready'} className={primaryBtn}>
+                    {usbSaving ? 'Menyimpan ke ESP32...' : 'Simpan WiFi & Hubungkan via USB'}
+                  </button>
+                </>
+              )}
             </form>
 
             <ol className="pt-3 border-t border-slate-100 list-decimal pl-4 space-y-1 text-[12px] text-slate-700 leading-relaxed">
