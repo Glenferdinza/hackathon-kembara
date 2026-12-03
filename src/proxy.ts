@@ -18,6 +18,7 @@ const OPERATOR_ALLOWED_API_PREFIXES = [
   '/api/employees',
   '/api/categories',
   '/api/tool-units',
+  '/api/help',
 ];
 
 const OPERATOR_READONLY_API_PREFIXES = [
@@ -26,6 +27,7 @@ const OPERATOR_READONLY_API_PREFIXES = [
   '/api/employees',
   '/api/categories',
   '/api/tool-units',
+  '/api/help',
 ];
 
 export async function proxy(request: NextRequest) {
