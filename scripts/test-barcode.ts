@@ -23,6 +23,13 @@ import {
   pickPreferredPrinter,
 } from '../src/lib/printer-discovery';
 import { computeStickerPngDimensions } from '../src/lib/sticker-png';
+import {
+  buildUserBarcode,
+  getReservedUserBarcodeError,
+  isUserBarcode,
+  parseUserBarcodeNik,
+  resolveEmployeeBarcode,
+} from '../src/lib/user-barcode';
 
 const require = createRequire(import.meta.url);
 const ZXing = require('html5-qrcode/third_party/zxing-js.umd.js');
@@ -509,6 +516,41 @@ assert.ok(negQuiet && negQuiet.quietZoneModules === 0);
   assert.ok(sheetPng.canvasWidthPx > 960 * 3);
 }
 
+// ---------------------------------------------------------------------------
+// 6. User Barcode Isolation & Per-Item Title TSPL Verification
+// ---------------------------------------------------------------------------
+{
+  assert.equal(buildUserBarcode('2600101', 1), 'USR-2600101');
+  assert.equal(buildUserBarcode('2600101', 2), 'USR-2600101-V2');
+  assert.equal(isUserBarcode('usr-2600101'), true);
+  assert.equal(isUserBarcode('TOL-001-U01'), false);
+  assert.deepEqual(parseUserBarcodeNik('USR-2600101'), { nik: '2600101', version: 1 });
+  assert.deepEqual(parseUserBarcodeNik('usr-2600101-v3'), { nik: '2600101', version: 3 });
+  assert.equal(parseUserBarcodeNik('TOL-001-U01'), null);
+  assert.equal(resolveEmployeeBarcode({ nik: '2600101', cardVersion: 1, userBarcode: null }), 'USR-2600101');
+  assert.equal(resolveEmployeeBarcode({ nik: '2600101', cardVersion: 2, userBarcode: 'USR-2600101-V2' }), 'USR-2600101-V2');
+  assert.ok(getReservedUserBarcodeError('USR-001', 'Kode tool'));
+  assert.equal(getReservedUserBarcodeError('TOL-001', 'Kode tool'), null);
+
+  // Encode/Decode User Barcode via ZXing Code128Reader
+  assert.equal(decodeEncodedWithZXing('USR-2600101'), 'USR-2600101');
+  assert.equal(decodeEncodedWithZXing('USR-2600101-V2'), 'USR-2600101-V2');
+
+  // Per-unit title override in TSPL batch printing for multiple users
+  const userTspl = buildTsplCommandsForUnits({
+    units: [
+      { unitCode: 'USR-2600101', title: 'Budi Santoso', notes: 'Machining CNC' },
+      { unitCode: 'USR-2600102', title: 'Dian Pratama', notes: 'Mould Making' },
+    ],
+    toolName: 'Fallback',
+    presetKey: '40x25',
+  }).join('');
+  assert.ok(userTspl.includes('Budi Santoso'));
+  assert.ok(userTspl.includes('Dian Pratama'));
+  assert.ok(userTspl.includes('"USR-2600101"'));
+  assert.ok(userTspl.includes('"USR-2600102"'));
+}
+
 console.log(
-  `PASS: Verified 107 Code 128 patterns, ${code128TestCases.length} ZXing Code128Reader decode cases (including all 95 ASCII chars), USB auto-scanner engine edge cases, unit suffix helpers, TSPL commands, printer discovery normalization, and PNG sizing.`
+  `PASS: Verified 107 Code 128 patterns, ${code128TestCases.length} ZXing Code128Reader decode cases (including all 95 ASCII chars), USB auto-scanner engine edge cases, unit suffix helpers, TSPL commands, printer discovery normalization, PNG sizing, and User Barcode isolation.`
 );

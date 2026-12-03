@@ -44,6 +44,30 @@ export async function GET(request: Request) {
           'KONDISI': 'BAIK',
         },
       ];
+    } else if (type === 'employee') {
+      filename = 'Template_Data_Karyawan_PT_YPTI.xlsx';
+      data = [
+        {
+          'NIK': '2600201',
+          'NAMA LENGKAP': 'Andi Kurniawan',
+          'KODE KARYAWAN': 'EMP-0201',
+          'JABATAN': 'Operator CNC',
+          'DEPARTEMEN': 'Machining CNC',
+          'SHIFT': 'Shift 1 (Pagi)',
+          'WHATSAPP': '6281234567801',
+          'EMAIL': 'andi.k@ypti.co.id',
+        },
+        {
+          'NIK': '2600202',
+          'NAMA LENGKAP': 'Rina Wulandari',
+          'KODE KARYAWAN': 'EMP-0202',
+          'JABATAN': 'QC Inspector',
+          'DEPARTEMEN': 'QC (Quality Control)',
+          'SHIFT': 'Non-Shift (Jam Kantor)',
+          'WHATSAPP': '6281234567802',
+          'EMAIL': 'rina.w@ypti.co.id',
+        },
+      ];
     } else {
       filename = 'Template_Master_Inventaris_PT_YPTI.xlsx';
       data = [
@@ -78,7 +102,13 @@ export async function GET(request: Request) {
 
     const worksheet = XLSX.utils.json_to_sheet(data);
     const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, type === 'tool' ? 'Master Tool' : 'Master Inventaris');
+    const sheetName =
+      type === 'tool'
+        ? 'Master Tool'
+        : type === 'employee'
+        ? 'Data Karyawan'
+        : 'Master Inventaris';
+    XLSX.utils.book_append_sheet(workbook, worksheet, sheetName);
 
     const buffer = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
 

@@ -5,21 +5,77 @@ import { useToast } from '../ui/Toast';
 import { ModalDialog } from '../ui/ModalDialog';
 import { ResponsiveSelect } from '../ui/ResponsiveSelect';
 
+export type ImportEntityType = 'tool' | 'inventory' | 'employee';
+
+export interface ImportedEmployeePreview {
+  id: string;
+  nik: string;
+  employeeCode?: string | null;
+  userBarcode?: string | null;
+  name: string;
+  role?: string | null;
+  department: string;
+  shift?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  status: string;
+  cardVersion: number;
+}
+
+export interface ImportSuccessResult {
+  type: ImportEntityType;
+  importedCount: number;
+  temporaryPassword?: string;
+  createdEmployees?: ImportedEmployeePreview[];
+}
+
+interface PreviewRow {
+  rowNumber: number;
+  code?: string;
+  nik?: string;
+  userBarcode?: string;
+  name?: string;
+  department?: string;
+  totalStock?: number;
+  unit?: string;
+  isValid: boolean;
+  errors: string[];
+}
+
+interface ImportPreviewResponse {
+  type: ImportEntityType;
+  totalRows: number;
+  validCount: number;
+  invalidCount: number;
+  rows: PreviewRow[];
+}
+
 interface ImportExcelModalProps {
   isOpen: boolean;
   onClose: () => void;
+  defaultType?: ImportEntityType;
+  allowedTypes?: ImportEntityType[];
   onSuccess?: () => void;
+  onImportSuccess?: (result: ImportSuccessResult) => void;
 }
 
-export function ImportExcelModal({ isOpen, onClose, onSuccess }: ImportExcelModalProps) {
+export function ImportExcelModal({
+  isOpen,
+  onClose,
+  defaultType = 'tool',
+  allowedTypes,
+  onSuccess,
+  onImportSuccess,
+}: ImportExcelModalProps) {
   const { showToast } = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [importType, setImportType] = useState<'tool' | 'inventory'>('tool');
+  const availableTypes: ImportEntityType[] =
+    allowedTypes && allowedTypes.length > 0 ? allowedTypes : ['tool', 'inventory', 'employee'];
+  const [importType, setImportType] = useState<ImportEntityType>(defaultType);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isCommitting, setIsCommitting] = useState(false);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const [previewData, setPreviewData] = useState<any>(null);
+  const [previewData, setPreviewData] = useState<ImportPreviewResponse | null>(null);
 
   if (!isOpen) return null;
 
@@ -82,10 +138,22 @@ export function ImportExcelModal({ isOpen, onClose, onSuccess }: ImportExcelModa
         const createdCount = json.summary?.createdCount ?? json.importedCount ?? 0;
         const updatedCount = json.summary?.updatedCount ?? 0;
         showToast(
-          `Impor berhasil. Ditambahkan ${createdCount}, Diperbarui ${updatedCount}`,
+          importType === 'employee'
+            ? `Impor ${createdCount} karyawan berhasil. Barcode user otomatis dibuat.`
+            : `Impor berhasil. Ditambahkan ${createdCount}, Diperbarui ${updatedCount}`,
           'success'
         );
         if (onSuccess) onSuccess();
+        if (onImportSuccess) {
+          onImportSuccess({
+            type: importType,
+            importedCount: createdCount,
+            temporaryPassword: json.temporaryPassword,
+            createdEmployees: Array.isArray(json.createdEmployees)
+              ? (json.createdEmployees as ImportedEmployeePreview[])
+              : undefined,
+          });
+        }
         onClose();
       }
     } catch {
@@ -115,14 +183,15 @@ export function ImportExcelModal({ isOpen, onClose, onSuccess }: ImportExcelModa
               ariaLabel="Target Master Data"
               value={importType}
               onChange={(val) => {
-                setImportType(val as 'tool' | 'inventory');
+                setImportType(val as ImportEntityType);
                 setPreviewData(null);
                 setSelectedFile(null);
               }}
               options={[
                 { value: 'tool', label: 'Master Data Tool' },
                 { value: 'inventory', label: 'Master Data Inventaris' },
-              ]}
+                { value: 'employee', label: 'Data Karyawan & Barcode User' },
+              ].filter((opt) => availableTypes.includes(opt.value as ImportEntityType))}
             />
           </div>
 
@@ -184,30 +253,50 @@ export function ImportExcelModal({ isOpen, onClose, onSuccess }: ImportExcelModa
                   <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold font-heading sticky top-0">
                     <tr>
                       <th className="py-2 px-2.5">Baris</th>
-                      <th className="py-2 px-2.5">Kode</th>
+                      <th className="py-2 px-2.5">
+                        {previewData.type === 'employee' ? 'NIK & Barcode' : 'Kode'}
+                      </th>
                       <th className="py-2 px-2.5">Nama</th>
-                      <th className="py-2 px-2.5">Stok</th>
+                      <th className="py-2 px-2.5">
+                        {previewData.type === 'employee' ? 'Departemen' : 'Stok'}
+                      </th>
                       <th className="py-2 px-2.5">Status Validasi</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
-                    {previewData.rows.map((row: any) => (
+                    {previewData.rows.map((row) => (
                       <tr
                         key={row.rowNumber}
                         className={row.isValid ? 'hover:bg-slate-50' : 'bg-slate-100/80'}
                       >
                         <td className="py-2 px-2.5 text-slate-500 tabular-nums">#{row.rowNumber}</td>
-                        <td className="py-2 px-2.5 font-bold text-slate-800 tabular-nums">{row.code || '-'}</td>
+                        <td className="py-2 px-2.5 font-bold text-slate-800 tabular-nums">
+                          {previewData.type === 'employee' ? (
+                            <div>
+                              <div>{row.nik || '-'}</div>
+                              {row.userBarcode && (
+                                <div className="text-[11px] font-mono text-[#1E40AF]">
+                                  {row.userBarcode}
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            row.code || '-'
+                          )}
+                        </td>
                         <td className="py-2 px-2.5 text-slate-800">{row.name || '-'}</td>
-                        <td className="py-2 px-2.5 tabular-nums">{row.totalStock} {row.unit}</td>
+                        <td className="py-2 px-2.5 tabular-nums">
+                          {previewData.type === 'employee'
+                            ? row.department || '-'
+                            : `${row.totalStock ?? 0} ${row.unit ?? ''}`}
+                        </td>
                         <td className="py-2 px-2.5">
                           {row.isValid ? (
                             <span className="text-[11px] font-semibold text-[#1E40AF]">
                               Siap Impor
                             </span>
                           ) : (
-                            <span className="text-[11px] font-bold text-slate-900">
+                            <span className="text-[11px] font-bold text-[#991B1B]">
                               {row.errors.join(', ')}
                             </span>
                           )}

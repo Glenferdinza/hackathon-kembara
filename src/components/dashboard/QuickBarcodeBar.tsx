@@ -3,13 +3,17 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useToast } from '@/components/ui/Toast';
+import { isUserBarcode, resolveEmployeeBarcode } from '@/lib/user-barcode';
 
 interface ScannedEmployeeData {
   name: string;
   nik: string;
   employeeCode?: string | null;
+  userBarcode?: string | null;
+  cardVersion?: number;
   department: string;
   shift?: string | null;
+  status?: string;
   loans?: Array<unknown>;
 }
 
@@ -64,6 +68,23 @@ export function QuickBarcodeBar() {
 
     try {
       const encoded = encodeURIComponent(code);
+      if (isUserBarcode(code)) {
+        const empRes = await fetch(`/api/employees?barcode=${encoded}`).catch(() => null);
+        if (empRes?.ok) {
+          const empJson = await empRes.json();
+          if (empJson.data) {
+            setResult({ type: 'EMPLOYEE', data: empJson.data, rawCode: code });
+            showToast(`Operator terdeteksi: ${empJson.data.name} (${resolveEmployeeBarcode(empJson.data)})`, 'success');
+            return;
+          }
+        } else if (empRes) {
+          const errJson = await empRes.json().catch(() => ({}));
+          setResult({ type: 'NOT_FOUND', data: null, rawCode: code });
+          showToast(errJson.error || `Barcode user "${code}" tidak terdaftar di sistem.`, 'error');
+          return;
+        }
+      }
+
       const [empRes, unitRes, toolRes, invRes] = await Promise.all([
         fetch(`/api/employees?nik=${encoded}`).catch(() => null),
         fetch(`/api/tool-units?code=${encoded}`).catch(() => null),
@@ -164,7 +185,7 @@ export function QuickBarcodeBar() {
                 handleScan();
               }
             }}
-            placeholder="Scan NIK, unit, atau kode..."
+            placeholder="Scan barcode user (USR-...), NIK, unit, atau kode..."
             className="flex-1 min-w-0 bg-transparent py-1.5 sm:py-1 text-xs text-slate-900 placeholder:text-slate-500 focus:outline-none tabular-nums font-medium"
           />
           {result && (
@@ -290,17 +311,32 @@ export function QuickBarcodeBar() {
               </div>
 
               <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    window.dispatchEvent(
+                      new CustomEvent('ypti-open-user-profile', {
+                        detail: { code: resolveEmployeeBarcode(result.data) },
+                      })
+                    );
+                  }}
+                  className="min-h-[40px] sm:min-h-0 inline-flex items-center px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-full transition-colors cursor-pointer"
+                >
+                  Profil Lengkap
+                </button>
                 <Link
-                  href={`/loans?emp=${result.data.nik}`}
+                  href={`/loans?emp=${encodeURIComponent(result.data.nik)}`}
                   className="min-h-[40px] sm:min-h-0 inline-flex items-center px-3.5 py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-[#1D4ED8] rounded-full transition-colors"
                 >
-                  + Proses Peminjaman
+                  Peminjaman
                 </Link>
                 <Link
-                  href={`/returns?emp=${result.data.nik}`}
+                  href={`/returns?emp=${encodeURIComponent(result.data.nik)}${
+                    result.data.loans && result.data.loans.length === 1 ? '&autoOpen=1' : ''
+                  }`}
                   className="min-h-[40px] sm:min-h-0 inline-flex items-center px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200/80 rounded-full transition-colors"
                 >
-                  Verifikasi Pengembalian
+                  Pengembalian ({result.data.loans?.length ?? 0})
                 </Link>
               </div>
             </div>

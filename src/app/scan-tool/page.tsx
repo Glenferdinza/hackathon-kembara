@@ -12,6 +12,7 @@ import { ModalDialog } from '@/components/ui/ModalDialog';
 import { useBarcodeScanner } from '@/hooks/useBarcodeScanner';
 import { formatUsageWindowLabel } from '@/lib/usage-time';
 import { invalidateDashboardSummaryCache } from '@/lib/dashboard-client';
+import { isUserBarcode } from '@/lib/user-barcode';
 
 const BarcodeScannerModal = dynamic(
   () => import('@/components/qr/QrScannerModal').then((m) => m.BarcodeScannerModal),
@@ -120,6 +121,7 @@ function ScanToolContent() {
   useBarcodeScanner({
     enabled: !isScannerOpen,
     onScan: (code) => {
+      if (isUserBarcode(code)) return;
       void lookupUnit(code);
     },
   });

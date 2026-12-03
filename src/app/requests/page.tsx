@@ -16,6 +16,7 @@ import {
   invalidateDashboardSummaryCache,
   invalidateWaitingRequestsCountCache,
 } from '@/lib/dashboard-client';
+import { isUserBarcode } from '@/lib/user-barcode';
 
 const BarcodeScannerModal = dynamic(
   () => import('@/components/qr/QrScannerModal').then((m) => m.BarcodeScannerModal),
@@ -369,6 +370,7 @@ export default function AdminRequestsQueuePage() {
   useBarcodeScanner({
     enabled: !scanTargetItemId,
     onScan: (code) => {
+      if (isUserBarcode(code)) return;
       void handleGlobalBarcodeScan(code);
     },
   });

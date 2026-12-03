@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { requireActiveSession } from '@/lib/auth';
 import { parseStockNote, recordStockMovementTx } from '@/lib/stock-ledger';
 import { parseItemImageInput } from '@/lib/item-image';
+import { getReservedUserBarcodeError } from '@/lib/user-barcode';
 import { parsePaginationParams } from '@/lib/pagination';
 
 const INT4_MAX = 2_147_483_647;
@@ -127,6 +128,10 @@ export async function POST(request: Request) {
     }
 
     const normalizedCode = code.trim().toUpperCase();
+    const reservedCodeErr = getReservedUserBarcodeError(normalizedCode, 'Kode inventaris');
+    if (reservedCodeErr) {
+      return NextResponse.json({ error: reservedCodeErr }, { status: 400 });
+    }
     const cleanCategoryId = categoryId.trim();
 
     const [existing, catExists] = await Promise.all([

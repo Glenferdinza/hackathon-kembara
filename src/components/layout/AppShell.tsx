@@ -8,6 +8,9 @@ import { Sidebar } from './Sidebar';
 import { Header } from './Header';
 import { BottomNavbar } from './BottomNavbar';
 import { PushNotificationControl } from '@/components/pwa/PushNotificationControl';
+import { UserScanQuickModal } from '@/components/barcode/UserScanQuickModal';
+import { useBarcodeScanner } from '@/hooks/useBarcodeScanner';
+import { isUserBarcode } from '@/lib/user-barcode';
 import {
   SUMMARY_REFRESH_EVENT,
   fetchAuthSessionStatus,
@@ -43,6 +46,36 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [operatorPendingCount, setOperatorPendingCount] = useState(0);
   const [currentUser, setCurrentUser] = useState<ActiveUser | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
+  const [scannedUserBarcode, setScannedUserBarcode] = useState<string | null>(null);
+
+  const isAdminSession =
+    authChecked && Boolean(currentUser) && currentUser?.role !== 'OPERATOR';
+
+  useBarcodeScanner({
+    enabled: isAdminSession && !scannedUserBarcode,
+    onScan: (code) => {
+      if (!isUserBarcode(code)) return;
+      const evt = new CustomEvent('ypti-user-barcode-scan', {
+        detail: { code },
+        cancelable: true,
+      });
+      const shouldOpenGlobal = window.dispatchEvent(evt);
+      if (shouldOpenGlobal) {
+        setScannedUserBarcode(code);
+      }
+    },
+  });
+
+  useEffect(() => {
+    if (!isAdminSession) return;
+    const handleOpenProfile = (e: Event) => {
+      const custom = e as CustomEvent<{ code?: string }>;
+      const code = custom.detail?.code?.trim().toUpperCase();
+      if (code) setScannedUserBarcode(code);
+    };
+    window.addEventListener('ypti-open-user-profile', handleOpenProfile);
+    return () => window.removeEventListener('ypti-open-user-profile', handleOpenProfile);
+  }, [isAdminSession]);
 
   useEffect(() => {
     let active = true;
@@ -270,6 +303,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         overdueCount={overdueCount}
         operatorPendingCount={operatorPendingCount}
       />
+
+      {isAdminSession && (
+        <UserScanQuickModal
+          scannedCode={scannedUserBarcode}
+          onClose={() => setScannedUserBarcode(null)}
+        />
+      )}
     </div>
   );
 }

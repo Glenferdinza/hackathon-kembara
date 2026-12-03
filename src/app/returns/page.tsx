@@ -16,6 +16,7 @@ import { ModalDialog } from '@/components/ui/ModalDialog';
 import { UsageTimeWindowInput } from '@/components/ui/UsageTimeWindowInput';
 import { useBarcodeScanner } from '@/hooks/useBarcodeScanner';
 import { invalidateDashboardSummaryCache } from '@/lib/dashboard-client';
+import { isUserBarcode, parseUserBarcodeNik } from '@/lib/user-barcode';
 
 const BarcodeScannerModal = dynamic(
   () => import('@/components/qr/QrScannerModal').then((m) => m.BarcodeScannerModal),
@@ -347,6 +348,7 @@ function ReturnsContent() {
     if (!hasAppliedUrlParamRef.current) {
       const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
       const empParam = params?.get('emp') || params?.get('nik');
+      const autoOpen = params?.get('autoOpen') === '1';
 
       if (txParam) {
         hasAppliedUrlParamRef.current = true;
@@ -354,13 +356,23 @@ function ReturnsContent() {
         if (matched) handleOpenReturnModal(matched);
       } else if (empParam) {
         hasAppliedUrlParamRef.current = true;
-        setSearch(empParam);
-        const matchedEmp = active.find(
-          (l) =>
-            l.employee?.nik?.toUpperCase() === empParam.toUpperCase() ||
-            l.employee?.employeeCode?.toUpperCase() === empParam.toUpperCase()
-        );
-        if (matchedEmp) handleOpenReturnModal(matchedEmp);
+        const parsedUsr = parseUserBarcodeNik(empParam);
+        const normalizedLookup = (parsedUsr ? parsedUsr.nik : empParam).trim().toUpperCase();
+        setSearch(normalizedLookup);
+        if (autoOpen) {
+          const matchedEmp = active.find(
+            (l) =>
+              l.employee?.nik?.toUpperCase() === normalizedLookup ||
+              l.employee?.employeeCode?.toUpperCase() === normalizedLookup ||
+              (l.items || []).some(
+                (it) =>
+                  it.quantity - it.returnedQuantity > 0 &&
+                  (it.currentHolder?.nik?.toUpperCase() === normalizedLookup ||
+                    it.currentHolder?.employeeCode?.toUpperCase() === normalizedLookup)
+              )
+          );
+          if (matchedEmp) handleOpenReturnModal(matchedEmp);
+        }
       }
     }
   }, [txParam, handleOpenReturnModal, loadCorrectionData, showToast]);
@@ -450,7 +462,10 @@ function ReturnsContent() {
       !editingReturn &&
       !editingLoan &&
       !editingHandover,
-    onScan: (code) => handleScanReturnCode(code),
+    onScan: (code) => {
+      if (isUserBarcode(code)) return;
+      handleScanReturnCode(code);
+    },
   });
 
   const handleProcessReturn = async () => {

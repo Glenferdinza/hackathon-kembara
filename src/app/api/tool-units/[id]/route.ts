@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireActiveSession } from '@/lib/auth';
 import { normalizeCustomUnitCode } from '@/lib/tool-units';
+import { getReservedUserBarcodeError } from '@/lib/user-barcode';
 
 const INT4_MAX = 2_147_483_647;
 
@@ -255,6 +256,10 @@ export async function PATCH(
       let nextUnitCode: string | undefined;
       if (typeof unitCode === 'string') {
         const normalized = normalizeCustomUnitCode(unitCode);
+        const reservedUnitErr = getReservedUserBarcodeError(normalized, 'Kode unit barcode');
+        if (reservedUnitErr) {
+          return { status: 400 as const, error: reservedUnitErr };
+        }
         if (normalized.length < 3) {
           return {
             status: 400 as const,
@@ -282,13 +287,24 @@ export async function PATCH(
         }
       }
 
+      const cleanSupplierCode =
+        supplierCode !== undefined
+          ? typeof supplierCode === 'string' && supplierCode.trim()
+            ? supplierCode.trim().toUpperCase()
+            : null
+          : undefined;
+      if (cleanSupplierCode) {
+        const reservedSupErr = getReservedUserBarcodeError(cleanSupplierCode, 'Kode supplier');
+        if (reservedSupErr) {
+          return { status: 400 as const, error: reservedSupErr };
+        }
+      }
+
       const saved = await tx.toolUnit.update({
         where: { id },
         data: {
           ...(nextUnitCode ? { unitCode: nextUnitCode } : {}),
-          ...(supplierCode !== undefined
-            ? { supplierCode: typeof supplierCode === 'string' && supplierCode.trim() ? supplierCode.trim().toUpperCase() : null }
-            : {}),
+          ...(cleanSupplierCode !== undefined ? { supplierCode: cleanSupplierCode } : {}),
           ...(notes !== undefined
             ? { notes: typeof notes === 'string' && notes.trim() ? notes.trim() : null }
             : {}),

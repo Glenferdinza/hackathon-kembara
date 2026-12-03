@@ -2,6 +2,7 @@ import { Prisma, PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import * as xlsx from 'xlsx';
 import path from 'path';
+import { buildUserBarcode } from '../src/lib/user-barcode';
 
 const prisma = new PrismaClient();
 
@@ -76,12 +77,13 @@ async function main() {
   const catMap = Object.fromEntries(categories.map((c) => [c.code, c.id]));
   console.log(`Created ${categories.length} categories.`);
 
-  // 4. Employees (Peminjam - NIK Karyawan 7 Digit + Kode Badge Opsional)
+  // 4. Employees (Peminjam - NIK Karyawan 7 Digit + Kode Badge Opsional + User Barcode Unik)
   const employees = await Promise.all([
     prisma.employee.create({
       data: {
         nik: '2600101',
         employeeCode: 'EMP-0101',
+        userBarcode: buildUserBarcode('2600101', 1),
         name: 'Budi Santoso',
         role: 'Operator CNC Milling',
         department: 'Machining CNC',
@@ -94,6 +96,7 @@ async function main() {
       data: {
         nik: '2600102',
         employeeCode: 'EMP-0102',
+        userBarcode: buildUserBarcode('2600102', 1),
         name: 'Dian Pratama',
         role: 'Teknisi Mould Making',
         department: 'Mould Making',
@@ -106,6 +109,7 @@ async function main() {
       data: {
         nik: '2600103',
         employeeCode: 'EMP-0103',
+        userBarcode: buildUserBarcode('2600103', 1),
         name: 'Eko Wahyudi',
         role: 'Quality Control Inspector',
         department: 'Quality Control',
@@ -118,6 +122,7 @@ async function main() {
       data: {
         nik: '2600104',
         employeeCode: 'EMP-0104',
+        userBarcode: buildUserBarcode('2600104', 1),
         name: 'Rizky Ramadhan',
         role: 'Maintenance Engineer',
         department: 'Maintenance & Facility',
@@ -130,6 +135,7 @@ async function main() {
       data: {
         nik: '2600105',
         employeeCode: 'EMP-0105',
+        userBarcode: buildUserBarcode('2600105', 1),
         name: 'Siti Nurhaliza',
         role: 'CAD/CAM Programmer',
         department: 'Tooling Design & CAD/CAM',

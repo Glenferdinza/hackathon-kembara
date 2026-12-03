@@ -47,6 +47,7 @@ model Employee {
   email             String?
   status            String             @default("AKTIF")
   cardVersion       Int                @default(1)
+  userBarcode       String?            @unique // Barcode 1D unik user e.g. USR-2600101 (tidak pernah bentrok dengan TOL-/INV-)
   createdAt         DateTime           @default(now())
   updatedAt         DateTime           @updatedAt
   user              User?
@@ -118,7 +119,6 @@ model ToolUnit {
   tool                 Tool            @relation(fields: [toolId], references: [id], onDelete: Cascade)
   unitCode             String          @unique // Contoh: TOL-001-U01
   supplierCode         String? // Kode unit bawaan supplier (opsional)
-  rfidUid              String?         @unique // UID tag RFID MFRC522 terpasang, format "A3 4F 2B 11"
   maxLifeMinutes       Int             @default(1200)
   usedLifeMinutes      Int             @default(0)
   remainingLifeMinutes Int             @default(1200)
@@ -453,37 +453,7 @@ model PushSubscription {
 }
 
 // -------------------------------------------------------------
-// 12. STASIUN RFID ESP32 (HTTP LANGSUNG KE API, TANPA BROKER MQTT)
-// -------------------------------------------------------------
-model RfidDevice {
-  id         String        @id @default(uuid())
-  deviceId   String        @unique // Contoh: ESP32-YPTI-01
-  tokenHash  String        @unique // SHA-256 token alat; token asli hanya ditampilkan sekali
-  tokenHint  String // 4 karakter terakhir token untuk identifikasi di UI
-  mode       String        @default("checkout") // checkout, checkin, register
-  ip         String?
-  firmware   String?
-  lastSeenAt DateTime?
-  createdAt  DateTime      @default(now())
-  updatedAt  DateTime      @updatedAt
-  messages   RfidMessage[]
-}
-
-model RfidMessage {
-  id          Int        @id @default(autoincrement())
-  deviceId    String
-  device      RfidDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
-  direction   String // TO_WEB (tap dari alat) | TO_DEVICE (balasan/perintah web)
-  payload     String
-  deliveredAt DateTime?
-  createdAt   DateTime   @default(now())
-
-  @@index([deviceId, direction, id])
-  @@index([createdAt])
-}
-
-// -------------------------------------------------------------
-// 13. BUKU BESAR STOK (JEJAK BARANG MASUK / KELUAR MASTER DATA)
+// 12. BUKU BESAR STOK (JEJAK BARANG MASUK / KELUAR MASTER DATA)
 // -------------------------------------------------------------
 model StockMovement {
   id             String   @id @default(uuid())

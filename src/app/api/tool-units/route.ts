@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { requireActiveSession } from '@/lib/auth';
 import { recordStockMovementTx } from '@/lib/stock-ledger';
 import { backfillToolUnitsIfEmptyTx, generateToolUnitsTx } from '@/lib/tool-units';
+import { getReservedUserBarcodeError } from '@/lib/user-barcode';
 
 const INT4_MAX = 2_147_483_647;
 
@@ -173,6 +174,18 @@ export async function POST(request: Request) {
         { error: 'Tool dan jumlah unit tambahan (1 sampai 200) wajib valid.' },
         { status: 400 }
       );
+    }
+
+    if (Array.isArray(supplierCodes)) {
+      for (const sc of supplierCodes) {
+        const reservedErr = getReservedUserBarcodeError(
+          typeof sc === 'string' ? sc : null,
+          'Kode supplier'
+        );
+        if (reservedErr) {
+          return NextResponse.json({ error: reservedErr }, { status: 400 });
+        }
+      }
     }
 
     let customLife: number | null = null;

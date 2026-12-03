@@ -34,11 +34,18 @@ const LS_LABEL_SIZE_KEY = 'ypti_print_label_size';
 const LS_QZ_PRINTER_KEY = 'ypti_qz_printer_name';
 const LS_INK_PROFILE_KEY = 'ypti_thermal_ink_profile';
 
-export interface PrintableToolUnit {
+export interface PrintableBarcodeItem {
   id: string;
   unitCode: string;
+  title?: string | null;
+  badgeText?: string | null;
   supplierCode?: string | null;
   notes?: string | null;
+  maxLifeMinutes?: number;
+  remainingLifeMinutes?: number;
+}
+
+export interface PrintableToolUnit extends PrintableBarcodeItem {
   maxLifeMinutes: number;
   remainingLifeMinutes: number;
 }
@@ -49,7 +56,10 @@ interface BarcodeStickerModalProps {
   toolCode: string;
   toolName: string;
   toolSpecs?: string | null;
-  units: PrintableToolUnit[];
+  units: PrintableBarcodeItem[];
+  modalTitle?: string;
+  defaultLayout?: BarcodeStickerLayout;
+  extraHeaderActions?: React.ReactNode;
 }
 
 function readStoredPref(key: string, fallback: string): string {
@@ -76,12 +86,15 @@ function BarcodeStickerModalContent({
   toolName,
   toolSpecs,
   units,
+  modalTitle,
+  defaultLayout = 'RINGKAS',
+  extraHeaderActions,
 }: Omit<BarcodeStickerModalProps, 'isOpen'>) {
   const [printMode, setPrintMode] = useState<PrintTargetMode>(() => {
     const stored = readStoredPref(LS_PRINT_MODE_KEY, 'A4_GRID');
     return stored === 'THERMAL_DRIVER' || stored === 'QZ_TRAY' ? stored : 'A4_GRID';
   });
-  const [layoutMode, setLayoutMode] = useState<BarcodeStickerLayout>('RINGKAS');
+  const [layoutMode, setLayoutMode] = useState<BarcodeStickerLayout>(defaultLayout);
   const [labelSize, setLabelSize] = useState<ThermalLabelSizeKey>(() => {
     const stored = readStoredPref(LS_LABEL_SIZE_KEY, '40x25') as ThermalLabelSizeKey;
     return stored in THERMAL_LABEL_PRESETS ? stored : '40x25';
@@ -407,7 +420,7 @@ function BarcodeStickerModalContent({
     }
   };
 
-  const handlePrintViaQz = async (targetUnits: PrintableToolUnit[]) => {
+  const handlePrintViaQz = async (targetUnits: PrintableBarcodeItem[]) => {
     if (targetUnits.length === 0) return;
     const cleanTargetPrinter = printerName.trim();
     if (!cleanTargetPrinter) {
@@ -527,13 +540,14 @@ function BarcodeStickerModalContent({
         <div className="px-3.5 sm:px-4 py-2.5 border-b border-slate-200 bg-slate-50 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shrink-0 print:hidden">
           <div className="min-w-0">
             <h3 className="text-xs font-bold font-heading text-slate-900 uppercase tracking-wider truncate">
-              Cetak &amp; Unduh Barcode ({units.length} Label)
+              {modalTitle || `Cetak & Unduh Barcode (${units.length} Label)`}
             </h3>
             <p className="text-[11px] text-slate-600 mt-0.5 truncate">
               {toolCode} — {toolName} | Code 128
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
+            {extraHeaderActions}
             <button
               type="button"
               disabled={units.length === 0 || downloadingPng}
@@ -782,7 +796,7 @@ function BarcodeStickerModalContent({
                     >
                       {activePreset.includeTitle && (
                         <div className="w-full px-1 text-center font-medium text-[6.5px] text-slate-950 truncate leading-tight">
-                          {toolName}
+                          {u.title || toolName}
                         </div>
                       )}
                       <div className="w-full flex-1 flex flex-col items-start justify-center min-h-0">
@@ -833,7 +847,7 @@ function BarcodeStickerModalContent({
                           isShortRoll ? 'text-[7px]' : isLargeRoll ? 'text-[9px]' : 'text-[8px]'
                         }`}
                       >
-                        {toolName}
+                        {u.title || toolName}
                       </div>
                     )}
                     {activePreset.includeNotes && u.notes && (
@@ -881,6 +895,11 @@ function BarcodeStickerModalContent({
                     key={u.id}
                     className="bg-white border border-slate-300 px-2 py-2 flex flex-col items-center justify-center break-inside-avoid print:border-slate-900"
                   >
+                    {u.title && (
+                      <div className="mb-0.5 text-[10px] font-bold text-slate-900 truncate max-w-full text-center">
+                        {u.title}
+                      </div>
+                    )}
                     <Code128Svg
                       value={u.unitCode}
                       barHeight={38}
@@ -906,9 +925,11 @@ function BarcodeStickerModalContent({
                       <span className="text-[9px] font-bold uppercase tracking-wider text-slate-600">
                         PT YPTI TOOL ROOM
                       </span>
-                      <span className="text-[10px] font-semibold text-[#1E40AF] tabular-nums">
-                        Umur: {u.maxLifeMinutes.toLocaleString('id-ID')} mnt
-                      </span>
+                      {(u.badgeText || typeof u.maxLifeMinutes === 'number') && (
+                        <span className="text-[10px] font-semibold text-[#1E40AF] tabular-nums">
+                          {u.badgeText ?? `Umur: ${u.maxLifeMinutes!.toLocaleString('id-ID')} mnt`}
+                        </span>
+                      )}
                     </div>
 
                     <div className="py-0.5">
@@ -926,7 +947,7 @@ function BarcodeStickerModalContent({
 
                     <div className="border-t border-slate-100 pt-1 space-y-0.5">
                       <div className="text-[11px] font-semibold text-slate-900 truncate">
-                        {toolName}
+                        {u.title || toolName}
                       </div>
                       {(u.notes || toolSpecs) && (
                         <div className="text-[10px] text-slate-600 truncate">
@@ -956,6 +977,9 @@ export function BarcodeStickerModal({
   toolName,
   toolSpecs,
   units,
+  modalTitle,
+  defaultLayout,
+  extraHeaderActions,
 }: BarcodeStickerModalProps) {
   if (!isOpen) return null;
   return (
@@ -965,6 +989,9 @@ export function BarcodeStickerModal({
       toolName={toolName}
       toolSpecs={toolSpecs}
       units={units}
+      modalTitle={modalTitle}
+      defaultLayout={defaultLayout}
+      extraHeaderActions={extraHeaderActions}
     />
   );
 }

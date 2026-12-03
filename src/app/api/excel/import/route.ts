@@ -1,7 +1,11 @@
 import { NextResponse } from 'next/server';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
-import { requireActiveSession } from '@/lib/auth';
+import { generateTemporaryPassword, requireActiveSession } from '@/lib/auth';
+import { getAccountLimits, isQuotaFull } from '@/lib/system-limits';
+import { isMachineDept } from '@/lib/departments';
+import { buildUserBarcode, getReservedUserBarcodeError } from '@/lib/user-barcode';
+import bcrypt from 'bcryptjs';
 import * as XLSX from 'xlsx';
 
 const MAX_STOCK_PER_IMPORT_ROW = 500;
@@ -46,8 +50,11 @@ export async function POST(request: Request) {
     const type = String(formData.get('type') || 'tool');
     const mode = String(formData.get('mode') || 'preview');
 
-    if (type !== 'tool' && type !== 'inventory') {
-      return NextResponse.json({ error: 'Tipe import harus "tool" atau "inventory".' }, { status: 400 });
+    if (type !== 'tool' && type !== 'inventory' && type !== 'employee') {
+      return NextResponse.json(
+        { error: 'Tipe import harus "tool", "inventory", atau "employee".' },
+        { status: 400 }
+      );
     }
     if (mode !== 'preview' && mode !== 'commit') {
       return NextResponse.json({ error: 'Mode import harus "preview" atau "commit".' }, { status: 400 });
@@ -83,6 +90,213 @@ export async function POST(request: Request) {
         { error: `Jumlah baris melebihi batas maksimal ${MAX_ROWS_PER_IMPORT} baris per impor.` },
         { status: 400 }
       );
+    }
+
+    if (type === 'employee') {
+      const [existingEmployees, existingUsers] = await Promise.all([
+        prisma.employee.findMany({ select: { nik: true, employeeCode: true, userBarcode: true } }),
+        prisma.user.findMany({ select: { email: true } }),
+      ]);
+      const existingNiks = new Set(existingEmployees.map((e) => e.nik));
+      const existingEmpCodes = new Set(
+        existingEmployees
+          .map((e) => e.employeeCode?.toUpperCase())
+          .filter((v): v is string => Boolean(v))
+      );
+      const existingBarcodes = new Set(
+        existingEmployees
+          .map((e) => e.userBarcode?.toUpperCase())
+          .filter((v): v is string => Boolean(v))
+      );
+      const existingUserEmails = new Set(existingUsers.map((u) => u.email.toUpperCase()));
+      const seenNikInFile = new Set<string>();
+      const seenEmpCodeInFile = new Set<string>();
+
+      const parsedRows = rows.map((r, index) => {
+        const rawNik = sanitizeCell(r['NIK'] || r['nik']);
+        const nik = rawNik.replace(/\D/g, '').trim();
+        const name = sanitizeCell(r['NAMA LENGKAP'] || r['NAMA'] || r['name']);
+        const employeeCodeRaw = sanitizeCell(
+          r['KODE KARYAWAN'] || r['KODE BADGE'] || r['employeeCode']
+        ).toUpperCase();
+        const employeeCode = employeeCodeRaw || null;
+        const role = sanitizeCell(r['JABATAN'] || r['PERAN'] || r['role']) || 'Operator CNC';
+        const department =
+          sanitizeCell(r['DEPARTEMEN'] || r['department']) || 'Machining CNC';
+        const rawShift = sanitizeCell(r['SHIFT'] || r['shift']);
+        const shift = rawShift
+          ? rawShift
+          : isMachineDept(department)
+          ? 'Shift 1 (Pagi)'
+          : 'Non-Shift (Jam Kantor)';
+        const phone = sanitizeCell(r['WHATSAPP'] || r['NO HP'] || r['TELEPON'] || r['phone']) || null;
+        const email = sanitizeCell(r['EMAIL'] || r['email']) || null;
+        const userBarcode = buildUserBarcode(nik, 1);
+
+        const errors: string[] = [];
+        if (!/^\d{7}$/.test(nik)) {
+          errors.push('NIK wajib berupa tepat 7 digit angka karyawan');
+        }
+        if (!name) {
+          errors.push('Nama lengkap wajib diisi');
+        }
+        if (!department) {
+          errors.push('Departemen wajib diisi');
+        }
+        if (nik && existingNiks.has(nik)) {
+          errors.push(`NIK ${nik} sudah terdaftar di database`);
+        }
+        if (nik && existingUserEmails.has(nik)) {
+          errors.push(`NIK ${nik} sudah dipakai akun login lain`);
+        }
+        if (nik && seenNikInFile.has(nik)) {
+          errors.push(`NIK ${nik} duplikat di dalam file Excel`);
+        }
+        if (userBarcode && existingBarcodes.has(userBarcode)) {
+          errors.push(`Barcode ${userBarcode} sudah terpakai`);
+        }
+        if (employeeCode) {
+          const reservedErr = getReservedUserBarcodeError(employeeCode, 'Kode Karyawan');
+          if (reservedErr) errors.push(reservedErr);
+          if (existingEmpCodes.has(employeeCode)) {
+            errors.push(`Kode karyawan ${employeeCode} sudah terdaftar`);
+          }
+          if (seenEmpCodeInFile.has(employeeCode)) {
+            errors.push(`Kode karyawan ${employeeCode} duplikat di dalam file`);
+          }
+          seenEmpCodeInFile.add(employeeCode);
+        }
+        if (nik) seenNikInFile.add(nik);
+
+        return {
+          rowNumber: index + 2,
+          nik,
+          name,
+          employeeCode,
+          userBarcode,
+          role,
+          department,
+          shift,
+          phone,
+          email,
+          isValid: errors.length === 0,
+          errors,
+        };
+      });
+
+      if (mode === 'preview') {
+        return NextResponse.json({
+          type: 'employee',
+          totalRows: parsedRows.length,
+          validCount: parsedRows.filter((r) => r.isValid).length,
+          invalidCount: parsedRows.filter((r) => !r.isValid).length,
+          rows: parsedRows,
+        });
+      }
+
+      const validRows = parsedRows.filter((r) => r.isValid);
+      if (validRows.length === 0) {
+        return NextResponse.json(
+          { error: 'Tidak ada baris karyawan valid yang dapat diimpor.' },
+          { status: 400 }
+        );
+      }
+
+      const tempPassword = generateTemporaryPassword(8);
+      const salt = await bcrypt.genSalt(10);
+      const passwordHash = await bcrypt.hash(tempPassword, salt);
+
+      const createdEmployees = await prisma.$transaction(async (tx) => {
+        const dbExisting = await tx.employee.findMany({
+          where: { nik: { in: validRows.map((v) => v.nik) } },
+          select: { nik: true },
+        });
+        const liveExistingNikSet = new Set(dbExisting.map((e) => e.nik));
+        const readyRows = validRows.filter((v) => !liveExistingNikSet.has(v.nik));
+        if (readyRows.length === 0) {
+          throw new Error('VALIDATION:Seluruh NIK karyawan pada file sudah terdaftar di database.');
+        }
+
+        const operatorLimit = getAccountLimits().OPERATOR;
+        if (operatorLimit > 0) {
+          const activeOperators = await tx.user.count({
+            where: { role: 'OPERATOR', status: 'AKTIF' },
+          });
+          if (isQuotaFull(operatorLimit, activeOperators + readyRows.length - 1)) {
+            throw new Error(
+              `VALIDATION:Kuota akun Operator aktif (${activeOperators}/${operatorLimit}) tidak mencukupi untuk mengimpor ${readyRows.length} karyawan baru.`
+            );
+          }
+        }
+
+        const created = await tx.employee.createManyAndReturn({
+          data: readyRows.map((row) => ({
+            nik: row.nik,
+            employeeCode: row.employeeCode,
+            userBarcode: buildUserBarcode(row.nik, 1),
+            name: row.name,
+            role: row.role,
+            department: row.department,
+            shift: row.shift,
+            phone: row.phone,
+            email: row.email,
+            status: 'AKTIF',
+            cardVersion: 1,
+          })),
+          select: {
+            id: true,
+            nik: true,
+            employeeCode: true,
+            userBarcode: true,
+            name: true,
+            role: true,
+            department: true,
+            shift: true,
+            phone: true,
+            email: true,
+            status: true,
+            cardVersion: true,
+          },
+        });
+
+        await tx.user.createMany({
+          data: created.map((emp) => ({
+            email: emp.nik,
+            name: emp.name,
+            passwordHash,
+            role: 'OPERATOR',
+            department: emp.department,
+            status: 'AKTIF',
+            mustChangePassword: true,
+            employeeId: emp.id,
+          })),
+        });
+
+        await tx.auditLog.create({
+          data: {
+            action: 'IMPORT_KARYAWAN_EXCEL',
+            adminId: session.id,
+            adminName: session.name || 'Admin',
+            details: `Mengimpor ${created.length} karyawan beserta barcode unik (USR-...) dan akun Operator dari file ${file.name}.`,
+          },
+        });
+
+        return created;
+      });
+
+      return NextResponse.json({
+        success: true,
+        message: `Berhasil mengimpor ${createdEmployees.length} data karyawan beserta barcode uniknya.`,
+        importedCount: createdEmployees.length,
+        skippedCount: parsedRows.length - createdEmployees.length,
+        temporaryPassword: tempPassword,
+        createdEmployees,
+        summary: {
+          createdCount: createdEmployees.length,
+          updatedCount: 0,
+          skippedCount: parsedRows.length - createdEmployees.length,
+        },
+      });
     }
 
     const categories = await prisma.category.findMany({ orderBy: { code: 'asc' } });
@@ -121,6 +335,10 @@ export async function POST(request: Request) {
 
         const errors: string[] = [];
         if (!code) errors.push('Kode tool wajib diisi');
+        if (code) {
+          const reservedErr = getReservedUserBarcodeError(code, 'Kode tool');
+          if (reservedErr) errors.push(reservedErr);
+        }
         if (!name) errors.push('Nama tool wajib diisi');
         if (code && existingCodes.has(code)) errors.push(`Kode ${code} sudah ada di database`);
         if (code && seenInFile.has(code)) errors.push(`Kode ${code} duplikat di dalam file Excel`);
@@ -291,6 +509,10 @@ export async function POST(request: Request) {
 
         const errors: string[] = [];
         if (!code) errors.push('Kode inventaris wajib diisi');
+        if (code) {
+          const reservedErr = getReservedUserBarcodeError(code, 'Kode inventaris');
+          if (reservedErr) errors.push(reservedErr);
+        }
         if (!name) errors.push('Nama barang wajib diisi');
         if (code && existingCodes.has(code)) errors.push(`Kode ${code} sudah ada di database`);
         if (code && seenInFile.has(code)) errors.push(`Kode ${code} duplikat di dalam file Excel`);

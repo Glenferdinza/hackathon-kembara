@@ -12,11 +12,14 @@ import { Pagination } from '@/components/ui/Pagination';
 import { ResponsiveSelect } from '@/components/ui/ResponsiveSelect';
 import { DEPARTMENT_OPTIONS, isMachineDept, SHIFT_OPTIONS } from '@/lib/departments';
 import { invalidateDashboardSummaryCache } from '@/lib/dashboard-client';
+import { isUserBarcode, resolveEmployeeBarcode } from '@/lib/user-barcode';
 
 interface Employee {
   id: string;
   nik: string;
   employeeCode?: string | null;
+  userBarcode?: string | null;
+  cardVersion?: number;
   name: string;
   role?: string;
   department: string;
@@ -88,11 +91,11 @@ export default function LoansPage() {
   const [employee, setEmployee] = useState<Employee | null>(null);
   const [employeesList, setEmployeesList] = useState<Employee[]>([]);
 
-  // State Pemindai RFID / Barcode Karyawan
-  const [isRfidModalOpen, setIsRfidModalOpen] = useState(false);
-  const [rfidInputCode, setRfidInputCode] = useState('');
-  const [rfidScanStatus, setRfidScanStatus] = useState<'IDLE' | 'SCANNING' | 'SUCCESS' | 'ERROR'>('IDLE');
-  const [rfidScanMessage, setRfidScanMessage] = useState('');
+  // State Pemindai Barcode User (Scanner IR / USB)
+  const [isUserScanModalOpen, setIsUserScanModalOpen] = useState(false);
+  const [userScanInputCode, setUserScanInputCode] = useState('');
+  const [userScanStatus, setUserScanStatus] = useState<'IDLE' | 'SCANNING' | 'SUCCESS' | 'ERROR'>('IDLE');
+  const [userScanMessage, setUserScanMessage] = useState('');
 
   // Modal Tambah Karyawan Baru Inline
   const [isQuickAddEmpOpen, setIsQuickAddEmpOpen] = useState(false);
@@ -166,6 +169,7 @@ export default function LoansPage() {
             const matched = json.data.find(
               (e: Employee) =>
                 e.nik.toUpperCase() === cleanQ ||
+                e.userBarcode?.toUpperCase() === cleanQ ||
                 e.employeeCode?.toUpperCase() === cleanQ ||
                 e.name.toUpperCase().includes(cleanQ)
             );
@@ -319,77 +323,127 @@ export default function LoansPage() {
     [employeesList]
   );
 
-  const handleRfidScan = async (codeToVerify?: string) => {
-    const raw = codeToVerify !== undefined ? codeToVerify : rfidInputCode;
-    const code = raw.trim().toUpperCase();
-    if (!code) return;
+  const handleUserBarcodeScan = React.useCallback(
+    async (codeToVerify?: string) => {
+      const raw = codeToVerify !== undefined ? codeToVerify : userScanInputCode;
+      const code = raw.trim().toUpperCase();
+      if (!code) return;
 
-    setRfidScanStatus('SCANNING');
-    setRfidScanMessage('Memverifikasi identitas kartu...');
+      setUserScanStatus('SCANNING');
+      setUserScanMessage('Memverifikasi identitas barcode user...');
 
-    // 1. Cek di daftar karyawan lokal terlebih dahulu
-    const found = employeesList.find(
-      (e) =>
-        e.nik.toUpperCase() === code ||
-        e.employeeCode?.toUpperCase() === code ||
-        e.name.toUpperCase().includes(code)
-    );
-
-    if (found) {
-      if (found.status === 'NONAKTIF') {
-        setRfidScanStatus('ERROR');
-        setRfidScanMessage(`Karyawan ${found.name} (${found.nik}) berstatus NONAKTIF.`);
-        showToast(`Karyawan ${found.name} berstatus NONAKTIF dan tidak diizinkan meminjam.`, 'error');
-        return;
-      }
-      setEmployee(found);
-      setRfidScanStatus('SUCCESS');
-      setRfidScanMessage(`Kartu terverifikasi untuk ${found.name} (${found.nik})`);
-      showToast(`Peminjam ${found.name} (${found.nik}) berhasil diverifikasi via RFID`, 'info');
-      setTimeout(() => {
-        setIsRfidModalOpen(false);
-        setRfidInputCode('');
-        setRfidScanStatus('IDLE');
-        setRfidScanMessage('');
-      }, 700);
-      return;
-    }
-
-    // 2. Jika belum ada di memori lokal, query ke server
-    try {
-      const res = await fetch(`/api/employees?nik=${encodeURIComponent(code)}`);
-      if (res.ok) {
-        const json = await res.json();
-        if (json.data) {
-          const emp = json.data;
-          if (emp.status === 'NONAKTIF') {
-            setRfidScanStatus('ERROR');
-            setRfidScanMessage(`Karyawan ${emp.name} (${emp.nik}) berstatus NONAKTIF dan tidak diizinkan meminjam.`);
-            showToast(`Karyawan ${emp.name} berstatus NONAKTIF.`, 'error');
+      if (isUserBarcode(code)) {
+        try {
+          const res = await fetch(`/api/employees?barcode=${encodeURIComponent(code)}`);
+          const json = await res.json().catch(() => ({}));
+          if (res.ok && json.data) {
+            const emp = json.data as Employee;
+            if (emp.status === 'NONAKTIF') {
+              setUserScanStatus('ERROR');
+              setUserScanMessage(`Karyawan ${emp.name} (${emp.nik}) berstatus NONAKTIF dan tidak diizinkan meminjam.`);
+              showToast(`Karyawan ${emp.name} berstatus NONAKTIF.`, 'error');
+              return;
+            }
+            setEmployeesList((prev) => [emp, ...prev.filter((p) => p.id !== emp.id)]);
+            setEmployee(emp);
+            setUserScanStatus('SUCCESS');
+            setUserScanMessage(`Barcode terverifikasi untuk ${emp.name} (${resolveEmployeeBarcode(emp)})`);
+            showToast(`Peminjam ${emp.name} (${emp.nik}) terverifikasi via barcode`, 'info');
+            setTimeout(() => {
+              setIsUserScanModalOpen(false);
+              setUserScanInputCode('');
+              setUserScanStatus('IDLE');
+              setUserScanMessage('');
+            }, 600);
             return;
           }
-          setEmployeesList((prev) => [emp, ...prev.filter((p) => p.id !== emp.id)]);
-          setEmployee(emp);
-          setRfidScanStatus('SUCCESS');
-          setRfidScanMessage(`Kartu terverifikasi untuk ${emp.name} (${emp.nik})`);
-          showToast(`Peminjam ${emp.name} (${emp.nik}) berhasil diverifikasi via RFID`, 'info');
-          setTimeout(() => {
-            setIsRfidModalOpen(false);
-            setRfidInputCode('');
-            setRfidScanStatus('IDLE');
-            setRfidScanMessage('');
-          }, 700);
+          setUserScanStatus('ERROR');
+          setUserScanMessage(json.error || `Barcode user "${code}" tidak ditemukan.`);
+          showToast(json.error || `Barcode user "${code}" tidak ditemukan.`, 'error');
           return;
+        } catch {
+          // fallback to local check below
         }
       }
-    } catch {
-      // fallback
-    }
 
-    setRfidScanStatus('ERROR');
-    setRfidScanMessage(`Kartu RFID atau barcode "${code}" tidak ditemukan dalam sistem.`);
-    showToast(`Identitas "${code}" tidak ditemukan`, 'error');
-  };
+      const found = employeesList.find(
+        (e) =>
+          e.userBarcode?.toUpperCase() === code ||
+          e.nik.toUpperCase() === code ||
+          e.employeeCode?.toUpperCase() === code ||
+          e.name.toUpperCase().includes(code)
+      );
+
+      if (found) {
+        if (found.status === 'NONAKTIF') {
+          setUserScanStatus('ERROR');
+          setUserScanMessage(`Karyawan ${found.name} (${found.nik}) berstatus NONAKTIF.`);
+          showToast(`Karyawan ${found.name} berstatus NONAKTIF dan tidak diizinkan meminjam.`, 'error');
+          return;
+        }
+        setEmployee(found);
+        setUserScanStatus('SUCCESS');
+        setUserScanMessage(`Identitas terverifikasi untuk ${found.name} (${found.nik})`);
+        showToast(`Peminjam ${found.name} (${found.nik}) berhasil diverifikasi via barcode`, 'info');
+        setTimeout(() => {
+          setIsUserScanModalOpen(false);
+          setUserScanInputCode('');
+          setUserScanStatus('IDLE');
+          setUserScanMessage('');
+        }, 600);
+        return;
+      }
+
+      try {
+        const res = await fetch(`/api/employees?nik=${encodeURIComponent(code)}`);
+        if (res.ok) {
+          const json = await res.json();
+          if (json.data) {
+            const emp = json.data as Employee;
+            if (emp.status === 'NONAKTIF') {
+              setUserScanStatus('ERROR');
+              setUserScanMessage(`Karyawan ${emp.name} (${emp.nik}) berstatus NONAKTIF dan tidak diizinkan meminjam.`);
+              showToast(`Karyawan ${emp.name} berstatus NONAKTIF.`, 'error');
+              return;
+            }
+            setEmployeesList((prev) => [emp, ...prev.filter((p) => p.id !== emp.id)]);
+            setEmployee(emp);
+            setUserScanStatus('SUCCESS');
+            setUserScanMessage(`Identitas terverifikasi untuk ${emp.name} (${emp.nik})`);
+            showToast(`Peminjam ${emp.name} (${emp.nik}) berhasil diverifikasi via barcode`, 'info');
+            setTimeout(() => {
+              setIsUserScanModalOpen(false);
+              setUserScanInputCode('');
+              setUserScanStatus('IDLE');
+              setUserScanMessage('');
+            }, 600);
+            return;
+          }
+        }
+      } catch {
+        // fallback
+      }
+
+      setUserScanStatus('ERROR');
+      setUserScanMessage(`Barcode atau NIK "${code}" tidak ditemukan dalam sistem.`);
+      showToast(`Identitas "${code}" tidak ditemukan`, 'error');
+    },
+    [employeesList, showToast, userScanInputCode]
+  );
+
+  useEffect(() => {
+    const handleIncomingUserScan = (e: Event) => {
+      const custom = e as CustomEvent<{ code?: string }>;
+      const code = custom.detail?.code;
+      if (!code) return;
+      if ((currentView === 'PIC' && !employee && !completedTx && !isQuickAddEmpOpen) || isUserScanModalOpen) {
+        e.preventDefault();
+        void handleUserBarcodeScan(code);
+      }
+    };
+    window.addEventListener('ypti-user-barcode-scan', handleIncomingUserScan);
+    return () => window.removeEventListener('ypti-user-barcode-scan', handleIncomingUserScan);
+  }, [completedTx, currentView, employee, handleUserBarcodeScan, isQuickAddEmpOpen, isUserScanModalOpen]);
 
   const handleQuickCreateEmployee = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -751,7 +805,7 @@ export default function LoansPage() {
                       Nama Karyawan / Penanggung Jawab *
                     </label>
                     <span className="text-xs text-slate-600">
-                      Cari nama/NIK, pilih dari daftar, atau pindai RFID
+                      Cari nama/NIK, pilih dari daftar, atau scan barcode user
                     </span>
                   </div>
 
@@ -763,31 +817,31 @@ export default function LoansPage() {
                         onChange={(val) => handleSelectEmployeeByNik(val)}
                         placeholder={`Pilih atau cari peminjam (${activeEmployeesList.length} karyawan aktif)...`}
                         searchable
-                        searchPlaceholder="Ketik nama, NIK 7 digit, kode badge, atau departemen..."
+                        searchPlaceholder="Ketik nama, NIK 7 digit, barcode USR-, atau departemen..."
                         options={activeEmployeesList.map((emp) => ({
                           value: emp.nik,
                           label: emp.name,
                           subLabel: `${emp.employeeCode ? `${emp.employeeCode} · ` : ''}${emp.nik} · ${emp.department}`,
-                          searchText: `${emp.employeeCode || ''} ${emp.nik} ${emp.department}`,
+                          searchText: `${emp.userBarcode || ''} ${emp.employeeCode || ''} ${emp.nik} ${emp.department}`,
                         }))}
                       />
                     </div>
 
-                    {/* Tombol Scan RFID */}
+                    {/* Tombol Scan Barcode User */}
                     <div className="md:col-span-3 flex items-center gap-2">
                       <button
                         type="button"
                         onClick={() => {
-                          setIsRfidModalOpen(true);
-                          setRfidScanStatus('IDLE');
-                          setRfidScanMessage('');
-                          setRfidInputCode('');
+                          setIsUserScanModalOpen(true);
+                          setUserScanStatus('IDLE');
+                          setUserScanMessage('');
+                          setUserScanInputCode('');
                         }}
-                        title="Scan RFID / Barcode Kartu"
+                        title="Scan Barcode Kartu User"
                         className="flex-1 min-h-[42px] sm:min-h-0 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 hover:border-[#1E40AF] hover:text-[#1E40AF] rounded transition-colors flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
                       >
                         <Scan className="w-4 h-4 text-[#1E40AF]" />
-                        <span>Scan RFID</span>
+                        <span>Scan Barcode</span>
                       </button>
 
                       <button
@@ -1387,11 +1441,11 @@ export default function LoansPage() {
         )}
       </div>
 
-      {/* MODAL PEMINDAI KARTU RFID & BARCODE KARYAWAN */}
-      {isRfidModalOpen && (
+      {/* MODAL PEMINDAI BARCODE KARTU USER */}
+      {isUserScanModalOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50"
-          onClick={() => setIsRfidModalOpen(false)}
+          onClick={() => setIsUserScanModalOpen(false)}
         >
           <div
             className="bg-white rounded border border-slate-300 shadow-xl max-w-md w-full overflow-hidden"
@@ -1400,62 +1454,62 @@ export default function LoansPage() {
             <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 flex items-center gap-2">
               <Scan className="w-4 h-4 text-[#1E40AF]" />
               <span className="text-xs font-bold font-heading text-slate-900 uppercase">
-                Pemindai Kartu RFID &amp; Barcode
+                Pemindai Barcode User (IR / USB)
               </span>
             </div>
 
             <div className="p-5 space-y-4 text-xs">
               <p className="text-slate-600 leading-relaxed">
-                Tempelkan kartu RFID karyawan ke reader USB atau arahkan pemindai barcode ke kartu ID karyawan.
+                Arahkan scanner IR/USB ke barcode kartu karyawan (format <span className="font-mono font-semibold text-slate-800">USR-...</span>) atau ketik NIK 7 digit secara manual.
               </p>
 
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  handleRfidScan();
+                  void handleUserBarcodeScan();
                 }}
                 className="space-y-3"
               >
                 <div className="space-y-1.5">
                   <label className="block font-semibold text-slate-700">
-                    Kode UID RFID / NIK Kartu
+                    Barcode User / NIK Karyawan
                   </label>
                   <input
                     type="text"
                     autoFocus
-                    value={rfidInputCode}
-                    onChange={(e) => setRfidInputCode(e.target.value.toUpperCase())}
-                    placeholder="Menunggu sinyal tap kartu RFID..."
+                    value={userScanInputCode}
+                    onChange={(e) => setUserScanInputCode(e.target.value.toUpperCase())}
+                    placeholder="Tembak barcode USR-... atau ketik NIK"
                     className="w-full bg-slate-50 border border-slate-300 rounded px-3 py-2.5 font-mono text-sm font-bold text-slate-900 focus:outline-none focus:bg-white focus:border-[#1E40AF]"
                   />
                 </div>
 
-                {rfidScanStatus === 'SUCCESS' && (
-                  <div className="p-3 bg-slate-50 border border-slate-300 rounded text-xs text-slate-900 font-semibold">
-                    {rfidScanMessage}
+                {userScanStatus === 'SUCCESS' && (
+                  <div className="p-3 bg-slate-50 border border-slate-300 rounded text-xs text-[#1E40AF] font-semibold">
+                    {userScanMessage}
                   </div>
                 )}
 
-                {rfidScanStatus === 'ERROR' && (
-                  <div className="p-3 bg-slate-50 border border-slate-300 rounded text-xs text-slate-900 font-semibold">
-                    {rfidScanMessage}
+                {userScanStatus === 'ERROR' && (
+                  <div className="p-3 bg-[#FEF2F2] border border-red-200 rounded text-xs text-[#991B1B] font-semibold">
+                    {userScanMessage}
                   </div>
                 )}
 
                 <div className="pt-2 border-t border-slate-200 flex items-center justify-end gap-2">
                   <button
                     type="button"
-                    onClick={() => setIsRfidModalOpen(false)}
+                    onClick={() => setIsUserScanModalOpen(false)}
                     className="px-3.5 py-1.5 font-medium text-slate-600 hover:text-slate-800 rounded transition-colors cursor-pointer"
                   >
                     Batal
                   </button>
                   <button
                     type="submit"
-                    disabled={!rfidInputCode.trim()}
+                    disabled={!userScanInputCode.trim()}
                     className="px-4 py-1.5 font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded transition-colors disabled:opacity-50 cursor-pointer"
                   >
-                    Verifikasi Kartu
+                    Verifikasi Barcode
                   </button>
                 </div>
               </form>

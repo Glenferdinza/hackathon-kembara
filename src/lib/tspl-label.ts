@@ -187,6 +187,7 @@ export function getInkProfileParams(profile: ThermalInkProfile): ThermalInkProfi
 
 export interface TsplPrintableUnit {
   unitCode: string;
+  title?: string | null;
   notes?: string | null;
 }
 
@@ -291,7 +292,7 @@ export function buildTsplCommandsForUnits(params: {
 
     const geom = computeTsplBarcodeGeometry(cleanCode, preset);
     const cleanTitle = preset.includeTitle
-      ? sanitizeTsplText(params.toolName || 'TOOL', preset.maxTitleChars)
+      ? sanitizeTsplText(unit.title || params.toolName || 'TOOL', preset.maxTitleChars)
       : '';
     const cleanNotes =
       preset.includeNotes && unit.notes

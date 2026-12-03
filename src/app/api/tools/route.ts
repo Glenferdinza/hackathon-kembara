@@ -5,6 +5,7 @@ import { generateToolUnitsTx } from '@/lib/tool-units';
 import { parsePaginationParams } from '@/lib/pagination';
 import { parseStockNote, recordStockMovementTx } from '@/lib/stock-ledger';
 import { parseItemImageInput } from '@/lib/item-image';
+import { getReservedUserBarcodeError } from '@/lib/user-barcode';
 
 const INT4_MAX = 2_147_483_647;
 const MAX_TOOL_UNITS_CREATE = 500;
@@ -125,6 +126,10 @@ export async function POST(request: Request) {
     }
 
     const cleanCode = code.trim().toUpperCase();
+    const reservedCodeErr = getReservedUserBarcodeError(cleanCode, 'Kode tool');
+    if (reservedCodeErr) {
+      return NextResponse.json({ error: reservedCodeErr }, { status: 400 });
+    }
     const cleanCategoryId = categoryId.trim();
 
     let stock = 1;

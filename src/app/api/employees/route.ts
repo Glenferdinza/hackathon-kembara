@@ -2,6 +2,12 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getAccountLimits, isQuotaFull } from '@/lib/system-limits';
 import { requireActiveSession, generateTemporaryPassword } from '@/lib/auth';
+import {
+  buildUserBarcode,
+  getReservedUserBarcodeError,
+  parseUserBarcodeNik,
+  resolveEmployeeBarcode,
+} from '@/lib/user-barcode';
 import bcrypt from 'bcryptjs';
 
 export async function GET(request: Request) {
@@ -12,19 +18,32 @@ export async function GET(request: Request) {
 
     const { searchParams } = new URL(request.url);
     const nik = searchParams.get('nik');
+    const barcode = searchParams.get('barcode');
     const search = searchParams.get('search');
     const compact = searchParams.get('compact') === '1';
 
-    if (nik) {
-      const cleanLookup = nik.trim();
+    const lookupParam = barcode || nik;
+    if (lookupParam) {
+      const cleanLookup = lookupParam.trim();
+      const upperLookup = cleanLookup.toUpperCase();
+      const parsedUserBarcode = parseUserBarcodeNik(upperLookup);
+
       const employee = isOperator
         ? await prisma.employee.findFirst({
             where: {
-              OR: [{ employeeCode: cleanLookup.toUpperCase() }],
+              OR: [
+                { userBarcode: upperLookup },
+                { employeeCode: upperLookup },
+                ...(parsedUserBarcode && parsedUserBarcode.version === 1
+                  ? [{ nik: parsedUserBarcode.nik, cardVersion: 1 }]
+                  : []),
+              ],
             },
             select: {
               id: true,
               employeeCode: true,
+              userBarcode: true,
+              cardVersion: true,
               name: true,
               role: true,
               department: true,
@@ -34,7 +53,14 @@ export async function GET(request: Request) {
           })
         : await prisma.employee.findFirst({
             where: {
-              OR: [{ nik: cleanLookup }, { employeeCode: cleanLookup.toUpperCase() }],
+              OR: [
+                { userBarcode: upperLookup },
+                { nik: cleanLookup },
+                { employeeCode: upperLookup },
+                ...(parsedUserBarcode && parsedUserBarcode.version === 1
+                  ? [{ nik: parsedUserBarcode.nik, cardVersion: 1 }]
+                  : []),
+              ],
             },
             include: {
               user: { select: { id: true, email: true, role: true, status: true } },
@@ -42,21 +68,67 @@ export async function GET(request: Request) {
                 where: { status: { not: 'SELESAI' } },
                 include: {
                   items: {
-                    include: { tool: true, inventory: true, toolUnit: true },
+                    include: {
+                      tool: true,
+                      inventory: true,
+                      toolUnit: true,
+                      currentHolder: {
+                        select: { id: true, nik: true, name: true, department: true, shift: true },
+                      },
+                    },
                   },
                 },
+                orderBy: { expectedReturnDate: 'asc' },
               },
             },
           });
 
       if (!employee) {
+        if (parsedUserBarcode && !isOperator) {
+          const owner = await prisma.employee.findUnique({
+            where: { nik: parsedUserBarcode.nik },
+            select: { name: true, nik: true, cardVersion: true, userBarcode: true },
+          });
+          if (owner) {
+            const currentBarcode = resolveEmployeeBarcode(owner);
+            return NextResponse.json(
+              {
+                error: `Barcode kartu lama (${upperLookup}) untuk ${owner.name} sudah diblokir. Gunakan barcode versi terbaru v${owner.cardVersion} (${currentBarcode}).`,
+                blockedCard: true,
+              },
+              { status: 409 }
+            );
+          }
+        }
         return NextResponse.json(
-          { error: `Karyawan dengan NIK / Barcode "${nik}" tidak ditemukan.` },
+          { error: `Karyawan dengan Barcode / NIK "${lookupParam}" tidak ditemukan.` },
           { status: 404 }
         );
       }
 
-      return NextResponse.json({ data: employee });
+      if (
+        parsedUserBarcode &&
+        employee.cardVersion &&
+        parsedUserBarcode.version !== employee.cardVersion
+      ) {
+        const currentBarcode = resolveEmployeeBarcode(employee);
+        return NextResponse.json(
+          {
+            error: `Barcode kartu lama (${upperLookup}) sudah diblokir. Gunakan kartu versi terbaru v${employee.cardVersion} (${currentBarcode}).`,
+            blockedCard: true,
+          },
+          { status: 409 }
+        );
+      }
+
+      return NextResponse.json({
+        data: {
+          ...employee,
+          userBarcode: isOperator
+            ? employee.userBarcode || null
+            : resolveEmployeeBarcode(employee),
+        },
+      });
     }
 
     const where: Record<string, unknown> = {};
@@ -69,6 +141,7 @@ export async function GET(request: Request) {
           ]
         : [
             { nik: { contains: search, mode: 'insensitive' } },
+            { userBarcode: { contains: search, mode: 'insensitive' } },
             { employeeCode: { contains: search, mode: 'insensitive' } },
             { name: { contains: search, mode: 'insensitive' } },
             { department: { contains: search, mode: 'insensitive' } },
@@ -82,6 +155,8 @@ export async function GET(request: Request) {
             id: true,
             ...(isOperator ? {} : { nik: true, phone: true, email: true }),
             employeeCode: true,
+            userBarcode: true,
+            cardVersion: true,
             name: true,
             role: true,
             department: true,
@@ -98,7 +173,14 @@ export async function GET(request: Request) {
           orderBy: { nik: 'asc' },
         });
 
-    return NextResponse.json({ data: employees });
+    const normalizedEmployees = isOperator
+      ? employees
+      : employees.map((emp) => ({
+          ...emp,
+          userBarcode: resolveEmployeeBarcode(emp),
+        }));
+
+    return NextResponse.json({ data: normalizedEmployees });
   } catch (err) {
     console.error('[api/employees GET]', err);
     return NextResponse.json({ error: 'Gagal memuat data karyawan.' }, { status: 500 });
@@ -254,16 +336,21 @@ export async function POST(request: Request) {
         if (!emp) {
           return { status: 404 as const, error: 'Karyawan tidak ditemukan.' };
         }
+        const nextVersion = (emp.cardVersion || 1) + 1;
+        const nextBarcode = buildUserBarcode(emp.nik, nextVersion);
         const updated = await tx.employee.update({
           where: { id },
-          data: { cardVersion: (emp.cardVersion || 1) + 1 },
+          data: {
+            cardVersion: nextVersion,
+            userBarcode: nextBarcode,
+          },
         });
         await tx.auditLog.create({
           data: {
             action: 'PENGGANTIAN_KARTU',
             adminId: session.id,
             adminName: session.name || 'Admin',
-            details: `Penerbitan kartu baru versi ${updated.cardVersion} untuk ${emp.nik} (${emp.name}) karena kartu lama hilang/rusak.`,
+            details: `Penerbitan kartu barcode baru versi ${updated.cardVersion} (${nextBarcode}) untuk ${emp.nik} (${emp.name}) karena kartu lama hilang/rusak.`,
           },
         });
         return { status: 200 as const, updated };
@@ -315,6 +402,10 @@ export async function POST(request: Request) {
         ? employeeCode.trim().toUpperCase()
         : null;
     if (cleanEmployeeCode) {
+      const reservedEmpCodeErr = getReservedUserBarcodeError(cleanEmployeeCode, 'Kode Karyawan');
+      if (reservedEmpCodeErr) {
+        return NextResponse.json({ error: reservedEmpCodeErr }, { status: 400 });
+      }
       const codeCollision = await prisma.employee.findUnique({
         where: { employeeCode: cleanEmployeeCode },
       });
@@ -325,6 +416,8 @@ export async function POST(request: Request) {
         );
       }
     }
+
+    const generatedUserBarcode = buildUserBarcode(cleanNik, 1);
 
     const userCollision = await prisma.user.findUnique({ where: { email: cleanNik } });
     if (userCollision) {
@@ -369,6 +462,7 @@ export async function POST(request: Request) {
         data: {
           nik: cleanNik,
           employeeCode: cleanEmployeeCode,
+          userBarcode: generatedUserBarcode,
           name: name.trim(),
           role: typeof role === 'string' && role.trim() ? role.trim() : 'Operator CNC',
           department: department.trim(),
@@ -398,7 +492,7 @@ export async function POST(request: Request) {
           action: 'TAMBAH_KARYAWAN',
           adminId: session.id,
           adminName: session.name || 'Admin',
-          details: `Pendaftaran anggota baru & akun login Operator: ${emp.nik} - ${emp.name} (${emp.department})`,
+          details: `Pendaftaran anggota baru, barcode ${generatedUserBarcode}, & akun login Operator: ${emp.nik} - ${emp.name} (${emp.department})`,
         },
       });
 
@@ -490,6 +584,10 @@ export async function PUT(request: Request) {
           : undefined;
 
       if (nextEmployeeCode) {
+        const reservedEmpCodeErr = getReservedUserBarcodeError(nextEmployeeCode, 'Kode Karyawan');
+        if (reservedEmpCodeErr) {
+          return { status: 400 as const, error: reservedEmpCodeErr };
+        }
         const codeCollision = await tx.employee.findFirst({
           where: {
             employeeCode: nextEmployeeCode,

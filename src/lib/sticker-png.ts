@@ -127,10 +127,11 @@ function drawSingleStickerOnCanvas(
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
 
-  if (preset.includeTitle && toolName.trim()) {
+  const effectiveTitle = (unit.title || toolName || '').trim();
+  if (preset.includeTitle && effectiveTitle) {
     const titlePx = Math.max(24, Math.round(h * 0.085));
     ctx.font = `600 ${titlePx}px "Segoe UI", system-ui, -apple-system, sans-serif`;
-    const fittedTitle = fitTextTruncated(ctx, toolName, innerW);
+    const fittedTitle = fitTextTruncated(ctx, effectiveTitle, innerW);
     ctx.fillText(fittedTitle, x + w / 2, y + cursorY);
     cursorY += titlePx + 10;
   }
