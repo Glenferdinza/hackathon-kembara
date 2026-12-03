@@ -41,6 +41,9 @@ interface CatalogItem {
   id: string;
   code: string;
   name: string;
+  brand?: string | null;
+  size?: string | null;
+  isConsumable?: boolean;
   location: string;
   availableStock: number;
   unit: string;
@@ -287,7 +290,7 @@ export default function OperatorRequestPage() {
         showToast(json.error || 'Gagal mengirim request pinjam.', 'error');
       } else {
         showToast(
-          `Request ${json.data?.requestNumber} berhasil dikirim ke antrean Admin Tool Room.`,
+          `Request ${json.data?.requestNumber} berhasil dikirim ke antrean Toolman.`,
           'success'
         );
         setCart([]);
@@ -306,7 +309,7 @@ export default function OperatorRequestPage() {
   const handleCancelWaiting = async (reqId: string, requestNumber: string) => {
     const ok = await confirm({
       title: `Batalkan Request ${requestNumber}`,
-      message: 'Batalkan pengajuan pinjam yang masih menunggu diproses Admin Tool Room ini?',
+      message: 'Batalkan pengajuan pinjam yang masih menunggu diproses Toolman ini?',
       confirmText: 'Ya, Batalkan Request',
       cancelText: 'Tutup',
       type: 'danger',
@@ -345,7 +348,7 @@ export default function OperatorRequestPage() {
               Peminjaman Alat &amp; Inventaris
             </h1>
             <p className="text-xs text-slate-600 mt-0.5">
-              Pilih barang yang dibutuhkan agar langsung masuk ke antrean loket Admin Tool Room untuk disiapkan.
+              Pilih barang yang dibutuhkan agar langsung masuk ke antrean loket Toolman untuk disiapkan.
             </p>
           </div>
           <Link
@@ -425,7 +428,9 @@ export default function OperatorRequestPage() {
                           </div>
                           <div className={`text-xs font-semibold mt-1 tabular-nums ${item.availableStock > 0 ? 'text-[#1E40AF]' : 'text-[#991B1B]'}`}>
                             Siap {item.availableStock} {item.unit}
-                            {activeTab === 'TOOL' && item.maxLifeMinutes
+                            {activeTab === 'TOOL' && item.isConsumable
+                              ? ' · Habis Pakai (Tanpa Pengembalian)'
+                              : activeTab === 'TOOL' && typeof item.maxLifeMinutes === 'number'
                               ? ` · Std ${item.maxLifeMinutes.toLocaleString('id-ID')} mnt`
                               : ''}
                           </div>
@@ -487,7 +492,9 @@ export default function OperatorRequestPage() {
                               <div className="font-semibold text-slate-900">{item.name}</div>
                               <div className="text-[11px] text-slate-600">
                                 <span className="font-mono font-semibold">{item.code}</span> · {item.location}
-                                {activeTab === 'TOOL' && item.maxLifeMinutes
+                                {activeTab === 'TOOL' && item.isConsumable
+                                  ? ' · Habis Pakai (Tanpa Pengembalian)'
+                                  : activeTab === 'TOOL' && typeof item.maxLifeMinutes === 'number'
                                   ? ` · Umur Std ${item.maxLifeMinutes.toLocaleString('id-ID')} mnt`
                                   : ''}
                               </div>
@@ -665,7 +672,7 @@ export default function OperatorRequestPage() {
               disabled={submitting || cart.length === 0}
               className="w-full min-h-[44px] py-2.5 font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-md transition-colors disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed cursor-pointer"
             >
-              {submitting ? 'Mengirim Request...' : 'Kirim Request ke Admin Tool Room'}
+              {submitting ? 'Mengirim Request...' : 'Kirim Request ke Toolman'}
             </button>
           </form>
         </div>

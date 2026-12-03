@@ -31,7 +31,45 @@ export function resolveUsageWindowInput(input: {
     };
   }
 
-  // 1. Jika timestamp ISO eksplisit diberikan keduanya (termasuk hasil konversi zona waktu lokal browser)
+  // 1. Jika durasi menit diisi langsung (standar baru tanpa Jam Mulai / Jam Selesai)
+  if (
+    input.usedMinutes !== undefined &&
+    input.usedMinutes !== null &&
+    String(input.usedMinutes).trim() !== '' &&
+    !input.startTime &&
+    !input.endTime &&
+    !input.usageStartAt &&
+    !input.usageEndAt
+  ) {
+    const rawStr = String(input.usedMinutes).trim();
+    if (!/^\d+$/.test(rawStr)) {
+      return {
+        isUnused: false,
+        usedMinutes: 0,
+        usageStartAt: null,
+        usageEndAt: null,
+        error: 'Durasi pemakaian (menit) harus berupa bilangan bulat non-negatif (tanpa detik).',
+      };
+    }
+    const rawMinutes = parseInt(rawStr, 10);
+    if (isNaN(rawMinutes) || rawMinutes < 0) {
+      return {
+        isUnused: false,
+        usedMinutes: 0,
+        usageStartAt: null,
+        usageEndAt: null,
+        error: 'Durasi pemakaian (menit) harus berupa angka >= 0.',
+      };
+    }
+    return {
+      isUnused: rawMinutes === 0,
+      usedMinutes: rawMinutes,
+      usageStartAt: null,
+      usageEndAt: null,
+    };
+  }
+
+  // 2. Jika timestamp ISO eksplisit diberikan keduanya (kompatibilitas telemetri / data historis)
   if (input.usageStartAt && input.usageEndAt) {
     const start = new Date(input.usageStartAt);
     const end = new Date(input.usageEndAt);
@@ -112,11 +150,25 @@ export function resolveUsageWindowInput(input: {
     };
   }
 
-  // 3. Fallback: angka menit langsung (kompatibilitas mundur)
+  // 3. Fallback: angka menit wajib ada bila rentang jam tidak diisi
+  if (
+    input.usedMinutes === undefined ||
+    input.usedMinutes === null ||
+    String(input.usedMinutes).trim() === ''
+  ) {
+    return {
+      isUnused: false,
+      usedMinutes: 0,
+      usageStartAt: null,
+      usageEndAt: null,
+      error: 'Durasi pemakaian (menit) wajib diisi atau centang opsi Belum sempat dipakai.',
+    };
+  }
+
   const rawMinutes =
     typeof input.usedMinutes === 'number'
       ? input.usedMinutes
-      : parseInt(String(input.usedMinutes ?? '0'), 10);
+      : parseInt(String(input.usedMinutes), 10);
 
   if (isNaN(rawMinutes) || rawMinutes < 0) {
     return {
@@ -133,6 +185,46 @@ export function resolveUsageWindowInput(input: {
     usedMinutes: rawMinutes,
     usageStartAt: null,
     usageEndAt: null,
+  };
+}
+
+export function parseDurationMinutesInput(usedMinutesStr: string, isUnused: boolean): number | null {
+  if (isUnused) return 0;
+  const trimmed = usedMinutesStr.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const n = parseInt(trimmed, 10);
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+}
+
+export function buildDurationMinutesClientPayload(
+  usedMinutesStr: string,
+  isUnused: boolean
+): {
+  isUnused: boolean;
+  startTime: null;
+  endTime: null;
+  usageStartAt: null;
+  usageEndAt: null;
+  usedMinutes: number;
+} {
+  if (isUnused) {
+    return {
+      isUnused: true,
+      startTime: null,
+      endTime: null,
+      usageStartAt: null,
+      usageEndAt: null,
+      usedMinutes: 0,
+    };
+  }
+  const mins = parseDurationMinutesInput(usedMinutesStr, false) ?? 0;
+  return {
+    isUnused: false,
+    startTime: null,
+    endTime: null,
+    usageStartAt: null,
+    usageEndAt: null,
+    usedMinutes: mins,
   };
 }
 
@@ -196,18 +288,21 @@ export function formatTimeHHMM(dateVal: string | Date | null | undefined): strin
 }
 
 export function formatUsageWindowLabel(
-  usageStartAt: string | Date | null | undefined,
-  usageEndAt: string | Date | null | undefined,
+  _usageStartAt: string | Date | null | undefined,
+  _usageEndAt: string | Date | null | undefined,
   usedMinutes: number,
   isUnused?: boolean
 ): string {
   if (isUnused || usedMinutes === 0) {
     return 'Belum dipakai (0 mnt)';
   }
-  const s = formatTimeHHMM(usageStartAt);
-  const e = formatTimeHHMM(usageEndAt);
-  if (s && e) {
-    return `${s} - ${e} (${usedMinutes.toLocaleString('id-ID')} mnt)`;
+  const h = Math.floor(usedMinutes / 60);
+  const m = usedMinutes % 60;
+  if (h > 0 && m > 0) {
+    return `${usedMinutes.toLocaleString('id-ID')} mnt (${h} jam ${m} mnt)`;
+  }
+  if (h > 0) {
+    return `${usedMinutes.toLocaleString('id-ID')} mnt (${h} jam)`;
   }
   return `${usedMinutes.toLocaleString('id-ID')} mnt`;
 }

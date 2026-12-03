@@ -22,6 +22,8 @@ model User {
   mustChangePassword     Boolean             @default(false)
   imageData              String? // Foto profil akun (data URL JPEG terkompresi)
   imageUpdatedAt         DateTime?
+  activeSessionId        String? // Pembatasan 1 sesi aktif per akun (single device)
+  activeSessionAt        DateTime?
   employeeId             String?             @unique
   employee               Employee?           @relation(fields: [employeeId], references: [id], onDelete: SetNull)
   createdAt              DateTime            @default(now())
@@ -80,18 +82,40 @@ model Category {
 }
 
 // -------------------------------------------------------------
+// 3B. STORAGE SLOTS (HIERARKI LOKASI: RUANG -> LEMARI/INDUK -> RAK/LACI)
+// -------------------------------------------------------------
+model StorageSlot {
+  id          String      @id @default(uuid())
+  room        String
+  cabinet     String
+  rack        String
+  notes       String?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  tools       Tool[]
+  inventories Inventory[]
+
+  @@unique([room, cabinet, rack])
+  @@index([room, cabinet])
+}
+
+// -------------------------------------------------------------
 // 4. MASTER DATA TOOL (PERKAKAS & CUTTING TOOLS)
 // -------------------------------------------------------------
 model Tool {
   id               String            @id @default(uuid())
   code             String            @unique // e.g. TOL-001
   name             String
+  brand            String?
+  size             String? // Ukuran / dimensi alat untuk filter laporan
+  materialNumber   String? // Kode material / supplier luar negeri (PO)
   categoryId       String
   category         Category          @relation(fields: [categoryId], references: [id])
   specifications   String?
+  isConsumable     Boolean           @default(false) // true = habis pakai (tanpa lifetime & pengembalian)
   unit             String            @default("PCS")
   price            Int               @default(0) // Harga satuan per pcs (Rupiah)
-  maxLifeMinutes   Int               @default(1200) // Batas umur pakai default (menit)
+  maxLifeMinutes   Int               @default(0) // Batas umur pakai default (menit); 0 = hitung akumulasi minus
   lifeAlertPercent Int               @default(15) // Ambang batas peringatan (%)
   totalStock       Int               @default(0)
   availableStock   Int               @default(0)
@@ -101,6 +125,8 @@ model Tool {
   minStock         Int               @default(5)
   location         String
   rack             String? // Informasi rak/laci penyimpanan, contoh "Rak A-02 / Laci 3"
+  storageSlotId    String?
+  storageSlot      StorageSlot?      @relation(fields: [storageSlotId], references: [id], onDelete: SetNull)
   imageData        String? // Foto tool (data URL JPEG terkompresi), diunggah admin
   imageUpdatedAt   DateTime?
   condition        String            @default("BAIK")
@@ -112,6 +138,9 @@ model Tool {
   requestItems     LoanRequestItem[]
 
   @@index([status, code])
+  @@index([brand])
+  @@index([materialNumber])
+  @@index([storageSlotId])
 }
 
 // -------------------------------------------------------------
@@ -123,6 +152,7 @@ model ToolUnit {
   tool                 Tool            @relation(fields: [toolId], references: [id], onDelete: Cascade)
   unitCode             String          @unique // Contoh: TOL-001-U01
   supplierCode         String? // Kode unit bawaan supplier (opsional)
+  rfidUid              String?         @unique // UID tag RFID MFRC522 terpasang, format "A3 4F 2B 11"
   maxLifeMinutes       Int             @default(1200)
   usedLifeMinutes      Int             @default(0)
   remainingLifeMinutes Int             @default(1200)
@@ -199,6 +229,8 @@ model Inventory {
   minStock       Int               @default(2)
   location       String
   rack           String? // Informasi rak/laci penyimpanan
+  storageSlotId  String?
+  storageSlot    StorageSlot?      @relation(fields: [storageSlotId], references: [id], onDelete: SetNull)
   imageData      String? // Foto inventaris (data URL JPEG terkompresi), diunggah admin
   imageUpdatedAt DateTime?
   condition      String            @default("BAIK")
@@ -209,6 +241,7 @@ model Inventory {
   requestItems   LoanRequestItem[]
 
   @@index([status, code])
+  @@index([storageSlotId])
 }
 
 // -------------------------------------------------------------
@@ -457,7 +490,37 @@ model PushSubscription {
 }
 
 // -------------------------------------------------------------
-// 12. BUKU BESAR STOK (JEJAK BARANG MASUK / KELUAR MASTER DATA)
+// 12. STASIUN RFID ESP32 (USB SERIAL & HTTP LANGSUNG KE API, TANPA MQTT)
+// -------------------------------------------------------------
+model RfidDevice {
+  id         String        @id @default(uuid())
+  deviceId   String        @unique // Contoh: ESP32-YPTI-01
+  tokenHash  String        @unique // SHA-256 token alat; token asli hanya ditampilkan sekali
+  tokenHint  String // 4 karakter terakhir token untuk identifikasi di UI
+  mode       String        @default("checkout") // checkout, checkin, register
+  ip         String?
+  firmware   String?
+  lastSeenAt DateTime?
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+  messages   RfidMessage[]
+}
+
+model RfidMessage {
+  id          Int        @id @default(autoincrement())
+  deviceId    String
+  device      RfidDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  direction   String // TO_WEB (tap dari alat) | TO_DEVICE (balasan/perintah web)
+  payload     String
+  deliveredAt DateTime?
+  createdAt   DateTime   @default(now())
+
+  @@index([deviceId, direction, id])
+  @@index([createdAt])
+}
+
+// -------------------------------------------------------------
+// 13. BUKU BESAR STOK (JEJAK BARANG MASUK / KELUAR MASTER DATA)
 // -------------------------------------------------------------
 model StockMovement {
   id             String   @id @default(uuid())

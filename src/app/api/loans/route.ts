@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
 import { nextSequentialDocNumberTx } from '@/lib/doc-number';
+import { recordStockMovementTx } from '@/lib/stock-ledger';
 
 export async function GET(request: Request) {
   try {
@@ -11,7 +12,7 @@ export async function GET(request: Request) {
     }
     if (session.role === 'OPERATOR') {
       return NextResponse.json(
-        { error: 'Akses ditolak. Endpoint ini khusus Admin Tool Room.' },
+        { error: 'Akses ditolak. Endpoint ini khusus Toolman / Admin Tool Room.' },
         { status: 403 }
       );
     }
@@ -141,7 +142,7 @@ export async function POST(request: Request) {
     }
     if (session.role === 'OPERATOR') {
       return NextResponse.json(
-        { error: 'Akses ditolak. Peminjaman loket hanya dapat dicatat oleh Admin Tool Room.' },
+        { error: 'Akses ditolak. Peminjaman loket hanya dapat dicatat oleh Toolman / Admin.' },
         { status: 403 }
       );
     }
@@ -189,6 +190,39 @@ export async function POST(request: Request) {
           }
           if (tool.availableStock < qty) {
             throw new Error(`Stok "${tool.name}" tidak mencukupi! Tersedia: ${tool.availableStock}, Diminta: ${qty}.`);
+          }
+
+          if (tool.isConsumable) {
+            // Barang habis pakai: langsung kurangi stok tersedia & total stok, tidak perlu pengembalian
+            await tx.tool.update({
+              where: { id: tool.id },
+              data: {
+                availableStock: { decrement: qty },
+                totalStock: { decrement: qty },
+              },
+            });
+
+            await recordStockMovementTx(tx, {
+              itemType: 'TOOL',
+              itemId: tool.id,
+              itemCode: tool.code,
+              itemName: tool.name,
+              source: 'PEMAKAIAN_HABIS_PAKAI',
+              stockBefore: tool.totalStock,
+              stockAfter: tool.totalStock - qty,
+              notes: `Pengambilan habis pakai (${transactionNumber}) oleh ${employee.name} (${employee.nik})`,
+              actor: { id: admin.id, name: admin.name || 'Toolman', role: admin.role },
+            });
+
+            itemCreateData.push({
+              itemType: 'TOOL',
+              toolId: tool.id,
+              currentHolderId: employee.id,
+              quantity: qty,
+              returnedQuantity: qty,
+              status: 'SELESAI',
+            });
+            continue;
           }
 
           const totalUnitsForTool = await tx.toolUnit.count({ where: { toolId: tool.id } });
@@ -346,6 +380,8 @@ export async function POST(request: Request) {
       }
 
       // 3. Create Loan Transaction
+      const allConsumableCompleted =
+        itemCreateData.length > 0 && itemCreateData.every((it) => it.status === 'SELESAI');
       const loan = await tx.loanTransaction.create({
         data: {
           transactionNumber,
@@ -353,7 +389,8 @@ export async function POST(request: Request) {
           adminId: admin.id,
           loanDate: new Date(),
           expectedReturnDate: expDate,
-          status: 'DIPINJAM',
+          actualReturnDate: allConsumableCompleted ? new Date() : null,
+          status: allConsumableCompleted ? 'SELESAI' : 'DIPINJAM',
           purpose: purpose?.trim() || null,
           notes: notes?.trim() || null,
           items: {
@@ -402,7 +439,7 @@ export async function PATCH(request: Request) {
     }
     if (session.role === 'OPERATOR') {
       return NextResponse.json(
-        { error: 'Akses ditolak. Hanya Admin Tool Room yang berhak memperpanjang pinjaman.' },
+        { error: 'Akses ditolak. Hanya Toolman / Admin yang berhak memperpanjang pinjaman.' },
         { status: 403 }
       );
     }

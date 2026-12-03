@@ -1,119 +1,70 @@
 'use client';
 
-import React, { useState } from 'react';
-import { computeMinutesFromTimePair } from '@/lib/usage-time';
+import React from 'react';
+import { parseDurationMinutesInput } from '@/lib/usage-time';
 
 interface UsageTimeWindowInputProps {
-  startTime: string;
-  endTime: string;
+  usedMinutes: string;
   isUnused: boolean;
-  onStartTimeChange: (val: string) => void;
-  onEndTimeChange: (val: string) => void;
+  onUsedMinutesChange: (val: string) => void;
   onIsUnusedChange: (val: boolean) => void;
   compact?: boolean;
   labelPrefix?: string;
   referenceTimeHint?: string;
 }
 
-const HHMM_REGEX = /^([01]\d|2[0-3]):([0-5]\d)$/;
-const MAX_DURATION_MINUTES = 24 * 60 - 1;
+const QUICK_MINUTE_ADDITIONS = [15, 30, 60, 120] as const;
 
-function toHHMM(totalMinutesOfDay: number): string {
-  const m = ((totalMinutesOfDay % 1440) + 1440) % 1440;
-  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
-}
-
-function minutesOfDay(hhmm: string): number {
-  const [h, m] = hhmm.split(':').map((v) => parseInt(v, 10));
-  return h * 60 + m;
-}
-
-function nowHHMM(): string {
-  const d = new Date();
-  return toHHMM(d.getHours() * 60 + d.getMinutes());
-}
-
-function parseDurationPart(raw: string): number {
-  const digits = raw.replace(/[^0-9]/g, '');
-  return digits ? parseInt(digits, 10) : 0;
+function formatDurationLabel(mins: number): string {
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  if (h > 0 && m > 0) return `${mins.toLocaleString('id-ID')} menit (${h} jam ${m} mnt)`;
+  if (h > 0) return `${mins.toLocaleString('id-ID')} menit (${h} jam)`;
+  return `${mins.toLocaleString('id-ID')} menit`;
 }
 
 /**
- * Input waktu pemakaian alat. Operator cukup mengetik DURASI (jam + menit);
- * Jam Mulai / Jam Selesai terisi otomatis dan tetap bisa dikoreksi manual.
- * Mengedit salah satu sisi selalu menjaga ketiganya konsisten.
+ * Input total akumulasi durasi pemakaian alat dalam satuan MENIT (tanpa jam mulai/selesai dan tanpa detik).
+ * Wajib diisi >= 1 menit atau mencentang opsi "Belum sempat dipakai (0 menit)".
  */
 export function UsageTimeWindowInput({
-  startTime,
-  endTime,
+  usedMinutes,
   isUnused,
-  onStartTimeChange,
-  onEndTimeChange,
+  onUsedMinutesChange,
   onIsUnusedChange,
   compact = false,
   labelPrefix,
   referenceTimeHint,
 }: UsageTimeWindowInputProps) {
-  const [draft, setDraft] = useState<{ h: string; m: string } | null>(null);
+  const parsedMinutes = parseDurationMinutesInput(usedMinutes, isUnused);
+  const currentNumeric = /^\d+$/.test(usedMinutes.trim()) ? parseInt(usedMinutes.trim(), 10) : 0;
 
-  const computedMinutes = isUnused ? 0 : computeMinutesFromTimePair(startTime, endTime);
-
-  const isOvernight =
-    !isUnused &&
-    Boolean(startTime) &&
-    Boolean(endTime) &&
-    computedMinutes !== null &&
-    endTime < startTime;
-
-  const derivedH = computedMinutes !== null && !isUnused ? String(Math.floor(computedMinutes / 60)) : '';
-  const derivedM = computedMinutes !== null && !isUnused ? String(computedMinutes % 60) : '';
-  const shownH = draft ? draft.h : derivedH;
-  const shownM = draft ? draft.m : derivedM;
-
-  const applyDuration = (hRaw: string, mRaw: string) => {
-    setDraft({ h: hRaw, m: mRaw });
-    if (!hRaw.trim() && !mRaw.trim()) {
-      onStartTimeChange('');
-      onEndTimeChange('');
-      return;
+  const handleAddMinutes = (delta: number) => {
+    if (isUnused) {
+      onIsUnusedChange(false);
     }
-    const total = Math.min(MAX_DURATION_MINUTES, parseDurationPart(hRaw) * 60 + parseDurationPart(mRaw));
-    // Patokan utama Jam Selesai (saat lapor); bila hanya Jam Mulai yang diisi, Jam Selesai yang digeser.
-    if (!HHMM_REGEX.test(endTime) && HHMM_REGEX.test(startTime)) {
-      onEndTimeChange(toHHMM(minutesOfDay(startTime) + total));
-      return;
-    }
-    const anchorEnd = HHMM_REGEX.test(endTime) ? endTime : nowHHMM();
-    onEndTimeChange(anchorEnd);
-    onStartTimeChange(toHHMM(minutesOfDay(anchorEnd) - total));
+    const next = Math.min(99999, currentNumeric + delta);
+    onUsedMinutesChange(String(next));
   };
-
-  const formatDurationLabel = (mins: number) => {
-    const h = Math.floor(mins / 60);
-    const m = mins % 60;
-    if (h > 0 && m > 0) return `${mins} menit (${h} jam ${m} mnt)`;
-    if (h > 0) return `${mins} menit (${h} jam)`;
-    return `${mins} menit`;
-  };
-
-  const numberInputClass =
-    'w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-sm font-mono font-semibold text-slate-900 tabular-nums text-right disabled:bg-slate-100 disabled:text-slate-500 focus:outline-none focus:border-[#1E40AF]';
-  const timeInputClass =
-    'w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-xs font-mono font-semibold text-slate-900 tabular-nums disabled:bg-slate-100 disabled:text-slate-500 focus:outline-none focus:border-[#1E40AF]';
 
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs font-semibold text-slate-700">
-          {labelPrefix || 'Durasi Pemakaian Alat'}
+          {labelPrefix || 'Durasi Pemakaian (Menit) *'}
         </span>
         <label className="inline-flex items-center gap-2 min-h-[40px] sm:min-h-0 py-1 sm:py-0 text-xs font-medium text-slate-700 cursor-pointer select-none">
           <input
             type="checkbox"
             checked={isUnused}
             onChange={(e) => {
-              setDraft(null);
-              onIsUnusedChange(e.target.checked);
+              const checked = e.target.checked;
+              onIsUnusedChange(checked);
+              if (checked) {
+                onUsedMinutesChange('0');
+              } else if (usedMinutes === '0') {
+                onUsedMinutesChange('');
+              }
             }}
             className="w-4 h-4 rounded border-slate-300 text-[#1E40AF] focus:ring-[#1E40AF] cursor-pointer"
           />
@@ -121,83 +72,54 @@ export function UsageTimeWindowInput({
         </label>
       </div>
 
-      <div className={`grid grid-cols-2 gap-2 ${compact ? '' : 'sm:gap-3'}`}>
-        <div>
-          <label className="block text-xs font-medium text-slate-700 mb-1">Durasi (jam)</label>
-          <input
-            type="text"
-            inputMode="numeric"
-            aria-label="Durasi pemakaian dalam jam"
-            placeholder="0"
-            disabled={isUnused}
-            value={isUnused ? '' : shownH}
-            onFocus={() => setDraft({ h: derivedH, m: derivedM })}
-            onBlur={() => setDraft(null)}
-            onChange={(e) => applyDuration(e.target.value.replace(/[^0-9]/g, '').slice(0, 2), shownM)}
-            className={numberInputClass}
-          />
-        </div>
-        <div>
-          <label className="block text-xs font-medium text-slate-700 mb-1">Durasi (menit)</label>
+      <div className={`flex flex-col sm:flex-row sm:items-center gap-2 ${compact ? '' : 'sm:gap-3'}`}>
+        <div className="relative flex-1">
           <input
             type="text"
             inputMode="numeric"
             aria-label="Durasi pemakaian dalam menit"
-            placeholder="0"
+            placeholder="Isi total menit pemakaian (mis. 45)"
             disabled={isUnused}
-            value={isUnused ? '' : shownM}
-            onFocus={() => setDraft({ h: derivedH, m: derivedM })}
-            onBlur={() => setDraft(null)}
-            onChange={(e) => applyDuration(shownH, e.target.value.replace(/[^0-9]/g, '').slice(0, 4))}
-            className={numberInputClass}
+            required={!isUnused}
+            value={isUnused ? '0' : usedMinutes}
+            onChange={(e) => {
+              const digits = e.target.value.replace(/[^0-9]/g, '').slice(0, 5);
+              onUsedMinutesChange(digits);
+            }}
+            className="w-full min-h-[44px] sm:min-h-[38px] bg-white border border-slate-300 rounded-lg pl-3 pr-16 py-2 text-sm font-mono font-semibold text-slate-900 tabular-nums disabled:bg-slate-100 disabled:text-slate-500 focus:outline-none focus:border-[#1E40AF]"
           />
+          <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-500">
+            menit
+          </span>
         </div>
-      </div>
 
-      <div className={`grid grid-cols-2 gap-2 ${compact ? '' : 'sm:gap-3'}`}>
-        <div>
-          <label className="block text-xs font-medium text-slate-700 mb-1">Jam Mulai Pakai</label>
-          <input
-            type="time"
-            disabled={isUnused}
-            required={!isUnused}
-            value={isUnused ? '' : startTime}
-            onChange={(e) => {
-              setDraft(null);
-              onStartTimeChange(e.target.value);
-            }}
-            className={timeInputClass}
-          />
-        </div>
-        <div>
-          <label className="block text-xs font-medium text-slate-700 mb-1">Jam Selesai Pakai</label>
-          <input
-            type="time"
-            disabled={isUnused}
-            required={!isUnused}
-            value={isUnused ? '' : endTime}
-            onChange={(e) => {
-              setDraft(null);
-              onEndTimeChange(e.target.value);
-            }}
-            className={timeInputClass}
-          />
+        <div className="flex flex-wrap items-center gap-1.5">
+          {QUICK_MINUTE_ADDITIONS.map((add) => (
+            <button
+              key={add}
+              type="button"
+              disabled={isUnused}
+              onClick={() => handleAddMinutes(add)}
+              className="min-h-[38px] sm:min-h-[36px] px-2.5 py-1 rounded-md border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:border-[#1E40AF] hover:text-[#1E40AF] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer tabular-nums transition-colors"
+            >
+              +{add}m
+            </button>
+          ))}
         </div>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
         {isUnused ? (
           <span className="font-semibold text-slate-600">
-            Durasi tercatat: 0 menit (alat tidak jadi digunakan)
+            Durasi tercatat: 0 menit (alat belum sempat dipakai)
           </span>
-        ) : computedMinutes !== null ? (
+        ) : parsedMinutes !== null ? (
           <span className="font-semibold text-[#1E40AF]">
-            Durasi tercatat: {formatDurationLabel(computedMinutes)} ({startTime} - {endTime}
-            {isOvernight ? ', lintas tengah malam' : ''})
+            Total akumulasi pemakaian: {formatDurationLabel(parsedMinutes)}
           </span>
         ) : (
-          <span className="text-slate-600">
-            Ketik durasi pemakaian; jam mulai dan selesai terisi otomatis dan bisa dikoreksi.
+          <span className="text-[#92400E] font-medium">
+            Wajib isi durasi pemakaian (minimal 1 menit) atau centang Belum sempat dipakai.
           </span>
         )}
         {referenceTimeHint && <span className="text-slate-600">{referenceTimeHint}</span>}

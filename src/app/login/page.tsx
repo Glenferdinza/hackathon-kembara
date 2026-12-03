@@ -21,6 +21,7 @@ function LoginPageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const modeParam = searchParams.get('mode')?.toUpperCase();
+  const reasonParam = searchParams.get('reason');
   const hasExplicitMode = modeParam === 'OPERATOR' || modeParam === 'ADMIN';
 
   const [activeTab, setActiveTab] = useState<LoginTab>(
@@ -222,9 +223,15 @@ function LoginPageInner() {
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Admin Tool Room
+                Toolman &amp; Admin
               </button>
             </div>
+
+        {reasonParam === 'session_replaced' && !error && (
+          <div className="py-2.5 px-3 rounded-lg bg-[#FFFBEB] border border-amber-200 text-xs text-[#92400E] font-medium leading-snug">
+            Sesi perangkat ini telah diakhiri karena akun Anda baru saja masuk dari perangkat lain (batas 1 perangkat aktif per akun).
+          </div>
+        )}
 
         {error && (
           <div className="py-2.5 px-3 rounded-lg bg-[#FEF2F2] border border-red-200 text-xs text-[#991B1B] font-semibold leading-snug">
@@ -320,7 +327,7 @@ function LoginPageInner() {
             <form onSubmit={handleAdminSubmit} className="space-y-4 text-xs">
               <div>
                 <label htmlFor="admin-username" className="block font-semibold text-slate-700 mb-1.5">
-                  Username / ID Admin *
+                  ID Toolman / Admin *
                 </label>
                 <input
                   id="admin-username"
@@ -329,7 +336,7 @@ function LoginPageInner() {
                   autoComplete="username"
                   value={adminUsername}
                   onChange={(e) => setAdminUsername(e.target.value.replace(/\s+/g, ''))}
-                  placeholder="Masukkan username Admin / Super Admin"
+                  placeholder="Masukkan ID Toolman / Admin"
                   className="w-full min-h-[44px] bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs font-mono font-bold tabular-nums placeholder:font-sans placeholder:font-normal placeholder:text-slate-500 text-slate-900 focus:outline-none focus:border-[#1E40AF] transition-colors"
                 />
               </div>
@@ -349,7 +356,7 @@ function LoginPageInner() {
                 disabled={loading}
                 className="w-full min-h-[44px] py-2.5 px-4 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 disabled:bg-slate-300 rounded-lg transition-colors cursor-pointer"
               >
-                {loading ? 'Memverifikasi Akses...' : 'Masuk ke Sistem Admin'}
+                {loading ? 'Memverifikasi Akses...' : 'Masuk ke Sistem Tool Room'}
               </button>
             </form>
 

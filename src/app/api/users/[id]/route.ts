@@ -18,27 +18,27 @@ export async function PUT(
     const { name, email, role, department, status, newPassword } = body;
 
     const targetUser = await prisma.user.findUnique({ where: { id } });
-    if (!targetUser || !['SUPER_ADMIN', 'ADMIN'].includes(targetUser.role)) {
-      return NextResponse.json({ error: 'Akun Admin / Super Admin tidak ditemukan.' }, { status: 404 });
+    if (!targetUser || !['SUPER_ADMIN', 'ADMIN', 'TOOLMAN'].includes(targetUser.role)) {
+      return NextResponse.json({ error: 'Akun Toolman / Admin tidak ditemukan.' }, { status: 404 });
     }
 
-    // Proteksi anti-lockout bagi akun Super Admin yang sedang aktif digunakan
+    // Proteksi anti-lockout bagi akun Admin (SUPER_ADMIN) yang sedang aktif digunakan
     if (targetUser.id === session.id) {
       if (status === 'NONAKTIF') {
         return NextResponse.json(
-          { error: 'Anda tidak dapat menonaktifkan akun Super Admin yang sedang Anda gunakan.' },
+          { error: 'Anda tidak dapat menonaktifkan akun Admin yang sedang Anda gunakan.' },
           { status: 400 }
         );
       }
       if (role && role !== 'SUPER_ADMIN') {
         return NextResponse.json(
-          { error: 'Anda tidak dapat menurunkan level akses akun Super Admin Anda sendiri.' },
+          { error: 'Anda tidak dapat menurunkan level akses akun Admin Anda sendiri.' },
           { status: 400 }
         );
       }
     }
 
-    // Pastikan minimal ada 1 Super Admin aktif tersisa
+    // Pastikan minimal ada 1 Admin aktif tersisa
     const willDemoteOrDisableSuperAdmin =
       targetUser.role === 'SUPER_ADMIN' &&
       targetUser.status === 'AKTIF' &&
@@ -49,20 +49,29 @@ export async function PUT(
       });
       if (activeSuperCount <= 1) {
         return NextResponse.json(
-          { error: 'Minimal harus terdapat satu akun Super Admin aktif dalam sistem.' },
+          { error: 'Minimal harus terdapat satu akun Admin aktif dalam sistem.' },
           { status: 400 }
         );
       }
     }
 
+    const normalizedBodyRole = role === 'TOOLMAN' ? 'ADMIN' : role;
+    const normalizedTargetRole = targetUser.role === 'TOOLMAN' ? 'ADMIN' : targetUser.role;
     const nextRole: 'SUPER_ADMIN' | 'ADMIN' =
-      role === 'SUPER_ADMIN' || role === 'ADMIN' ? role : (targetUser.role as 'SUPER_ADMIN' | 'ADMIN');
+      normalizedBodyRole === 'SUPER_ADMIN' || normalizedBodyRole === 'ADMIN'
+        ? normalizedBodyRole
+        : (normalizedTargetRole as 'SUPER_ADMIN' | 'ADMIN');
     const nextStatus = status === 'AKTIF' || status === 'NONAKTIF' ? status : targetUser.status;
     const entersActiveQuota =
-      nextStatus === 'AKTIF' && (targetUser.status !== 'AKTIF' || targetUser.role !== nextRole);
+      nextStatus === 'AKTIF' && (targetUser.status !== 'AKTIF' || normalizedTargetRole !== nextRole);
     if (entersActiveQuota) {
       const limit = getAccountLimits()[nextRole];
-      const activeCount = await prisma.user.count({ where: { role: nextRole, status: 'AKTIF' } });
+      const activeCount = await prisma.user.count({
+        where: {
+          role: nextRole === 'ADMIN' ? { in: ['ADMIN', 'TOOLMAN'] } : nextRole,
+          status: 'AKTIF',
+        },
+      });
       if (isQuotaFull(limit, activeCount)) {
         return NextResponse.json(
           {
@@ -101,8 +110,8 @@ export async function PUT(
       }
     }
     if (department !== undefined) updateData.department = String(department).trim();
-    if (role && ['SUPER_ADMIN', 'ADMIN'].includes(role)) {
-      updateData.role = role;
+    if (normalizedBodyRole && ['SUPER_ADMIN', 'ADMIN'].includes(normalizedBodyRole)) {
+      updateData.role = normalizedBodyRole;
     }
     if (status && ['AKTIF', 'NONAKTIF'].includes(status)) {
       updateData.status = status;
@@ -165,7 +174,7 @@ export async function DELETE(
     const { id } = await params;
     if (id === session.id) {
       return NextResponse.json(
-        { error: 'Anda tidak dapat menghapus akun Super Admin yang sedang Anda gunakan.' },
+        { error: 'Anda tidak dapat menghapus akun Admin yang sedang Anda gunakan.' },
         { status: 400 }
       );
     }
@@ -179,8 +188,8 @@ export async function DELETE(
       },
     });
 
-    if (!targetUser || !['SUPER_ADMIN', 'ADMIN'].includes(targetUser.role)) {
-      return NextResponse.json({ error: 'Akun Admin / Super Admin tidak ditemukan.' }, { status: 404 });
+    if (!targetUser || !['SUPER_ADMIN', 'ADMIN', 'TOOLMAN'].includes(targetUser.role)) {
+      return NextResponse.json({ error: 'Akun Toolman / Admin tidak ditemukan.' }, { status: 404 });
     }
 
     if (targetUser.role === 'SUPER_ADMIN' && targetUser.status === 'AKTIF') {
@@ -189,7 +198,7 @@ export async function DELETE(
       });
       if (activeSuperCount <= 1) {
         return NextResponse.json(
-          { error: 'Minimal harus terdapat satu akun Super Admin aktif dalam sistem.' },
+          { error: 'Minimal harus terdapat satu akun Admin aktif dalam sistem.' },
           { status: 400 }
         );
       }

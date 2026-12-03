@@ -227,6 +227,7 @@ function ScanToolContent() {
     unitDetail && unitDetail.maxLifeMinutes > 0
       ? Math.max(0, Math.min(100, Math.round((unitDetail.remainingLifeMinutes / unitDetail.maxLifeMinutes) * 100)))
       : 0;
+  const isZeroAccumulationMode = Boolean(unitDetail && unitDetail.maxLifeMinutes === 0);
   const wearPct = 100 - pct;
   const activeLoan = unitDetail?.loanItems?.[0];
   const currentHolder = activeLoan?.currentHolder || activeLoan?.loanTransaction?.employee;
@@ -349,21 +350,37 @@ function ScanToolContent() {
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
                 <div className="md:col-span-2 p-4 bg-[#F4F6FA] rounded-xl space-y-2">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-                    <span className="font-semibold text-slate-700">Sisa Umur Pakai Unit (Tool Life)</span>
-                    <span className={`font-bold tabular-nums ${pct <= (unitDetail.tool.lifeAlertPercent || 15) ? 'text-red-800' : 'text-[#1E40AF]'}`}>
-                      {unitDetail.remainingLifeMinutes.toLocaleString('id-ID')} / {unitDetail.maxLifeMinutes.toLocaleString('id-ID')} Menit ({pct}%)
+                    <span className="font-semibold text-slate-700">
+                      {isZeroAccumulationMode ? 'Akumulasi Pemakaian Unit (Mulai 0)' : 'Sisa Umur Pakai Unit (Tool Life)'}
+                    </span>
+                    <span
+                      className={`font-bold tabular-nums ${
+                        !isZeroAccumulationMode && pct <= (unitDetail.tool.lifeAlertPercent || 15)
+                          ? 'text-red-800'
+                          : 'text-[#1E40AF]'
+                      }`}
+                    >
+                      {isZeroAccumulationMode
+                        ? `${unitDetail.remainingLifeMinutes.toLocaleString('id-ID')} Menit (Terpakai ${unitDetail.usedLifeMinutes.toLocaleString('id-ID')} mnt)`
+                        : `${unitDetail.remainingLifeMinutes.toLocaleString('id-ID')} / ${unitDetail.maxLifeMinutes.toLocaleString('id-ID')} Menit (${pct}%)`}
                     </span>
                   </div>
-                  <div className="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
-                    <div
-                      className={`h-full rounded-full ${pct <= (unitDetail.tool.lifeAlertPercent || 15) ? 'bg-red-700' : 'bg-[#1E40AF]'}`}
-                      style={{ width: `${pct}%` }}
-                    />
-                  </div>
+                  {!isZeroAccumulationMode && (
+                    <div className="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
+                      <div
+                        className={`h-full rounded-full ${pct <= (unitDetail.tool.lifeAlertPercent || 15) ? 'bg-red-700' : 'bg-[#1E40AF]'}`}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  )}
                   <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-slate-600 tabular-nums">
                     <span>
-                      Terpakai {unitDetail.usedLifeMinutes.toLocaleString('id-ID')} mnt (Keausan{' '}
-                      <strong className="text-slate-900">{wearPct}%</strong>)
+                      Terpakai {unitDetail.usedLifeMinutes.toLocaleString('id-ID')} mnt
+                      {!isZeroAccumulationMode && (
+                        <>
+                          {' '}(Keausan <strong className="text-slate-900">{wearPct}%</strong>)
+                        </>
+                      )}
                     </span>
                     <span>Riwayat Asah Ulang {unitDetail.resharpenCount} kali</span>
                   </div>

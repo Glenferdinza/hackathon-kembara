@@ -15,6 +15,8 @@ import { ModalDialog } from '@/components/ui/ModalDialog';
 import { ExpandableMetaLine } from '@/components/ui/ExpandableMetaLine';
 import { ReasonPromptDialog } from '@/components/ui/ReasonPromptDialog';
 import { ItemImageField } from '@/components/ui/ItemImageField';
+import { StorageLocationPicker } from '@/components/ui/StorageLocationPicker';
+import { StorageLocationsModal } from '@/components/modals/StorageLocationsModal';
 import { useActiveUserRole } from '@/lib/active-user-client';
 import { invalidateDashboardSummaryCache } from '@/lib/dashboard-client';
 import { buildUnitCodePreview, normalizeCustomUnitCode, normalizeUnitSuffix } from '@/lib/tool-units';
@@ -31,6 +33,7 @@ const BarcodeStickerModal = dynamic(
 
 interface ToolUnitItem extends PrintableToolUnit {
   toolId: string;
+  rfidUid?: string | null;
   usedLifeMinutes: number;
   resharpenCount: number;
   status: string;
@@ -45,9 +48,13 @@ interface Tool {
   id: string;
   code: string;
   name: string;
+  brand?: string | null;
+  size?: string | null;
+  materialNumber?: string | null;
   categoryId: string;
   category: { id: string; name: string };
   specifications?: string;
+  isConsumable?: boolean;
   unit: string;
   price?: number;
   maxLifeMinutes?: number;
@@ -59,6 +66,7 @@ interface Tool {
   scrapStock: number;
   location: string;
   rack?: string | null;
+  storageSlotId?: string | null;
   imageUpdatedAt?: string | null;
   condition: string;
   status: string;
@@ -92,6 +100,7 @@ export default function MasterToolPage() {
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
+  const [consumableFilter, setConsumableFilter] = useState('');
   const [categories, setCategories] = useState<{ id: string; name: string }[]>([]);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
@@ -110,6 +119,7 @@ export default function MasterToolPage() {
   // Modals state
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [isImportOpen, setIsImportOpen] = useState(false);
+  const [isLocationsModalOpen, setIsLocationsModalOpen] = useState(false);
   const [editingTool, setEditingTool] = useState<Tool | null>(null);
   const [detailTool, setDetailTool] = useState<ToolDetail | null>(null);
   const [isDeleting, setIsDeleting] = useState<string | null>(null);
@@ -132,12 +142,17 @@ export default function MasterToolPage() {
   // Form inputs
   const [formCode, setFormCode] = useState('');
   const [formName, setFormName] = useState('');
+  const [formBrand, setFormBrand] = useState('');
+  const [formSize, setFormSize] = useState('');
+  const [formMaterialNumber, setFormMaterialNumber] = useState('');
   const [formCategory, setFormCategory] = useState('');
   const [formSpecs, setFormSpecs] = useState('');
+  const [formIsConsumable, setFormIsConsumable] = useState(false);
   const [formUnit, setFormUnit] = useState('PCS');
   const [formStock, setFormStock] = useState('1');
   const [formPrice, setFormPrice] = useState('0');
-  const [formMaxLife, setFormMaxLife] = useState('1200');
+  const [formMaxLife, setFormMaxLife] = useState('0');
+  const [formStorageSlotId, setFormStorageSlotId] = useState<string | null>(null);
   const [formLocation, setFormLocation] = useState('');
   const [formRack, setFormRack] = useState('');
   const [formImage, setFormImage] = useState<string | null | undefined>(undefined);
@@ -209,6 +224,7 @@ export default function MasterToolPage() {
         const query = new URLSearchParams({
           search,
           category: categoryFilter,
+          ...(consumableFilter ? { isConsumable: consumableFilter } : {}),
           page: String(page),
           limit: String(pageSize),
         });
@@ -236,7 +252,7 @@ export default function MasterToolPage() {
         }
       }
     },
-    [search, categoryFilter, page, pageSize, showToast]
+    [search, categoryFilter, consumableFilter, page, pageSize, showToast]
   );
 
   useEffect(() => {
@@ -254,11 +270,16 @@ export default function MasterToolPage() {
     setEditingTool(null);
     setFormCode('');
     setFormName('');
+    setFormBrand('');
+    setFormSize('');
+    setFormMaterialNumber('');
     setFormSpecs('');
+    setFormIsConsumable(false);
     setFormUnit('PCS');
     setFormStock('1');
     setFormPrice('');
-    setFormMaxLife('1200');
+    setFormMaxLife('0');
+    setFormStorageSlotId(null);
     setFormLocation('');
     setFormRack('');
     setFormImage(undefined);
@@ -271,12 +292,17 @@ export default function MasterToolPage() {
     setEditingTool(tool);
     setFormCode(tool.code);
     setFormName(tool.name);
+    setFormBrand(tool.brand || '');
+    setFormSize(tool.size || '');
+    setFormMaterialNumber(tool.materialNumber || '');
     setFormCategory(tool.categoryId);
     setFormSpecs(tool.specifications || '');
+    setFormIsConsumable(Boolean(tool.isConsumable));
     setFormUnit(tool.unit);
     setFormStock(String(tool.totalStock));
     setFormPrice(String(tool.price ?? 0));
-    setFormMaxLife(String(tool.maxLifeMinutes ?? 1200));
+    setFormMaxLife(String(tool.maxLifeMinutes ?? 0));
+    setFormStorageSlotId(tool.storageSlotId || null);
     setFormLocation(tool.location);
     setFormRack(tool.rack || '');
     setFormImage(undefined);
@@ -443,17 +469,28 @@ export default function MasterToolPage() {
       return;
     }
 
+    const parsedLife = formIsConsumable ? 0 : parseInt(formMaxLife || '0', 10);
+    if (!formIsConsumable && (isNaN(parsedLife) || parsedLife < 0)) {
+      showToast('Batas umur pakai harus berupa angka >= 0 menit.', 'error');
+      return;
+    }
+
     setFormSubmitting(true);
     try {
       const payload = {
         code: formCode,
         name: formName,
+        brand: formBrand,
+        size: formSize,
+        materialNumber: formMaterialNumber,
         categoryId: formCategory,
         specifications: formSpecs,
+        isConsumable: formIsConsumable,
         unit: formUnit,
         totalStock: parseInt(formStock, 10),
         price: parseInt(formPrice || '0', 10) || 0,
-        maxLifeMinutes: parseInt(formMaxLife || '1200', 10) || 1200,
+        maxLifeMinutes: parsedLife,
+        storageSlotId: formStorageSlotId,
         location: formLocation,
         rack: formRack,
         condition: formCondition,
@@ -544,14 +581,21 @@ export default function MasterToolPage() {
               + Tambah Tool
             </button>
 
-            <div className="flex items-center gap-2 w-full sm:w-auto">
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
               <RefreshButton onRefresh={fetchTools} loading={loading} />
+              <button
+                type="button"
+                onClick={() => setIsLocationsModalOpen(true)}
+                className="flex-1 sm:flex-initial min-h-[44px] sm:min-h-[36px] px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Kelola Rak
+              </button>
               <button
                 type="button"
                 onClick={() => setIsImportOpen(true)}
                 className="flex-1 sm:flex-initial min-h-[44px] sm:min-h-[36px] px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
               >
-                Impor Excel
+                Impor CSV / Excel
               </button>
 
               <button
@@ -573,7 +617,7 @@ export default function MasterToolPage() {
                 type="text"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="Cari kode, nama perkakas..."
+                placeholder="Cari kode, nama, brand, ukuran, material no..."
                 className="w-full min-h-[44px] sm:min-h-[36px] bg-white border border-slate-300 rounded-md px-3.5 py-1.5 text-xs text-slate-800 placeholder-slate-500 focus:outline-none focus:border-[#1E40AF] transition-colors"
               />
               {isFetching && (
@@ -583,22 +627,40 @@ export default function MasterToolPage() {
               )}
             </div>
 
-            <div className="w-full sm:w-56 min-w-0">
-              <ResponsiveSelect
-                ariaLabel="Filter Kategori Tool"
-                value={categoryFilter}
-                onChange={(val) => {
-                  setCategoryFilter(val);
-                  setPage(1);
-                }}
-                placeholder="Semua Kategori"
-                searchable={categories.length > 6}
-                searchPlaceholder="Cari kategori..."
-                options={[
-                  { value: '', label: 'Semua Kategori' },
-                  ...categories.map((c) => ({ value: c.id, label: c.name })),
-                ]}
-              />
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
+              <div className="w-full sm:w-48 min-w-0">
+                <ResponsiveSelect
+                  ariaLabel="Filter Jenis Alat"
+                  value={consumableFilter}
+                  onChange={(val) => {
+                    setConsumableFilter(val);
+                    setPage(1);
+                  }}
+                  options={[
+                    { value: '', label: 'Semua Jenis Alat' },
+                    { value: 'false', label: 'Alat Berumur / Kembali' },
+                    { value: 'true', label: 'Habis Pakai (Consumable)' },
+                  ]}
+                />
+              </div>
+
+              <div className="w-full sm:w-56 min-w-0">
+                <ResponsiveSelect
+                  ariaLabel="Filter Kategori Tool"
+                  value={categoryFilter}
+                  onChange={(val) => {
+                    setCategoryFilter(val);
+                    setPage(1);
+                  }}
+                  placeholder="Semua Kategori"
+                  searchable={categories.length > 6}
+                  searchPlaceholder="Cari kategori..."
+                  options={[
+                    { value: '', label: 'Semua Kategori' },
+                    ...categories.map((c) => ({ value: c.id, label: c.name })),
+                  ]}
+                />
+              </div>
             </div>
           </div>
 
@@ -609,7 +671,7 @@ export default function MasterToolPage() {
               title="Perkakas Tidak Ditemukan"
               description="Tidak ada data perkakas yang cocok dengan kriteria pencarian atau kategori ini."
               actionLabel="Reset Filter"
-              onAction={() => { setSearchInput(''); setSearch(''); setCategoryFilter(''); setPage(1); }}
+              onAction={() => { setSearchInput(''); setSearch(''); setCategoryFilter(''); setConsumableFilter(''); setPage(1); }}
             />
           ) : (
             <div className={`transition-opacity duration-150 ${isFetching ? 'opacity-60' : 'opacity-100'}`}>
@@ -628,7 +690,16 @@ export default function MasterToolPage() {
                       </span>
                     </div>
                     <ExpandableMetaLine
-                      text={`${t.category?.name || '-'} · ${t.location}${t.rack ? ` · Rak ${t.rack}` : ''}`}
+                      text={[
+                        t.category?.name || '-',
+                        t.brand ? `Brand ${t.brand}` : '',
+                        t.size ? `Ukuran ${t.size}` : '',
+                        t.materialNumber ? `Mat ${t.materialNumber}` : '',
+                        t.isConsumable ? 'Habis Pakai' : '',
+                        `${t.location}${t.rack ? ` · Rak ${t.rack}` : ''}`,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
                     />
                   </div>
 
@@ -643,17 +714,22 @@ export default function MasterToolPage() {
                     </div>
                     <div>
                       <div className="text-[11px] text-slate-600">Umur Std</div>
-                      <div className="font-bold text-slate-800">{(t.maxLifeMinutes || 1200).toLocaleString('id-ID')} m</div>
+                      <div className="font-bold text-slate-800">
+                        {t.isConsumable
+                          ? 'Habis Pakai'
+                          : `${(t.maxLifeMinutes ?? 0).toLocaleString('id-ID')} m`}
+                      </div>
                     </div>
                   </div>
 
                   <div className="grid grid-cols-4 gap-1.5 pt-1">
                     <button
                       type="button"
+                      disabled={Boolean(t.isConsumable)}
                       onClick={() => handleOpenUnitsModal(t)}
-                      className="min-h-[42px] px-2 py-1.5 rounded border border-slate-300 bg-white text-[#1E40AF] font-semibold text-xs hover:bg-blue-50 cursor-pointer"
+                      className="min-h-[42px] px-2 py-1.5 rounded border border-slate-300 bg-white text-[#1E40AF] font-semibold text-xs hover:bg-blue-50 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                     >
-                      Unit QR
+                      {t.isConsumable ? 'Consumable' : 'Unit QR'}
                     </button>
                     <button
                       type="button"
@@ -689,6 +765,7 @@ export default function MasterToolPage() {
                   <tr>
                     <th className="py-2.5 px-3 whitespace-nowrap">KODE</th>
                     <th className="py-2.5 px-3 whitespace-nowrap">NAMA PERALATAN</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">BRAND / UKURAN</th>
                     <th className="py-2.5 px-3 whitespace-nowrap">KATEGORI</th>
                     <th className="py-2.5 px-3 whitespace-nowrap">SPESIFIKASI TEKNIS</th>
                     <th className="py-2.5 px-3 text-center whitespace-nowrap">SATUAN</th>
@@ -708,10 +785,26 @@ export default function MasterToolPage() {
                   {tools.map((t) => (
                     <tr key={t.id} className="hover:bg-slate-50/80 transition-colors">
                       <td className="py-2.5 px-3 font-bold text-slate-900 whitespace-nowrap">
-                        {t.code}
+                        <div>{t.code}</div>
+                        {t.materialNumber && (
+                          <div className="text-[10px] font-mono font-normal text-slate-500">
+                            Mat: {t.materialNumber}
+                          </div>
+                        )}
                       </td>
                       <td className="py-2.5 px-3 font-medium text-slate-900">
-                        {t.name}
+                        <div>{t.name}</div>
+                        {t.isConsumable && (
+                          <span className="text-[10px] font-semibold text-[#92400E]">
+                            Habis Pakai
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3 text-slate-600 whitespace-nowrap">
+                        <div>{t.brand || '-'}</div>
+                        {t.size && (
+                          <div className="text-[11px] text-slate-500">{t.size}</div>
+                        )}
                       </td>
                       <td className="py-2.5 px-3 text-slate-600 whitespace-nowrap">
                         {t.category?.name || '-'}
@@ -726,7 +819,9 @@ export default function MasterToolPage() {
                         {t.price && t.price > 0 ? t.price.toLocaleString('id-ID') : '-'}
                       </td>
                       <td className="py-2.5 px-3 text-right text-slate-700 whitespace-nowrap tabular-nums">
-                        {(t.maxLifeMinutes || 1200).toLocaleString('id-ID')} mnt
+                        {t.isConsumable
+                          ? 'Habis Pakai'
+                          : `${(t.maxLifeMinutes ?? 0).toLocaleString('id-ID')} mnt`}
                       </td>
                       <td className="py-2.5 px-3 text-center font-bold text-slate-900 whitespace-nowrap tabular-nums">
                         {t.totalStock}
@@ -761,15 +856,17 @@ export default function MasterToolPage() {
                       </td>
                       <td className="py-2.5 px-3 text-right whitespace-nowrap">
                         <div className="inline-flex items-center justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenUnitsModal(t)}
-                            aria-label="Kelola Unit & Stiker Barcode"
-                            title="Kelola Unit & Stiker Barcode"
-                            className="w-8 h-8 rounded-lg border border-slate-200 bg-white text-[#1E40AF] hover:bg-blue-50 hover:border-[#1E40AF] flex items-center justify-center transition-colors cursor-pointer"
-                          >
-                            <Barcode className="w-4 h-4" />
-                          </button>
+                          {!t.isConsumable && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenUnitsModal(t)}
+                              aria-label="Kelola Unit & Stiker Barcode"
+                              title="Kelola Unit & Stiker Barcode"
+                              className="w-8 h-8 rounded-lg border border-slate-200 bg-white text-[#1E40AF] hover:bg-blue-50 hover:border-[#1E40AF] flex items-center justify-center transition-colors cursor-pointer"
+                            >
+                              <Barcode className="w-4 h-4" />
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => handleOpenDetail(t.id)}
@@ -901,6 +998,45 @@ export default function MasterToolPage() {
                 />
               </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Brand / Merek
+                  </label>
+                  <input
+                    type="text"
+                    value={formBrand}
+                    onChange={(e) => setFormBrand(e.target.value)}
+                    placeholder="Contoh: OSG / Mitsubishi"
+                    className="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5 focus:outline-none focus:border-[#1E40AF] focus:bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Ukuran (Size)
+                  </label>
+                  <input
+                    type="text"
+                    value={formSize}
+                    onChange={(e) => setFormSize(e.target.value)}
+                    placeholder="Contoh: D12 x 75L"
+                    className="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5 focus:outline-none focus:border-[#1E40AF] focus:bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Material Number (PO)
+                  </label>
+                  <input
+                    type="text"
+                    value={formMaterialNumber}
+                    onChange={(e) => setFormMaterialNumber(e.target.value.toUpperCase())}
+                    placeholder="Kode supplier"
+                    className="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5 font-mono uppercase focus:outline-none focus:border-[#1E40AF] focus:bg-white"
+                  />
+                </div>
+              </div>
+
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
                   Spesifikasi &amp; Parameter Teknis
@@ -912,6 +1048,25 @@ export default function MasterToolPage() {
                   placeholder="Contoh: Solid Carbide, AlTiN Coating, HRC 55, Shank 12mm"
                   className="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5 focus:outline-none focus:border-[#1E40AF] focus:bg-white"
                 />
+              </div>
+
+              <div className="p-2.5 bg-slate-50 border border-slate-200 rounded space-y-1.5">
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={formIsConsumable}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setFormIsConsumable(next);
+                      if (next) setFormMaxLife('0');
+                    }}
+                    className="w-4 h-4 rounded border-slate-300 text-[#1E40AF] focus:ring-[#1E40AF]"
+                  />
+                  <span>Barang Habis Pakai / Consumable (sekali pakai, tanpa lifetime &amp; pengembalian)</span>
+                </label>
+                <p className="text-[11px] text-slate-600 pl-6">
+                  Centang untuk item seperti amplas atau cairan pembersih. Alat tidak habis pakai (cutting tool/endmill) dibiarkan tidak tercentang.
+                </p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -933,7 +1088,7 @@ export default function MasterToolPage() {
                   </label>
                   <input
                     type="number"
-                    min="1"
+                    min={editingTool ? '0' : '1'}
                     required
                     value={formStock}
                     onChange={(e) => setFormStock(e.target.value)}
@@ -978,42 +1133,34 @@ export default function MasterToolPage() {
                   </label>
                   <input
                     type="number"
-                    min="10"
-                    required
-                    value={formMaxLife}
+                    min="0"
+                    disabled={formIsConsumable}
+                    required={!formIsConsumable}
+                    value={formIsConsumable ? '0' : formMaxLife}
                     onChange={(e) => setFormMaxLife(e.target.value)}
-                    placeholder="Contoh: 1200"
-                    className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 tabular-nums focus:outline-none focus:border-[#1E40AF]"
+                    placeholder="0 (hitung minus) atau mis. 1200"
+                    className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 tabular-nums disabled:bg-slate-100 focus:outline-none focus:border-[#1E40AF]"
                   />
+                  <p className="text-[10px] text-slate-500 mt-0.5">
+                    {formIsConsumable
+                      ? 'Barang habis pakai tidak memakai pencatatan umur.'
+                      : 'Isi 0 agar pemakaian terakumulasi ke nilai minus hingga aus.'}
+                  </p>
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Lokasi / Area Penyimpanan *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={formLocation}
-                    onChange={(e) => setFormLocation(e.target.value)}
-                    placeholder="Contoh: Tool Room Gedung A"
-                    className="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5 focus:outline-none focus:border-[#1E40AF] focus:bg-white"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Informasi Rak</label>
-                  <input
-                    type="text"
-                    maxLength={120}
-                    value={formRack}
-                    onChange={(e) => setFormRack(e.target.value)}
-                    placeholder="Contoh: Rak A-02 / Baris 3 / Laci 4"
-                    className="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5 focus:outline-none focus:border-[#1E40AF] focus:bg-white"
-                  />
-                </div>
-              </div>
+              <StorageLocationPicker
+                storageSlotId={formStorageSlotId}
+                location={formLocation}
+                rack={formRack}
+                onChange={(next) => {
+                  setFormStorageSlotId(next.storageSlotId);
+                  setFormLocation(next.location);
+                  setFormRack(next.rack);
+                }}
+                onError={(msg) => showToast(msg, 'error')}
+                onSuccess={(msg) => showToast(msg, 'info')}
+              />
 
               {(() => {
                 const nextStock = parseInt(formStock, 10);
@@ -1045,7 +1192,7 @@ export default function MasterToolPage() {
                     />
                     {needsApproval && (
                       <p className="mt-1 text-[11px] text-[#92400E]">
-                        Pengurangan stok oleh Admin dikirim sebagai pengajuan dan baru berlaku setelah disetujui Super Admin.
+                        Pengurangan stok oleh Toolman dikirim sebagai pengajuan dan baru berlaku setelah disetujui Admin.
                       </p>
                     )}
                   </div>
@@ -1110,6 +1257,30 @@ export default function MasterToolPage() {
                   <p className="font-bold text-sm text-slate-800">
                     {detailTool.location}
                     {detailTool.rack ? ` · ${detailTool.rack}` : ''}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-[10px] text-slate-500 uppercase font-semibold">Brand</span>
+                  <p className="font-semibold text-xs text-slate-800 mt-0.5">{detailTool.brand || '-'}</p>
+                </div>
+                <div>
+                  <span className="text-[10px] text-slate-500 uppercase font-semibold">Ukuran (Size)</span>
+                  <p className="font-semibold text-xs text-slate-800 mt-0.5">{detailTool.size || '-'}</p>
+                </div>
+                <div>
+                  <span className="text-[10px] text-slate-500 uppercase font-semibold">Material Number</span>
+                  <p className="font-mono font-semibold text-xs text-slate-800 mt-0.5">
+                    {detailTool.materialNumber || '-'}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-[10px] text-slate-500 uppercase font-semibold">Jenis / Lifetime</span>
+                  <p className="font-semibold text-xs text-slate-800 mt-0.5 tabular-nums">
+                    {detailTool.isConsumable
+                      ? 'Habis Pakai (Sekali Pakai)'
+                      : (detailTool.maxLifeMinutes ?? 0) === 0
+                      ? 'Tidak Habis Pakai (Default 0 mnt)'
+                      : `${(detailTool.maxLifeMinutes ?? 0).toLocaleString('id-ID')} menit`}
                   </p>
                 </div>
               </div>
@@ -1212,7 +1383,10 @@ export default function MasterToolPage() {
                   Daftar Unit Barcode &amp; Sisa Umur Pakai — {unitsModalTool.code}
                 </h2>
                 <p className="text-[11px] text-slate-500">
-                  {unitsModalTool.name} | Harga Rp{(unitsModalTool.price || 0).toLocaleString('id-ID')} | Batas Umur {(unitsModalTool.maxLifeMinutes || 1200).toLocaleString('id-ID')} menit
+                  {unitsModalTool.name} | Harga Rp{(unitsModalTool.price || 0).toLocaleString('id-ID')} |{' '}
+                  {(unitsModalTool.maxLifeMinutes ?? 0) === 0
+                    ? 'Akumulasi Waktu Pakai (Default 0 mnt)'
+                    : `Batas Umur ${(unitsModalTool.maxLifeMinutes ?? 0).toLocaleString('id-ID')} menit`}
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -1353,26 +1527,37 @@ export default function MasterToolPage() {
                           </div>
 
                           <div className="space-y-1">
-                            <div className="flex items-center justify-between text-[11px] tabular-nums">
-                              <span
-                                className={
-                                  pct <= (unitsModalTool.lifeAlertPercent || 15)
-                                    ? 'font-bold text-red-800'
-                                    : 'font-semibold text-slate-800'
-                                }
-                              >
-                                {u.remainingLifeMinutes.toLocaleString('id-ID')} / {u.maxLifeMinutes.toLocaleString('id-ID')} mnt
-                              </span>
-                              <span className="text-slate-500">{pct}%</span>
-                            </div>
-                            <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                              <div
-                                className={`h-full rounded-full ${
-                                  pct <= (unitsModalTool.lifeAlertPercent || 15) ? 'bg-red-700' : 'bg-[#1E40AF]'
-                                }`}
-                                style={{ width: `${pct}%` }}
-                              />
-                            </div>
+                            {u.maxLifeMinutes > 0 ? (
+                              <>
+                                <div className="flex items-center justify-between text-[11px] tabular-nums">
+                                  <span
+                                    className={
+                                      pct <= (unitsModalTool.lifeAlertPercent || 15)
+                                        ? 'font-bold text-red-800'
+                                        : 'font-semibold text-slate-800'
+                                    }
+                                  >
+                                    {u.remainingLifeMinutes.toLocaleString('id-ID')} / {u.maxLifeMinutes.toLocaleString('id-ID')} mnt
+                                  </span>
+                                  <span className="text-slate-500">{pct}%</span>
+                                </div>
+                                <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                                  <div
+                                    className={`h-full rounded-full ${
+                                      pct <= (unitsModalTool.lifeAlertPercent || 15) ? 'bg-red-700' : 'bg-[#1E40AF]'
+                                    }`}
+                                    style={{ width: `${pct}%` }}
+                                  />
+                                </div>
+                              </>
+                            ) : (
+                              <div className="flex items-center justify-between text-[11px] tabular-nums">
+                                <span className="font-semibold text-slate-800">
+                                  Akumulasi: {u.remainingLifeMinutes.toLocaleString('id-ID')} mnt
+                                </span>
+                                <span className="text-slate-500">Terpakai {u.usedLifeMinutes.toLocaleString('id-ID')} mnt</span>
+                              </div>
+                            )}
                           </div>
 
                           <div className="pt-1 flex flex-wrap items-center gap-2">
@@ -1440,6 +1625,11 @@ export default function MasterToolPage() {
                                 <div className="font-mono font-bold text-slate-900 whitespace-nowrap">
                                   {u.unitCode}
                                 </div>
+                                {u.rfidUid && (
+                                  <div className="text-[11px] font-mono font-semibold text-[#1E40AF]">
+                                    RFID: {u.rfidUid}
+                                  </div>
+                                )}
                                 {(u.notes || u.supplierCode) && (
                                   <div className="text-[11px] text-slate-600 truncate max-w-[200px]">
                                     {[u.notes, u.supplierCode ? `Sup: ${u.supplierCode}` : ''].filter(Boolean).join(' · ')}
@@ -1465,28 +1655,39 @@ export default function MasterToolPage() {
                                 {holder ? `${holder.name} (${holder.nik})` : unitsModalTool.location}
                               </td>
                               <td className="py-2 px-3">
-                                <div className="space-y-1">
-                                  <div className="flex items-center justify-between text-[11px] tabular-nums">
-                                    <span
-                                      className={
-                                        pct <= (unitsModalTool.lifeAlertPercent || 15)
-                                          ? 'font-bold text-red-800'
-                                          : 'font-semibold text-slate-800'
-                                      }
-                                    >
-                                      {u.remainingLifeMinutes.toLocaleString('id-ID')} / {u.maxLifeMinutes.toLocaleString('id-ID')} mnt
-                                    </span>
-                                    <span className="text-slate-500">{pct}%</span>
+                                {u.maxLifeMinutes > 0 ? (
+                                  <div className="space-y-1">
+                                    <div className="flex items-center justify-between text-[11px] tabular-nums">
+                                      <span
+                                        className={
+                                          pct <= (unitsModalTool.lifeAlertPercent || 15)
+                                            ? 'font-bold text-red-800'
+                                            : 'font-semibold text-slate-800'
+                                        }
+                                      >
+                                        {u.remainingLifeMinutes.toLocaleString('id-ID')} / {u.maxLifeMinutes.toLocaleString('id-ID')} mnt
+                                      </span>
+                                      <span className="text-slate-500">{pct}%</span>
+                                    </div>
+                                    <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                                      <div
+                                        className={`h-full rounded-full ${
+                                          pct <= (unitsModalTool.lifeAlertPercent || 15) ? 'bg-red-700' : 'bg-[#1E40AF]'
+                                        }`}
+                                        style={{ width: `${pct}%` }}
+                                      />
+                                    </div>
                                   </div>
-                                  <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                                    <div
-                                      className={`h-full rounded-full ${
-                                        pct <= (unitsModalTool.lifeAlertPercent || 15) ? 'bg-red-700' : 'bg-[#1E40AF]'
-                                      }`}
-                                      style={{ width: `${pct}%` }}
-                                    />
+                                ) : (
+                                  <div className="text-[11px] tabular-nums">
+                                    <div className="font-semibold text-slate-800">
+                                      {u.remainingLifeMinutes.toLocaleString('id-ID')} mnt
+                                    </div>
+                                    <div className="text-slate-500">
+                                      Terpakai {u.usedLifeMinutes.toLocaleString('id-ID')} mnt
+                                    </div>
                                   </div>
-                                </div>
+                                )}
                               </td>
                               <td className="py-2 px-3 text-center tabular-nums text-slate-600">
                                 {u.resharpenCount}x
@@ -1637,6 +1838,11 @@ export default function MasterToolPage() {
           onSuccess={fetchTools}
         />
       )}
+      <StorageLocationsModal
+        isOpen={isLocationsModalOpen}
+        onClose={() => setIsLocationsModalOpen(false)}
+        onChanged={fetchTools}
+      />
       <ReasonPromptDialog
         key={deleteTarget?.id || 'none'}
         isOpen={deleteTarget !== null}
@@ -1644,7 +1850,7 @@ export default function MasterToolPage() {
         message={
           isSuperAdmin
             ? `Hapus master tool "${deleteTarget?.code || ''}"? Tool yang memiliki histori akan dinonaktifkan dan tidak dapat dipinjam lagi.`
-            : `Penghapusan "${deleteTarget?.code || ''}" akan dikirim ke Super Admin dan baru dijalankan setelah disetujui.`
+            : `Penghapusan "${deleteTarget?.code || ''}" akan dikirim ke Admin dan baru dijalankan setelah disetujui.`
         }
         confirmText={isSuperAdmin ? 'Hapus Tool' : 'Kirim Pengajuan'}
         reasonLabel="Alasan penghapusan"

@@ -262,7 +262,7 @@ export async function POST(request: Request) {
           if (emp.user.role !== 'OPERATOR') {
             return {
               status: 400 as const,
-              error: 'Karyawan terhubung dengan akun Admin/Super Admin. Kelola melalui Manajemen Pengguna.',
+              error: 'Karyawan terhubung dengan akun Toolman/Admin. Kelola melalui Manajemen Akun.',
             };
           }
           const collision = await tx.user.findFirst({

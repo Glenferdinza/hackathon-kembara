@@ -5,6 +5,7 @@ import { generateTemporaryPassword, requireActiveSession } from '@/lib/auth';
 import { getAccountLimits, isQuotaFull } from '@/lib/system-limits';
 import { isMachineDept } from '@/lib/departments';
 import { buildUserBarcode, getReservedUserBarcodeError } from '@/lib/user-barcode';
+import { applyInventoryTotalStockTx, applyToolTotalStockTx } from '@/lib/stock-ledger';
 import bcrypt from 'bcryptjs';
 import * as XLSX from 'xlsx';
 
@@ -21,22 +22,53 @@ function sanitizeCell(val: unknown): string {
   return str;
 }
 
-function parseRawImportStock(rawVal: unknown): { value: number; error: string | null } {
+function parseRawImportStock(rawVal: unknown, allowZero = false): { value: number; error: string | null } {
   if (rawVal === undefined || rawVal === null || String(rawVal).trim() === '') {
-    return { value: 1, error: null };
+    return { value: allowZero ? 0 : 1, error: null };
   }
   const str = String(rawVal).trim();
   if (!/^-?\d+$/.test(str)) {
     return { value: 0, error: `Jumlah stok "${str}" bukan angka bulat yang valid` };
   }
   const n = Number(str);
-  if (!Number.isSafeInteger(n) || n < 1 || n > MAX_STOCK_PER_IMPORT_ROW) {
+  const minVal = allowZero ? 0 : 1;
+  if (!Number.isSafeInteger(n) || n < minVal || n > MAX_STOCK_PER_IMPORT_ROW) {
     return {
       value: 0,
-      error: `Jumlah stok harus antara 1 sampai ${MAX_STOCK_PER_IMPORT_ROW} per baris`,
+      error: `Jumlah stok harus antara ${minVal} sampai ${MAX_STOCK_PER_IMPORT_ROW} per baris`,
     };
   }
   return { value: n, error: null };
+}
+
+function parseOptionalNonNegInt(rawVal: unknown, fieldLabel: string): { present: boolean; value: number; error: string | null } {
+  if (rawVal === undefined || rawVal === null || String(rawVal).trim() === '') {
+    return { present: false, value: 0, error: null };
+  }
+  const str = String(rawVal).trim();
+  if (!/^-?\d+$/.test(str)) {
+    return { present: true, value: 0, error: `${fieldLabel} "${str}" harus berupa bilangan bulat >= 0` };
+  }
+  const n = Number(str);
+  if (!Number.isSafeInteger(n) || n < 0 || n > 2_147_483_647) {
+    return { present: true, value: 0, error: `${fieldLabel} harus >= 0` };
+  }
+  return { present: true, value: n, error: null };
+}
+
+function parseConsumableFlag(rawVal: unknown): { present: boolean; value: boolean } {
+  if (rawVal === undefined || rawVal === null || String(rawVal).trim() === '') {
+    return { present: false, value: false };
+  }
+  const upper = String(rawVal).trim().toUpperCase();
+  const isCons =
+    upper === 'HABIS_PAKAI' ||
+    upper === 'HABIS PAKAI' ||
+    upper === 'CONSUMABLE' ||
+    upper === 'YA' ||
+    upper === 'TRUE' ||
+    upper === '1';
+  return { present: true, value: isCons };
 }
 
 export async function POST(request: Request) {
@@ -60,17 +92,20 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Mode import harus "preview" atau "commit".' }, { status: 400 });
     }
     if (!file) {
-      return NextResponse.json({ error: 'File Excel (.xlsx) wajib diunggah.' }, { status: 400 });
+      return NextResponse.json({ error: 'File Excel atau CSV (.xlsx, .xls, .csv) wajib diunggah.' }, { status: 400 });
     }
-    if (!/\.(xlsx|xls)$/i.test(file.name)) {
-      return NextResponse.json({ error: 'Format file wajib berupa .xlsx atau .xls.' }, { status: 400 });
+    if (!/\.(xlsx|xls|csv)$/i.test(file.name)) {
+      return NextResponse.json({ error: 'Format file wajib berupa .xlsx, .xls, atau .csv.' }, { status: 400 });
     }
     if (file.size > 5 * 1024 * 1024) {
       return NextResponse.json({ error: 'Ukuran file melebihi batas maksimal 5 MB.' }, { status: 400 });
     }
 
     const arrayBuffer = await file.arrayBuffer();
-    const workbook = XLSX.read(arrayBuffer, { type: 'buffer' });
+    const isCsv = /\.csv$/i.test(file.name);
+    const workbook = isCsv
+      ? XLSX.read(Buffer.from(arrayBuffer).toString('utf8').replace(/^\uFEFF/, ''), { type: 'string' })
+      : XLSX.read(arrayBuffer, { type: 'buffer' });
     if (!workbook.SheetNames || workbook.SheetNames.length === 0) {
       return NextResponse.json({ error: 'Workbook Excel tidak memiliki sheet yang terbaca.' }, { status: 400 });
     }
@@ -315,22 +350,60 @@ export async function POST(request: Request) {
     const activeCategories = typedCategories.length > 0 ? typedCategories : categories;
     const catMap = Object.fromEntries(activeCategories.map((c) => [c.code.toUpperCase(), c.id]));
     const allCatMap = Object.fromEntries(categories.map((c) => [c.code.toUpperCase(), c.id]));
+    const allCatByNameMap = Object.fromEntries(categories.map((c) => [c.name.trim().toUpperCase(), c.id]));
     const defaultCat = activeCategories[0];
 
     if (type === 'tool') {
-      const existingTools = await prisma.tool.findMany({ select: { code: true } });
-      const existingCodes = new Set(existingTools.map((t) => t.code.toUpperCase()));
+      const existingTools = await prisma.tool.findMany({
+        select: {
+          id: true,
+          code: true,
+          borrowedStock: true,
+          repairStock: true,
+          totalStock: true,
+          isConsumable: true,
+        },
+      });
+      const existingByCode = new Map(existingTools.map((t) => [t.code.toUpperCase(), t]));
       const seenInFile = new Set<string>();
 
-      let runningTotalUnits = 0;
+      let runningNewUnits = 0;
       const parsedRows = rows.map((r, index) => {
         const code = sanitizeCell(r['KODE TOOL'] || r['KODE'] || r['code']).toUpperCase();
+        const existingRow = code ? existingByCode.get(code) : undefined;
+        const action: 'CREATE' | 'UPDATE' = existingRow ? 'UPDATE' : 'CREATE';
+
         const name = sanitizeCell(r['NAMA TOOL'] || r['NAMA'] || r['name']);
         const catCode = sanitizeCell(r['KODE KATEGORI'] || r['KATEGORI']).toUpperCase();
-        const specs = sanitizeCell(r['SPESIFIKASI']);
-        const unit = (sanitizeCell(r['SATUAN']) || 'PCS').toUpperCase();
-        const rawStock = r['JUMLAH STOK'] ?? r['STOK'];
-        const location = sanitizeCell(r['LOKASI RAK'] || r['LOKASI']) || 'Gudang Utama';
+        const brandRaw = r['BRAND'] ?? r['MEREK'];
+        const brand = brandRaw !== undefined ? sanitizeCell(brandRaw) : undefined;
+        const sizeRaw = r['UKURAN (SIZE)'] ?? r['UKURAN'] ?? r['SIZE'];
+        const size = sizeRaw !== undefined ? sanitizeCell(sizeRaw) : undefined;
+        const matRaw = r['MATERIAL NUMBER'] ?? r['KODE SUPPLIER'] ?? r['MATERIAL NO'];
+        const materialNumber = matRaw !== undefined ? sanitizeCell(matRaw).toUpperCase() : undefined;
+        const specsRaw = r['SPESIFIKASI'];
+        const specs = specsRaw !== undefined ? sanitizeCell(specsRaw) : undefined;
+        const consumableParsed = parseConsumableFlag(r['JENIS ALAT'] ?? r['HABIS PAKAI']);
+        const unitRaw = sanitizeCell(r['SATUAN']);
+        const unit = (unitRaw || 'PCS').toUpperCase();
+
+        const rawPrice = r['HARGA SATUAN'] ?? r['HARGA (RP)'] ?? r['HARGA'];
+        const parsedPrice = parseOptionalNonNegInt(rawPrice, 'Harga satuan');
+
+        const rawMaxLife = r['UMUR MAKS (MENIT)'] ?? r['UMUR PAKAI'] ?? r['LIFETIME'];
+        const parsedLife = parseOptionalNonNegInt(rawMaxLife, 'Umur maks (menit)');
+
+        const rawStock = r['TOTAL STOK'] ?? r['JUMLAH STOK'] ?? r['STOK'];
+        const hasStockCol = rawStock !== undefined && rawStock !== null && String(rawStock).trim() !== '';
+        const parsedStock = parseRawImportStock(rawStock, action === 'UPDATE');
+
+        const roomVal = sanitizeCell(r['RUANG']);
+        const cabinetVal = sanitizeCell(r['LOKASI INDUK'] || r['LOKASI RAK'] || r['LOKASI']);
+        const rackVal = sanitizeCell(r['RAK / LACI'] || r['RAK']);
+        const location =
+          roomVal && cabinetVal
+            ? `${roomVal} / ${cabinetVal}`
+            : cabinetVal || (action === 'CREATE' ? 'Gudang Utama' : '');
         const condition = (sanitizeCell(r['KONDISI']) || 'BAIK').toUpperCase();
 
         const errors: string[] = [];
@@ -339,39 +412,72 @@ export async function POST(request: Request) {
           const reservedErr = getReservedUserBarcodeError(code, 'Kode tool');
           if (reservedErr) errors.push(reservedErr);
         }
-        if (!name) errors.push('Nama tool wajib diisi');
-        if (code && existingCodes.has(code)) errors.push(`Kode ${code} sudah ada di database`);
-        if (code && seenInFile.has(code)) errors.push(`Kode ${code} duplikat di dalam file Excel`);
+        if (action === 'CREATE' && !name) errors.push('Nama tool wajib diisi untuk item baru');
+        if (code && seenInFile.has(code)) errors.push(`Kode ${code} duplikat di dalam file`);
         if (code) seenInFile.add(code);
 
-        const resolvedCatId = catCode ? catMap[catCode] || allCatMap[catCode] : defaultCat?.id;
+        const resolvedCatId = catCode
+          ? catMap[catCode] || allCatMap[catCode] || allCatByNameMap[catCode]
+          : defaultCat?.id;
         if (catCode && !resolvedCatId) {
-          errors.push(`Kode kategori "${catCode}" tidak ditemukan di database`);
-        } else if (!resolvedCatId) {
+          errors.push(`Kategori "${catCode}" tidak ditemukan di database`);
+        } else if (action === 'CREATE' && !resolvedCatId) {
           errors.push('Kategori default belum tersedia di database');
         }
 
-        const parsedStock = parseRawImportStock(rawStock);
-        if (parsedStock.error) {
-          errors.push(parsedStock.error);
-        } else {
-          runningTotalUnits += parsedStock.value;
-          if (runningTotalUnits > MAX_TOTAL_UNITS_PER_IMPORT) {
-            errors.push(`Total seluruh unit melebihi batas ${MAX_TOTAL_UNITS_PER_IMPORT} unit per impor`);
+        if (parsedPrice.error) errors.push(parsedPrice.error);
+        if (parsedLife.error) errors.push(parsedLife.error);
+
+        if (hasStockCol || action === 'CREATE') {
+          if (parsedStock.error) {
+            errors.push(parsedStock.error);
+          } else if (existingRow) {
+            const minAllowed = existingRow.borrowedStock + existingRow.repairStock;
+            if (parsedStock.value < minAllowed) {
+              errors.push(`Total stok (${parsedStock.value}) < unit dipinjam/servis (${minAllowed})`);
+            }
+          } else {
+            runningNewUnits += parsedStock.value;
+            if (runningNewUnits > MAX_TOTAL_UNITS_PER_IMPORT) {
+              errors.push(`Total seluruh unit baru melebihi batas ${MAX_TOTAL_UNITS_PER_IMPORT} unit per impor`);
+            }
           }
         }
 
         return {
           rowNumber: index + 2,
+          action,
           code,
-          name,
+          name: name || (existingRow ? '(Tetap)' : ''),
+          rawName: name,
           categoryId: resolvedCatId || '',
+          hasCategory: Boolean(catCode),
           categoryName: catCode || defaultCat?.code || '-',
-          specifications: specs || null,
-          unit,
-          totalStock: parsedStock.value,
+          brand,
+          size,
+          materialNumber,
+          specifications: specs,
+          hasConsumableCol: consumableParsed.present,
+          isConsumable: consumableParsed.present ? consumableParsed.value : existingRow?.isConsumable ?? false,
+          unit: unitRaw ? unit : undefined,
+          effectiveUnit: unit,
+          hasPriceCol: parsedPrice.present,
+          price: parsedPrice.value,
+          hasLifeCol: parsedLife.present,
+          maxLifeMinutes: parsedLife.present ? parsedLife.value : 0,
+          hasStockCol,
+          totalStock: hasStockCol || action === 'CREATE' ? parsedStock.value : existingRow?.totalStock ?? 0,
+          room: roomVal || null,
+          cabinet: cabinetVal || null,
+          rack: rackVal || null,
           location,
-          condition: ['BAIK', 'PERAWATAN', 'RUSAK'].includes(condition) ? condition : 'BAIK',
+          hasLocationCol: Boolean(roomVal || cabinetVal),
+          hasRackCol: r['RAK / LACI'] !== undefined || r['RAK'] !== undefined,
+          condition: sanitizeCell(r['KONDISI'])
+            ? ['BAIK', 'PERAWATAN', 'RUSAK'].includes(condition)
+              ? condition
+              : 'BAIK'
+            : undefined,
           isValid: errors.length === 0,
           errors,
         };
@@ -383,50 +489,125 @@ export async function POST(request: Request) {
           totalRows: parsedRows.length,
           validCount: parsedRows.filter((r) => r.isValid).length,
           invalidCount: parsedRows.filter((r) => !r.isValid).length,
+          createCount: parsedRows.filter((r) => r.isValid && r.action === 'CREATE').length,
+          updateCount: parsedRows.filter((r) => r.isValid && r.action === 'UPDATE').length,
           rows: parsedRows,
         });
       }
 
-      const validRows = parsedRows.filter((r) => r.isValid && Boolean(r.categoryId));
+      const validRows = parsedRows.filter((r) => r.isValid);
       if (validRows.length === 0) {
         return NextResponse.json(
-          { error: 'Tidak ada baris tool valid yang dapat diimpor.' },
+          { error: 'Tidak ada baris tool valid yang dapat diproses.' },
           { status: 400 }
         );
       }
 
-      const importedCount = await prisma.$transaction(async (tx) => {
-        const dbNow = await tx.tool.findMany({
+      const summaryTx = await prisma.$transaction(async (tx) => {
+        const resolveToolSlotId = async (
+          room: string | null,
+          cabinet: string | null,
+          rack: string | null,
+          excludeToolId?: string
+        ): Promise<{ storageSlotId: string | null; location?: string; rack?: string }> => {
+          if (!room || !cabinet || !rack) {
+            return { storageSlotId: null };
+          }
+          const cleanRoom = room.trim().slice(0, 100);
+          const cleanCabinet = cabinet.trim().slice(0, 100);
+          const cleanRack = rack.trim().slice(0, 120);
+          const slot = await tx.storageSlot.upsert({
+            where: {
+              room_cabinet_rack: {
+                room: cleanRoom,
+                cabinet: cleanCabinet,
+                rack: cleanRack,
+              },
+            },
+            update: {},
+            create: {
+              room: cleanRoom,
+              cabinet: cleanCabinet,
+              rack: cleanRack,
+            },
+            include: {
+              tools: {
+                where: { status: 'AKTIF', ...(excludeToolId ? { id: { not: excludeToolId } } : {}) },
+                select: { id: true, code: true },
+              },
+              inventories: {
+                where: { status: 'AKTIF' },
+                select: { id: true, code: true },
+              },
+            },
+          });
+          if (slot.tools.length > 0 || slot.inventories.length > 0) {
+            const blocker = slot.tools[0]?.code || slot.inventories[0]?.code || '';
+            throw new Error(
+              `VALIDATION:Slot lokasi ${cleanRoom} > ${cleanCabinet} > ${cleanRack} sudah terisi oleh ${blocker}.`
+            );
+          }
+          return {
+            storageSlotId: slot.id,
+            location: `${cleanRoom} / ${cleanCabinet}`,
+            rack: cleanRack,
+          };
+        };
+
+        const dbExistingList = await tx.tool.findMany({
           where: { code: { in: validRows.map((v) => v.code) } },
-          select: { code: true },
         });
-        const liveExistingSet = new Set(dbNow.map((d) => d.code.toUpperCase()));
-        const readyRows = validRows.filter((v) => !liveExistingSet.has(v.code));
-        if (readyRows.length === 0) {
-          throw new Error('VALIDATION:Seluruh kode tool pada file sudah terdaftar di database.');
-        }
+        const liveByCode = new Map(dbExistingList.map((d) => [d.code.toUpperCase(), d]));
+        const createRows = validRows.filter((v) => !liveByCode.has(v.code) && Boolean(v.categoryId));
+        const updateRows = validRows.filter((v) => liveByCode.has(v.code));
 
-        const createdTools = await tx.tool.createManyAndReturn({
-          data: readyRows.map((row) => ({
-            code: row.code,
-            name: row.name,
-            categoryId: row.categoryId,
-            specifications: row.specifications,
-            unit: row.unit,
-            totalStock: row.totalStock,
-            availableStock: row.totalStock,
-            borrowedStock: 0,
-            repairStock: 0,
-            scrapStock: 0,
-            location: row.location,
-            condition: row.condition,
-            status: 'AKTIF',
-          })),
-          select: { id: true, code: true, name: true, totalStock: true },
-        });
+        let createdCount = 0;
+        let updatedCount = 0;
+        let generatedUnitCount = 0;
 
-        await tx.stockMovement.createMany({
-          data: createdTools
+        if (createRows.length > 0) {
+          const createData = [];
+          for (const row of createRows) {
+            const resolvedSlot = await resolveToolSlotId(row.room, row.cabinet, row.rack);
+            createData.push({
+              code: row.code,
+              name: row.rawName,
+              categoryId: row.categoryId,
+              brand: row.brand ? row.brand.slice(0, 120) : null,
+              size: row.size ? row.size.slice(0, 120) : null,
+              materialNumber: row.materialNumber ? row.materialNumber.slice(0, 120) : null,
+              specifications: row.specifications || null,
+              isConsumable: row.isConsumable,
+              unit: row.effectiveUnit,
+              price: row.hasPriceCol ? row.price : 0,
+              maxLifeMinutes: row.isConsumable ? 0 : row.maxLifeMinutes,
+              totalStock: row.totalStock,
+              availableStock: row.totalStock,
+              borrowedStock: 0,
+              repairStock: 0,
+              scrapStock: 0,
+              storageSlotId: resolvedSlot.storageSlotId,
+              location: resolvedSlot.location || row.location || 'Gudang Utama',
+              rack: resolvedSlot.rack ?? (row.rack ? row.rack.slice(0, 120) : null),
+              condition: row.condition || 'BAIK',
+              status: 'AKTIF',
+            });
+          }
+
+          const createdTools = await tx.tool.createManyAndReturn({
+            data: createData,
+            select: {
+              id: true,
+              code: true,
+              name: true,
+              totalStock: true,
+              isConsumable: true,
+              maxLifeMinutes: true,
+            },
+          });
+          createdCount = createdTools.length;
+
+          const movRows = createdTools
             .filter((t) => t.totalStock > 0)
             .map((t) => ({
               itemType: 'TOOL',
@@ -440,71 +621,167 @@ export async function POST(request: Request) {
               stockAfter: t.totalStock,
               notes: `Impor dari file ${file.name}`.slice(0, 500),
               actorId: session.id,
-              actorName: session.name || 'Admin',
+              actorName: session.name || 'Toolman',
               actorRole: session.role,
-            })),
-        });
+            }));
+          if (movRows.length > 0) {
+            await tx.stockMovement.createMany({ data: movRows });
+          }
 
-        const unitBatch: Prisma.ToolUnitCreateManyInput[] = [];
-        for (const tool of createdTools) {
-          for (let seq = 1; seq <= tool.totalStock; seq++) {
-            unitBatch.push({
-              toolId: tool.id,
-              unitCode: `${tool.code.toUpperCase()}-U${String(seq).padStart(2, '0')}`,
-              maxLifeMinutes: 1200,
-              usedLifeMinutes: 0,
-              remainingLifeMinutes: 1200,
-              resharpenCount: 0,
-              status: 'TERSEDIA',
-            });
+          const unitBatch: Prisma.ToolUnitCreateManyInput[] = [];
+          for (const tool of createdTools) {
+            if (tool.isConsumable) continue;
+            for (let seq = 1; seq <= tool.totalStock; seq++) {
+              unitBatch.push({
+                toolId: tool.id,
+                unitCode: `${tool.code.toUpperCase()}-U${String(seq).padStart(2, '0')}`,
+                maxLifeMinutes: tool.maxLifeMinutes,
+                usedLifeMinutes: 0,
+                remainingLifeMinutes: tool.maxLifeMinutes,
+                resharpenCount: 0,
+                status: 'TERSEDIA',
+              });
+            }
+          }
+          generatedUnitCount = unitBatch.length;
+          for (let i = 0; i < unitBatch.length; i += 1000) {
+            await tx.toolUnit.createMany({ data: unitBatch.slice(i, i + 1000) });
           }
         }
 
-        for (let i = 0; i < unitBatch.length; i += 1000) {
-          await tx.toolUnit.createMany({ data: unitBatch.slice(i, i + 1000) });
+        const actor = { id: session.id, name: session.name || 'Toolman', role: session.role };
+        for (const row of updateRows) {
+          const existingTool = liveByCode.get(row.code)!;
+          const nextConsumable = row.hasConsumableCol ? row.isConsumable : existingTool.isConsumable;
+          const nextMaxLife = nextConsumable
+            ? 0
+            : row.hasLifeCol
+            ? row.maxLifeMinutes
+            : existingTool.maxLifeMinutes;
+
+          let slotPatch: { storageSlotId?: string | null; location?: string; rack?: string | null } = {};
+          if (row.room && row.cabinet && row.rack) {
+            const resolvedSlot = await resolveToolSlotId(row.room, row.cabinet, row.rack, existingTool.id);
+            slotPatch = {
+              storageSlotId: resolvedSlot.storageSlotId,
+              location: resolvedSlot.location,
+              rack: resolvedSlot.rack,
+            };
+          } else {
+            if (row.hasLocationCol && row.location) {
+              slotPatch.location = row.location;
+              slotPatch.storageSlotId = null;
+            }
+            if (row.hasRackCol) {
+              slotPatch.rack = row.rack ? row.rack.slice(0, 120) : null;
+              slotPatch.storageSlotId = null;
+            }
+          }
+
+          await tx.tool.update({
+            where: { id: existingTool.id },
+            data: {
+              ...(row.rawName ? { name: row.rawName } : {}),
+              ...(row.hasCategory && row.categoryId ? { categoryId: row.categoryId } : {}),
+              ...(row.brand !== undefined ? { brand: row.brand ? row.brand.slice(0, 120) : null } : {}),
+              ...(row.size !== undefined ? { size: row.size ? row.size.slice(0, 120) : null } : {}),
+              ...(row.materialNumber !== undefined
+                ? { materialNumber: row.materialNumber ? row.materialNumber.slice(0, 120) : null }
+                : {}),
+              ...(row.specifications !== undefined
+                ? { specifications: row.specifications || null }
+                : {}),
+              ...(row.hasConsumableCol ? { isConsumable: nextConsumable } : {}),
+              ...(row.unit ? { unit: row.unit } : {}),
+              ...(row.hasPriceCol ? { price: row.price } : {}),
+              ...(row.hasLifeCol || row.hasConsumableCol ? { maxLifeMinutes: nextMaxLife } : {}),
+              ...slotPatch,
+              ...(row.condition ? { condition: row.condition } : {}),
+            },
+          });
+
+          if ((row.hasLifeCol || row.hasConsumableCol) && !nextConsumable && nextMaxLife !== existingTool.maxLifeMinutes) {
+            const availUnits = await tx.toolUnit.findMany({
+              where: { toolId: existingTool.id, status: 'TERSEDIA' },
+              select: { id: true, usedLifeMinutes: true },
+            });
+            for (const u of availUnits) {
+              await tx.toolUnit.update({
+                where: { id: u.id },
+                data: {
+                  maxLifeMinutes: nextMaxLife,
+                  remainingLifeMinutes:
+                    u.usedLifeMinutes === 0 ? nextMaxLife : nextMaxLife - u.usedLifeMinutes,
+                },
+              });
+            }
+          }
+
+          if (row.hasStockCol && row.totalStock !== existingTool.totalStock) {
+            await applyToolTotalStockTx(tx, existingTool.id, row.totalStock, {
+              actor,
+              source: 'IMPORT_EXCEL',
+              notes: `Update massal dari file ${file.name}`.slice(0, 500),
+            });
+          }
+
+          updatedCount += 1;
         }
 
         await tx.auditLog.create({
           data: {
             action: 'IMPORT_EXCEL',
             adminId: session.id,
-            adminName: session.name || 'Admin',
-            details: `Mengimpor ${createdTools.length} master tool beserta ${unitBatch.length} unit barcode dari file ${file.name}`,
+            adminName: session.name || 'Toolman',
+            details: `Impor/Update massal tool dari ${file.name}: ${createdCount} baru (${generatedUnitCount} unit), ${updatedCount} diperbarui.`,
           },
         });
 
-        return createdTools.length;
+        return { createdCount, updatedCount };
       });
 
       return NextResponse.json({
         success: true,
-        message: `Berhasil mengimpor ${importedCount} data master tool.`,
-        importedCount,
-        skippedCount: parsedRows.length - importedCount,
+        message: `Berhasil memproses master tool: ${summaryTx.createdCount} baru, ${summaryTx.updatedCount} diperbarui.`,
+        importedCount: summaryTx.createdCount + summaryTx.updatedCount,
+        skippedCount: parsedRows.length - (summaryTx.createdCount + summaryTx.updatedCount),
         summary: {
-          createdCount: importedCount,
-          updatedCount: 0,
-          skippedCount: parsedRows.length - importedCount,
+          createdCount: summaryTx.createdCount,
+          updatedCount: summaryTx.updatedCount,
+          skippedCount: parsedRows.length - (summaryTx.createdCount + summaryTx.updatedCount),
         },
       });
     } else {
-      const existingInvs = await prisma.inventory.findMany({ select: { code: true } });
-      const existingCodes = new Set(existingInvs.map((i) => i.code.toUpperCase()));
+      const existingInvs = await prisma.inventory.findMany({
+        select: { id: true, code: true, totalStock: true, borrowedStock: true, repairStock: true },
+      });
+      const existingByCode = new Map(existingInvs.map((i) => [i.code.toUpperCase(), i]));
       const seenInFile = new Set<string>();
 
       const parsedRows = rows.map((r, index) => {
         const code = sanitizeCell(r['KODE INVENTARIS'] || r['KODE']).toUpperCase();
+        const existingInv = code ? existingByCode.get(code) : undefined;
+        const action: 'CREATE' | 'UPDATE' = existingInv ? 'UPDATE' : 'CREATE';
+
         const name = sanitizeCell(r['NAMA BARANG'] || r['NAMA']);
         const catCode = sanitizeCell(r['KODE KATEGORI']).toUpperCase();
-        const brand = sanitizeCell(r['MEREK']);
-        const model = sanitizeCell(r['MODEL']);
-        const serialNumber = sanitizeCell(r['SERIAL NUMBER']);
+        const brandRaw = r['MEREK'] ?? r['BRAND'];
+        const brand = brandRaw !== undefined ? sanitizeCell(brandRaw) : undefined;
+        const modelRaw = r['MODEL'];
+        const model = modelRaw !== undefined ? sanitizeCell(modelRaw) : undefined;
+        const serialRaw = r['SERIAL NUMBER'];
+        const serialNumber = serialRaw !== undefined ? sanitizeCell(serialRaw) : undefined;
+        const trackingRaw = sanitizeCell(r['TIPE TRACKING']);
         const trackingType = (
-          sanitizeCell(r['TIPE TRACKING']) || (serialNumber ? 'INDIVIDUAL' : 'QUANTITATIVE')
+          trackingRaw || (serialNumber ? 'INDIVIDUAL' : 'QUANTITATIVE')
         ).toUpperCase();
-        const unit = (sanitizeCell(r['SATUAN']) || 'UNIT').toUpperCase();
-        const rawStock = r['JUMLAH STOK'];
-        const location = sanitizeCell(r['LOKASI']) || 'Gudang Pusat';
+        const unitRaw = sanitizeCell(r['SATUAN']);
+        const unit = (unitRaw || 'UNIT').toUpperCase();
+        const rawStock = r['TOTAL STOK'] ?? r['JUMLAH STOK'];
+        const hasStockCol = rawStock !== undefined && rawStock !== null && String(rawStock).trim() !== '';
+        const location = sanitizeCell(r['LOKASI']) || (action === 'CREATE' ? 'Gudang Pusat' : '');
+        const rackRaw = r['RAK'] ?? r['RAK / LACI'];
+        const rack = rackRaw !== undefined ? sanitizeCell(rackRaw) : undefined;
         const condition = (sanitizeCell(r['KONDISI']) || 'BAIK').toUpperCase();
 
         const errors: string[] = [];
@@ -513,21 +790,22 @@ export async function POST(request: Request) {
           const reservedErr = getReservedUserBarcodeError(code, 'Kode inventaris');
           if (reservedErr) errors.push(reservedErr);
         }
-        if (!name) errors.push('Nama barang wajib diisi');
-        if (code && existingCodes.has(code)) errors.push(`Kode ${code} sudah ada di database`);
-        if (code && seenInFile.has(code)) errors.push(`Kode ${code} duplikat di dalam file Excel`);
+        if (action === 'CREATE' && !name) errors.push('Nama barang wajib diisi');
+        if (code && seenInFile.has(code)) errors.push(`Kode ${code} duplikat di dalam file`);
         if (code) seenInFile.add(code);
 
-        const resolvedCatId = catCode ? catMap[catCode] || allCatMap[catCode] : defaultCat?.id;
+        const resolvedCatId = catCode
+          ? catMap[catCode] || allCatMap[catCode] || allCatByNameMap[catCode]
+          : defaultCat?.id;
         if (catCode && !resolvedCatId) {
           errors.push(`Kode kategori "${catCode}" tidak ditemukan di database`);
-        } else if (!resolvedCatId) {
+        } else if (action === 'CREATE' && !resolvedCatId) {
           errors.push('Kategori default belum tersedia di database');
         }
 
-        let totalStock = 1;
-        if (trackingType !== 'INDIVIDUAL') {
-          const parsedStock = parseRawImportStock(rawStock);
+        let totalStock = existingInv?.totalStock ?? 1;
+        if (trackingType !== 'INDIVIDUAL' && (hasStockCol || action === 'CREATE')) {
+          const parsedStock = parseRawImportStock(rawStock, action === 'UPDATE');
           if (parsedStock.error) {
             errors.push(parsedStock.error);
             totalStock = 0;
@@ -538,18 +816,30 @@ export async function POST(request: Request) {
 
         return {
           rowNumber: index + 2,
+          action,
           code,
-          name,
+          name: name || (existingInv ? '(Tetap)' : ''),
+          rawName: name,
           categoryId: resolvedCatId || '',
+          hasCategory: Boolean(catCode),
           categoryName: catCode || defaultCat?.code || '-',
-          brand: brand || null,
-          model: model || null,
-          serialNumber: serialNumber || null,
+          brand: brand !== undefined ? brand || null : undefined,
+          model: model !== undefined ? model || null : undefined,
+          serialNumber: serialNumber !== undefined ? serialNumber || null : undefined,
           trackingType: trackingType === 'INDIVIDUAL' ? 'INDIVIDUAL' : 'QUANTITATIVE',
-          unit,
+          hasTrackingCol: Boolean(trackingRaw),
+          unit: unitRaw ? unit : undefined,
+          effectiveUnit: unit,
+          hasStockCol,
           totalStock,
           location,
-          condition: ['BAIK', 'PERAWATAN', 'RUSAK'].includes(condition) ? condition : 'BAIK',
+          hasLocationCol: Boolean(sanitizeCell(r['LOKASI'])),
+          rack,
+          condition: sanitizeCell(r['KONDISI'])
+            ? ['BAIK', 'PERAWATAN', 'RUSAK'].includes(condition)
+              ? condition
+              : 'BAIK'
+            : undefined,
           isValid: errors.length === 0,
           errors,
         };
@@ -561,53 +851,57 @@ export async function POST(request: Request) {
           totalRows: parsedRows.length,
           validCount: parsedRows.filter((r) => r.isValid).length,
           invalidCount: parsedRows.filter((r) => !r.isValid).length,
+          createCount: parsedRows.filter((r) => r.isValid && r.action === 'CREATE').length,
+          updateCount: parsedRows.filter((r) => r.isValid && r.action === 'UPDATE').length,
           rows: parsedRows,
         });
       }
 
-      const validRows = parsedRows.filter((r) => r.isValid && Boolean(r.categoryId));
+      const validRows = parsedRows.filter((r) => r.isValid);
       if (validRows.length === 0) {
         return NextResponse.json(
-          { error: 'Tidak ada baris inventaris valid yang dapat diimpor.' },
+          { error: 'Tidak ada baris inventaris valid yang dapat diproses.' },
           { status: 400 }
         );
       }
 
-      const importedCount = await prisma.$transaction(async (tx) => {
+      const summaryTx = await prisma.$transaction(async (tx) => {
         const dbNow = await tx.inventory.findMany({
           where: { code: { in: validRows.map((v) => v.code) } },
-          select: { code: true },
         });
-        const liveExistingSet = new Set(dbNow.map((d) => d.code.toUpperCase()));
-        const readyRows = validRows.filter((v) => !liveExistingSet.has(v.code));
-        if (readyRows.length === 0) {
-          throw new Error('VALIDATION:Seluruh kode inventaris pada file sudah terdaftar di database.');
-        }
+        const liveByCode = new Map(dbNow.map((d) => [d.code.toUpperCase(), d]));
+        const createRows = validRows.filter((v) => !liveByCode.has(v.code) && Boolean(v.categoryId));
+        const updateRows = validRows.filter((v) => liveByCode.has(v.code));
 
-        const created = await tx.inventory.createManyAndReturn({
-          data: readyRows.map((row) => ({
-            code: row.code,
-            name: row.name,
-            categoryId: row.categoryId,
-            brand: row.brand,
-            model: row.model,
-            serialNumber: row.serialNumber,
-            trackingType: row.trackingType,
-            unit: row.unit,
-            totalStock: row.totalStock,
-            availableStock: row.totalStock,
-            borrowedStock: 0,
-            repairStock: 0,
-            scrapStock: 0,
-            location: row.location,
-            condition: row.condition,
-            status: 'AKTIF',
-          })),
-          select: { id: true, code: true, name: true, totalStock: true },
-        });
+        let createdCount = 0;
+        let updatedCount = 0;
 
-        await tx.stockMovement.createMany({
-          data: created
+        if (createRows.length > 0) {
+          const created = await tx.inventory.createManyAndReturn({
+            data: createRows.map((row) => ({
+              code: row.code,
+              name: row.rawName,
+              categoryId: row.categoryId,
+              brand: row.brand ?? null,
+              model: row.model ?? null,
+              serialNumber: row.serialNumber ?? null,
+              trackingType: row.trackingType,
+              unit: row.effectiveUnit,
+              totalStock: row.totalStock,
+              availableStock: row.totalStock,
+              borrowedStock: 0,
+              repairStock: 0,
+              scrapStock: 0,
+              location: row.location || 'Gudang Pusat',
+              rack: row.rack ? row.rack.slice(0, 120) : null,
+              condition: row.condition || 'BAIK',
+              status: 'AKTIF',
+            })),
+            select: { id: true, code: true, name: true, totalStock: true },
+          });
+          createdCount = created.length;
+
+          const movRows = created
             .filter((inv) => inv.totalStock > 0)
             .map((inv) => ({
               itemType: 'INVENTORY',
@@ -621,32 +915,67 @@ export async function POST(request: Request) {
               stockAfter: inv.totalStock,
               notes: `Impor dari file ${file.name}`.slice(0, 500),
               actorId: session.id,
-              actorName: session.name || 'Admin',
+              actorName: session.name || 'Toolman',
               actorRole: session.role,
-            })),
-        });
+            }));
+          if (movRows.length > 0) {
+            await tx.stockMovement.createMany({ data: movRows });
+          }
+        }
+
+        const actor = { id: session.id, name: session.name || 'Toolman', role: session.role };
+        for (const row of updateRows) {
+          const existingInv = liveByCode.get(row.code)!;
+          await tx.inventory.update({
+            where: { id: existingInv.id },
+            data: {
+              ...(row.rawName ? { name: row.rawName } : {}),
+              ...(row.hasCategory && row.categoryId ? { categoryId: row.categoryId } : {}),
+              ...(row.brand !== undefined ? { brand: row.brand } : {}),
+              ...(row.model !== undefined ? { model: row.model } : {}),
+              ...(row.serialNumber !== undefined ? { serialNumber: row.serialNumber } : {}),
+              ...(row.unit ? { unit: row.unit } : {}),
+              ...(row.hasLocationCol && row.location ? { location: row.location } : {}),
+              ...(row.rack !== undefined ? { rack: row.rack ? row.rack.slice(0, 120) : null } : {}),
+              ...(row.condition ? { condition: row.condition } : {}),
+            },
+          });
+
+          if (
+            row.hasStockCol &&
+            existingInv.trackingType !== 'INDIVIDUAL' &&
+            row.totalStock !== existingInv.totalStock
+          ) {
+            await applyInventoryTotalStockTx(tx, existingInv.id, row.totalStock, {
+              actor,
+              source: 'IMPORT_EXCEL',
+              notes: `Update massal dari file ${file.name}`.slice(0, 500),
+            });
+          }
+          updatedCount += 1;
+        }
 
         await tx.auditLog.create({
           data: {
             action: 'IMPORT_EXCEL',
             adminId: session.id,
-            adminName: session.name || 'Admin',
-            details: `Mengimpor ${created.length} master inventaris dari file ${file.name}`,
+            adminName: session.name || 'Toolman',
+            details: `Impor/Update massal inventaris dari ${file.name}: ${createdCount} baru, ${updatedCount} diperbarui.`,
           },
         });
 
-        return created.length;
+        return { createdCount, updatedCount };
       });
 
       return NextResponse.json({
         success: true,
-        message: `Berhasil mengimpor ${importedCount} data master inventaris.`,
-        importedCount,
-        skippedCount: parsedRows.length - importedCount,
+        message: `Berhasil memproses master inventaris: ${summaryTx.createdCount} baru, ${summaryTx.updatedCount} diperbarui.`,
+        importedCount: summaryTx.createdCount + summaryTx.updatedCount,
+        skippedCount: parsedRows.length - (summaryTx.createdCount + summaryTx.updatedCount),
         summary: {
-          createdCount: importedCount,
-          updatedCount: 0,
-          skippedCount: parsedRows.length - importedCount,
+          createdCount: summaryTx.createdCount,
+          updatedCount: summaryTx.updatedCount,
+          skippedCount: parsedRows.length - (summaryTx.createdCount + summaryTx.updatedCount),
         },
       });
     }

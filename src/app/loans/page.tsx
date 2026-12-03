@@ -34,6 +34,7 @@ interface CatalogItem {
   id: string;
   code: string;
   name: string;
+  isConsumable?: boolean;
   location?: string;
   availableStock: number;
   unit?: string;
@@ -997,6 +998,11 @@ export default function LoansPage() {
                                 <div className="font-mono font-bold text-slate-900 tabular-nums">{item.code}</div>
                                 <div className="text-[13px] font-bold text-slate-900 leading-snug mt-0.5">
                                   {item.name}
+                                  {activeCatalogTab === 'TOOL' && item.isConsumable && (
+                                    <span className="ml-1.5 text-[10px] font-semibold text-[#92400E]">
+                                      (Habis Pakai)
+                                    </span>
+                                  )}
                                 </div>
                                 <div className="text-xs text-slate-600 mt-0.5 tabular-nums">
                                   Rak {item.location || 'Utama'} |{' '}

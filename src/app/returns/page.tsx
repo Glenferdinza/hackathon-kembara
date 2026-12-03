@@ -23,10 +23,9 @@ const BarcodeScannerModal = dynamic(
   { ssr: false }
 );
 import {
-  buildUsageWindowClientPayload,
-  computeMinutesFromTimePair,
-  formatTimeHHMM,
+  buildDurationMinutesClientPayload,
   formatUsageWindowLabel,
+  parseDurationMinutesInput,
 } from '@/lib/usage-time';
 
 type ReturnsTab = 'verify' | 'edit_returns' | 'edit_loans' | 'edit_handovers';
@@ -154,11 +153,9 @@ interface ToolUnitOption {
 interface VerifyItemState {
   qty: number;
   condition: string;
-  startTime: string;
-  endTime: string;
+  usedMinutes: string;
   isUnused: boolean;
   returnRequestId?: string;
-  referenceDate?: string;
 }
 
 function toDatetimeLocalValue(iso: string): string {
@@ -207,8 +204,7 @@ function ReturnsContent() {
   const [editingReturn, setEditingReturn] = useState<ReturnTxRow | null>(null);
   const [editRetCondition, setEditRetCondition] = useState('BAIK');
   const [editRetQty, setEditRetQty] = useState(1);
-  const [editRetStartTime, setEditRetStartTime] = useState('');
-  const [editRetEndTime, setEditRetEndTime] = useState('');
+  const [editRetMinutes, setEditRetMinutes] = useState('');
   const [editRetIsUnused, setEditRetIsUnused] = useState(false);
   const [editRetNotes, setEditRetNotes] = useState('');
   const [editRetReason, setEditRetReason] = useState('');
@@ -226,8 +222,7 @@ function ReturnsContent() {
   // Admin Edit Handover modal state
   const [editingHandover, setEditingHandover] = useState<HandoverRow | null>(null);
   const [editHovToEmpId, setEditHovToEmpId] = useState('');
-  const [editHovStartTime, setEditHovStartTime] = useState('');
-  const [editHovEndTime, setEditHovEndTime] = useState('');
+  const [editHovMinutes, setEditHovMinutes] = useState('');
   const [editHovIsUnused, setEditHovIsUnused] = useState(false);
   const [editHovNotes, setEditHovNotes] = useState('');
   const [editHovReason, setEditHovReason] = useState('');
@@ -241,21 +236,19 @@ function ReturnsContent() {
         if (remaining > 0) {
           if (prefillQueue) {
             if (prefillQueue.loanItemId === item.id) {
+              const prefillUnused = Boolean(prefillQueue.isUnused || prefillQueue.usedMinutes === 0);
               initialItems[item.id] = {
                 qty: Math.min(remaining, prefillQueue.quantity),
                 condition: prefillQueue.condition || 'BAIK',
-                startTime: formatTimeHHMM(prefillQueue.usageStartAt),
-                endTime: formatTimeHHMM(prefillQueue.usageEndAt),
-                isUnused: Boolean(prefillQueue.isUnused || prefillQueue.usedMinutes === 0),
+                usedMinutes: prefillUnused ? '0' : String(prefillQueue.usedMinutes || ''),
+                isUnused: prefillUnused,
                 returnRequestId: prefillQueue.id,
-                referenceDate: prefillQueue.usageStartAt || prefillQueue.createdAt,
               };
             } else {
               initialItems[item.id] = {
                 qty: 0,
                 condition: 'BAIK',
-                startTime: '',
-                endTime: '',
+                usedMinutes: '',
                 isUnused: false,
               };
             }
@@ -263,8 +256,7 @@ function ReturnsContent() {
             initialItems[item.id] = {
               qty: remaining,
               condition: 'BAIK',
-              startTime: '',
-              endTime: '',
+              usedMinutes: '',
               isUnused: false,
             };
           }
@@ -481,17 +473,16 @@ function ReturnsContent() {
     for (const [loanItemId, val] of selectedEntries) {
       const loanItem = selectedLoan.items.find((i) => i.id === loanItemId);
       const isToolUnit = Boolean(loanItem?.toolUnit);
-      if (isToolUnit && !val.isUnused && computeMinutesFromTimePair(val.startTime, val.endTime) === null) {
+      if (isToolUnit && parseDurationMinutesInput(val.usedMinutes, val.isUnused) === null) {
         showToast(
-          `Isi Jam Mulai dan Jam Selesai pemakaian untuk unit ${loanItem?.toolUnit?.unitCode}, atau centang Belum sempat dipakai.`,
+          `Isi durasi pemakaian (menit) untuk unit ${loanItem?.toolUnit?.unitCode}, atau centang Belum sempat dipakai.`,
           'error'
         );
         return;
       }
-      const hasTimeWindow = Boolean(val.startTime || val.endTime);
-      const usagePayload = hasTimeWindow || val.isUnused
-        ? buildUsageWindowClientPayload(val.startTime, val.endTime, val.isUnused, val.referenceDate)
-        : { isUnused: false, startTime: null, endTime: null, usageStartAt: null, usageEndAt: null, usedMinutes: 0 };
+      const usagePayload = isToolUnit
+        ? buildDurationMinutesClientPayload(val.usedMinutes, val.isUnused)
+        : { isUnused: true, startTime: null, endTime: null, usageStartAt: null, usageEndAt: null, usedMinutes: 0 };
       itemsToReturn.push({
         loanItemId,
         quantity: val.qty,
@@ -569,12 +560,12 @@ function ReturnsContent() {
 
   // --- ADMIN CORRECTION HANDLERS ---
   const openEditReturnModal = (ret: ReturnTxRow) => {
+    const unused = Boolean(ret.isUnused || ret.usedMinutes === 0);
     setEditingReturn(ret);
     setEditRetCondition(ret.condition || 'BAIK');
     setEditRetQty(ret.quantity || 1);
-    setEditRetStartTime(formatTimeHHMM(ret.usageStartAt));
-    setEditRetEndTime(formatTimeHHMM(ret.usageEndAt));
-    setEditRetIsUnused(Boolean(ret.isUnused || ret.usedMinutes === 0));
+    setEditRetMinutes(unused ? '0' : String(ret.usedMinutes || ''));
+    setEditRetIsUnused(unused);
     setEditRetNotes(ret.notes || '');
     setEditRetReason('');
   };
@@ -587,18 +578,9 @@ function ReturnsContent() {
       return;
     }
     const isMultiUnitReturn = editingReturn.usageLogs.length > 1;
-    const mins = editRetIsUnused
-      ? 0
-      : computeMinutesFromTimePair(editRetStartTime, editRetEndTime);
-    const keepLegacyMinutes =
-      isMultiUnitReturn ||
-      (!editRetIsUnused &&
-        !editRetStartTime &&
-        !editRetEndTime &&
-        editingReturn.usedMinutes > 0 &&
-        !editingReturn.usageStartAt);
-    if (!editRetIsUnused && mins === null && !keepLegacyMinutes) {
-      showToast('Isi Jam Mulai dan Jam Selesai pemakaian, atau centang Belum sempat dipakai.', 'error');
+    const mins = parseDurationMinutesInput(editRetMinutes, editRetIsUnused);
+    if (!isMultiUnitReturn && mins === null) {
+      showToast('Isi durasi pemakaian (minimal 1 menit), atau centang Belum sempat dipakai.', 'error');
       return;
     }
 
@@ -609,14 +591,7 @@ function ReturnsContent() {
           usageEndAt: editingReturn.usageEndAt ?? null,
           isUnused: Boolean(editingReturn.isUnused),
         }
-      : keepLegacyMinutes
-      ? { usedMinutes: editingReturn.usedMinutes, isUnused: false }
-      : buildUsageWindowClientPayload(
-          editRetStartTime,
-          editRetEndTime,
-          editRetIsUnused,
-          editingReturn.returnDate
-        );
+      : buildDurationMinutesClientPayload(editRetMinutes, editRetIsUnused);
 
     setIsSubmitting(true);
     try {
@@ -738,7 +713,7 @@ function ReturnsContent() {
       const res = await fetch(`/api/loans/${loan.id}`, {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reason: 'Pembatalan kesalahan input oleh Admin Tool Room' }),
+        body: JSON.stringify({ reason: 'Pembatalan kesalahan input oleh Toolman' }),
       });
       const json = await res.json();
       if (!res.ok) {
@@ -756,11 +731,11 @@ function ReturnsContent() {
   };
 
   const openEditHandoverModal = (hov: HandoverRow) => {
+    const unused = Boolean(hov.isUnused || hov.usedMinutes === 0);
     setEditingHandover(hov);
     setEditHovToEmpId(hov.toEmployee.id);
-    setEditHovStartTime(formatTimeHHMM(hov.usageStartAt));
-    setEditHovEndTime(formatTimeHHMM(hov.usageEndAt));
-    setEditHovIsUnused(Boolean(hov.isUnused || hov.usedMinutes === 0));
+    setEditHovMinutes(unused ? '0' : String(hov.usedMinutes || ''));
+    setEditHovIsUnused(unused);
     setEditHovNotes(hov.conditionNotes || '');
     setEditHovReason('');
     void loadEmployeesCompact();
@@ -773,28 +748,13 @@ function ReturnsContent() {
       showToast('Alasan koreksi wajib diisi.', 'error');
       return;
     }
-    const mins = editHovIsUnused
-      ? 0
-      : computeMinutesFromTimePair(editHovStartTime, editHovEndTime);
-    const keepLegacyMinutes =
-      !editHovIsUnused &&
-      !editHovStartTime &&
-      !editHovEndTime &&
-      editingHandover.usedMinutes > 0 &&
-      !editingHandover.usageStartAt;
-    if (!editHovIsUnused && mins === null && !keepLegacyMinutes) {
-      showToast('Isi Jam Mulai dan Jam Selesai pemakaian, atau centang Belum sempat dipakai.', 'error');
+    const mins = parseDurationMinutesInput(editHovMinutes, editHovIsUnused);
+    if (mins === null) {
+      showToast('Isi durasi pemakaian (minimal 1 menit), atau centang Belum sempat dipakai.', 'error');
       return;
     }
 
-    const usagePayload = keepLegacyMinutes
-      ? { usedMinutes: editingHandover.usedMinutes, isUnused: false }
-      : buildUsageWindowClientPayload(
-          editHovStartTime,
-          editHovEndTime,
-          editHovIsUnused,
-          editingHandover.createdAt
-        );
+    const usagePayload = buildDurationMinutesClientPayload(editHovMinutes, editHovIsUnused);
 
     setIsSubmitting(true);
     try {
@@ -1715,8 +1675,7 @@ function ReturnsContent() {
                   const currentVal = returnItems[item.id] || {
                     qty: remaining,
                     condition: 'BAIK',
-                    startTime: '',
-                    endTime: '',
+                    usedMinutes: '',
                     isUnused: false,
                   };
 
@@ -1780,25 +1739,22 @@ function ReturnsContent() {
                         <div className="pt-2 border-t border-slate-100">
                           <UsageTimeWindowInput
                             compact
-                            startTime={currentVal.startTime}
-                            endTime={currentVal.endTime}
+                            usedMinutes={currentVal.usedMinutes}
                             isUnused={currentVal.isUnused}
-                            onStartTimeChange={(val) =>
+                            onUsedMinutesChange={(val) =>
                               setReturnItems({
                                 ...returnItems,
-                                [item.id]: { ...currentVal, startTime: val },
-                              })
-                            }
-                            onEndTimeChange={(val) =>
-                              setReturnItems({
-                                ...returnItems,
-                                [item.id]: { ...currentVal, endTime: val },
+                                [item.id]: { ...currentVal, usedMinutes: val },
                               })
                             }
                             onIsUnusedChange={(val) =>
                               setReturnItems({
                                 ...returnItems,
-                                [item.id]: { ...currentVal, isUnused: val },
+                                [item.id]: {
+                                  ...currentVal,
+                                  isUnused: val,
+                                  usedMinutes: val ? '0' : currentVal.usedMinutes === '0' ? '' : currentVal.usedMinutes,
+                                },
                               })
                             }
                           />
@@ -1905,11 +1861,9 @@ function ReturnsContent() {
                   </div>
                 ) : (
                   <UsageTimeWindowInput
-                    startTime={editRetStartTime}
-                    endTime={editRetEndTime}
+                    usedMinutes={editRetMinutes}
                     isUnused={editRetIsUnused}
-                    onStartTimeChange={setEditRetStartTime}
-                    onEndTimeChange={setEditRetEndTime}
+                    onUsedMinutesChange={setEditRetMinutes}
                     onIsUnusedChange={setEditRetIsUnused}
                   />
                 )}
@@ -2131,11 +2085,9 @@ function ReturnsContent() {
 
               <div className="pt-2 border-t border-slate-200">
                 <UsageTimeWindowInput
-                  startTime={editHovStartTime}
-                  endTime={editHovEndTime}
+                  usedMinutes={editHovMinutes}
                   isUnused={editHovIsUnused}
-                  onStartTimeChange={setEditHovStartTime}
-                  onEndTimeChange={setEditHovEndTime}
+                  onUsedMinutesChange={setEditHovMinutes}
                   onIsUnusedChange={setEditHovIsUnused}
                 />
               </div>

@@ -82,7 +82,7 @@ export async function PATCH(
     if (action === 'ADMIN_REJECT') {
       if (session.role === 'OPERATOR') {
         return NextResponse.json(
-          { error: 'Hanya Admin Tool Room yang berhak menolak verifikasi pengembalian.' },
+          { error: 'Hanya Toolman / Admin yang berhak menolak verifikasi pengembalian.' },
           { status: 403 }
         );
       }

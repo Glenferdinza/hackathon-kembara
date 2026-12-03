@@ -27,12 +27,19 @@ export async function GET(request: Request) {
 
     const { searchParams } = new URL(request.url);
     const type = searchParams.get('type') || 'all'; // all, tools, inventories, loans, overdue, usage, lifespan
+    const format = searchParams.get('format') === 'csv' ? 'csv' : 'xlsx';
     const allowedExportTypes = ['all', 'tools', 'inventories', 'loans', 'overdue', 'usage', 'lifespan'];
     if (!allowedExportTypes.includes(type)) {
       return NextResponse.json(
         {
           error: `Parameter tipe ekspor "${type}" tidak valid. Pilih all, tools, inventories, loans, overdue, usage, atau lifespan.`,
         },
+        { status: 400 }
+      );
+    }
+    if (format === 'csv' && type === 'all') {
+      return NextResponse.json(
+        { error: 'Ekspor CSV mendukung satu cakupan sheet per unduhan (pilih tools, inventories, loans, overdue, usage, atau lifespan).' },
         { status: 400 }
       );
     }
@@ -46,8 +53,13 @@ export async function GET(request: Request) {
         select: {
           code: true,
           name: true,
+          brand: true,
+          size: true,
+          materialNumber: true,
           specifications: true,
+          isConsumable: true,
           unit: true,
+          price: true,
           maxLifeMinutes: true,
           totalStock: true,
           availableStock: true,
@@ -58,7 +70,8 @@ export async function GET(request: Request) {
           rack: true,
           condition: true,
           status: true,
-          category: { select: { name: true } },
+          category: { select: { code: true, name: true } },
+          storageSlot: { select: { room: true, cabinet: true, rack: true } },
         },
         orderBy: { code: 'asc' },
       });
@@ -67,17 +80,24 @@ export async function GET(request: Request) {
         'NO': idx + 1,
         'KODE TOOL': t.code,
         'NAMA TOOL': t.name,
+        'KODE KATEGORI': t.category.code,
         'KATEGORI': t.category.name,
-        'SPESIFIKASI': t.specifications || '-',
+        'BRAND': t.brand || '',
+        'UKURAN (SIZE)': t.size || '',
+        'MATERIAL NUMBER': t.materialNumber || '',
+        'SPESIFIKASI': t.specifications || '',
+        'JENIS ALAT': t.isConsumable ? 'HABIS_PAKAI' : 'TIDAK_HABIS_PAKAI',
         'SATUAN': t.unit,
+        'HARGA SATUAN': t.price,
         'UMUR MAKS (MENIT)': t.maxLifeMinutes,
         'TOTAL STOK': t.totalStock,
         'STOK TERSEDIA': t.availableStock,
         'SEDANG DIPINJAM': t.borrowedStock,
         'DALAM PERBAIKAN': t.repairStock,
         'RUSAK/AFKIR': t.scrapStock,
-        'LOKASI': t.location,
-        'RAK': t.rack || '',
+        'RUANG': t.storageSlot?.room || '',
+        'LOKASI': t.storageSlot?.cabinet || t.location,
+        'RAK': t.storageSlot?.rack || t.rack || '',
         'KONDISI': t.condition,
         'STATUS': t.status,
       }));
@@ -214,11 +234,11 @@ export async function GET(request: Request) {
       });
 
       const usageRows = usageLogs.map((log, idx) => {
-        const maxLife = log.toolUnit?.maxLifeMinutes || 1200;
+        const maxLife = log.toolUnit?.maxLifeMinutes ?? 0;
         const wearPct =
           maxLife > 0
-            ? Math.min(100, Math.max(0, Math.round(((maxLife - log.remainingAfter) / maxLife) * 100)))
-            : 0;
+            ? `${Math.min(100, Math.max(0, Math.round(((maxLife - log.remainingAfter) / maxLife) * 100)))}%`
+            : '-';
         return {
           'NO': idx + 1,
           'KODE UNIT': log.toolUnit?.unitCode || '-',
@@ -229,22 +249,12 @@ export async function GET(request: Request) {
             ? new Date(log.loanTransaction.loanDate).toLocaleString('id-ID')
             : '-',
           'NIK OPERATOR': log.employee?.nik || '-',
-          'NAMA OPERATOR': log.employee?.name || 'Admin / Sistem',
+          'NAMA OPERATOR': log.employee?.name || 'Toolman / Sistem',
           'AKSI': log.actionType,
           'SUMBER': log.trackingSource,
-          'JAM MULAI PAKAI': log.usageStartAt
-            ? new Date(log.usageStartAt).toLocaleString('id-ID')
-            : log.isUnused
-            ? 'Belum dipakai'
-            : '-',
-          'JAM SELESAI PAKAI': log.usageEndAt
-            ? new Date(log.usageEndAt).toLocaleString('id-ID')
-            : log.isUnused
-            ? 'Belum dipakai'
-            : '-',
           'DURASI PAKAI (MENIT)': log.usedMinutes,
           'SISA UMUR (MENIT)': log.remainingAfter,
-          'KEAUSAN (%)': `${wearPct}%`,
+          'KEAUSAN (%)': wearPct,
           'CATATAN': log.notes || '-',
           'TANGGAL LOG': new Date(log.createdAt).toLocaleString('id-ID'),
         };
@@ -252,6 +262,20 @@ export async function GET(request: Request) {
 
       const wsUsage = XLSX.utils.json_to_sheet(sanitizeExcelRows(usageRows));
       XLSX.utils.book_append_sheet(workbook, wsUsage, 'Pemakaian Live Time');
+    }
+
+    if (format === 'csv') {
+      const firstSheet = workbook.SheetNames[0];
+      const ws = workbook.Sheets[firstSheet];
+      const csvBody = '\uFEFF' + XLSX.utils.sheet_to_csv(ws);
+      const csvFilename = `Laporan_ERP_PT_YPTI_${type}_${dateStr}.csv`;
+      return new NextResponse(csvBody, {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': `attachment; filename="${csvFilename}"`,
+        },
+      });
     }
 
     const buffer = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });

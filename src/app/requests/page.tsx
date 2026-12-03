@@ -39,7 +39,7 @@ interface RequestItem {
   requestedQty: number;
   toolId?: string | null;
   inventoryId?: string | null;
-  tool?: { id: string; code: string; name: string; location: string; unit: string } | null;
+  tool?: { id: string; code: string; name: string; location: string; unit: string; isConsumable?: boolean } | null;
   inventory?: { id: string; code: string; name: string; location: string; unit: string } | null;
   assignedUnits?: AvailableUnit[];
 }
@@ -388,14 +388,14 @@ export default function AdminRequestsQueuePage() {
     if (!preparingReq) return;
 
     const assignments = preparingReq.items
-      .filter((i) => i.itemType === 'TOOL')
+      .filter((i) => i.itemType === 'TOOL' && !i.tool?.isConsumable)
       .map((i) => ({
         requestItemId: i.id,
         unitIds: selectedUnitIdsByItem[i.id] || [],
       }));
 
     for (const item of preparingReq.items) {
-      if (item.itemType === 'TOOL') {
+      if (item.itemType === 'TOOL' && !item.tool?.isConsumable) {
         const picked = selectedUnitIdsByItem[item.id] || [];
         if (picked.length !== item.requestedQty) {
           showToast(
@@ -454,7 +454,7 @@ export default function AdminRequestsQueuePage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'ADMIN_REJECT',
-          rejectionReason: 'Stok fisik tidak memungkinkan / ditolak Admin Tool Room',
+          rejectionReason: 'Stok fisik tidak memungkinkan / ditolak Toolman',
         }),
       });
       const json = await res.json();
@@ -770,7 +770,13 @@ export default function AdminRequestsQueuePage() {
                       )}
                     </div>
 
-                    {item.itemType === 'TOOL' && (
+                    {item.itemType === 'TOOL' && item.tool?.isConsumable && (
+                      <div className="p-2.5 rounded bg-white border border-slate-200 text-xs text-[#92400E] font-medium">
+                        Barang Habis Pakai (Consumable) — siapkan {item.requestedQty} {item.tool.unit} tanpa scan unit barcode individual.
+                      </div>
+                    )}
+
+                    {item.itemType === 'TOOL' && !item.tool?.isConsumable && (
                       <>
                         {/* Input Scan USB / Pilih Unit / Kamera */}
                         <div className="flex flex-col sm:flex-row gap-2">

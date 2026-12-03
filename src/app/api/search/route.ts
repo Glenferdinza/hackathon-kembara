@@ -69,6 +69,9 @@ export async function GET(request: NextRequest) {
           OR: [
             { code: { contains: q, mode: 'insensitive' } },
             { name: { contains: q, mode: 'insensitive' } },
+            { brand: { contains: q, mode: 'insensitive' } },
+            { size: { contains: q, mode: 'insensitive' } },
+            { materialNumber: { contains: q, mode: 'insensitive' } },
             { location: { contains: q, mode: 'insensitive' } },
             { specifications: { contains: q, mode: 'insensitive' } },
           ],

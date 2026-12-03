@@ -57,7 +57,7 @@ const SOURCE_LABEL: Record<string, string> = {
 };
 
 const STATUS_LABEL: Record<StockApproval['status'], string> = {
-  MENUNGGU_SUPER_ADMIN: 'Menunggu Super Admin',
+  MENUNGGU_SUPER_ADMIN: 'Menunggu Admin',
   DISETUJUI: 'Disetujui',
   DITOLAK: 'Ditolak',
   DIBATALKAN: 'Dibatalkan',
@@ -238,7 +238,7 @@ export default function StockControlPage() {
         title: 'Setujui Pengajuan Stok',
         message: `Setujui ${a.requestNumber}: ${describeApproval(a)} untuk ${a.itemCode} - ${a.itemName}? Perubahan langsung diterapkan ke master data.`,
         confirmText: 'Setujui',
-        reasonLabel: 'Catatan Super Admin',
+        reasonLabel: 'Catatan Admin',
         reasonRequired: false,
         danger: false,
       };
@@ -294,7 +294,7 @@ export default function StockControlPage() {
               )}
             </div>
             <p className="text-xs text-slate-600 mt-0.5">
-              Jejak barang masuk/keluar master data dan persetujuan Super Admin atas pengurangan atau penghapusan stok
+              Jejak barang masuk/keluar master data dan persetujuan Admin atas pengurangan atau penghapusan stok
             </p>
           </div>
           <div className="flex items-center gap-2 w-full sm:w-auto shrink-0">
@@ -312,8 +312,8 @@ export default function StockControlPage() {
             <div className="px-3.5 sm:px-4 py-3 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <p className="text-xs text-slate-700">
                 {isSuperAdmin
-                  ? 'Pengajuan dari Admin baru berlaku setelah Anda setujui.'
-                  : 'Pengurangan dan penghapusan stok yang Anda ajukan menunggu keputusan Super Admin.'}
+                  ? 'Pengajuan dari Toolman baru berlaku setelah Anda setujui.'
+                  : 'Pengurangan dan penghapusan stok yang Anda ajukan menunggu keputusan Admin.'}
               </p>
               <select
                 aria-label="Filter status pengajuan"

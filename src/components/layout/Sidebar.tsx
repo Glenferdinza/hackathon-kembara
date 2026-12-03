@@ -12,6 +12,7 @@ import {
   HelpCircle,
   History,
   Home,
+  Nfc,
   Package,
   PackageCheck,
   RotateCcw,
@@ -96,6 +97,12 @@ export function Sidebar({
           icon: ScanBarcode,
           allowedRoles: ['SUPER_ADMIN', 'ADMIN'],
         },
+        {
+          label: 'Stasiun RFID',
+          href: '/rfid',
+          icon: Nfc,
+          allowedRoles: ['SUPER_ADMIN', 'ADMIN'],
+        },
       ],
     },
     {
@@ -178,10 +185,11 @@ export function Sidebar({
     },
   ];
 
+  const normalizedRole = userRole === 'TOOLMAN' ? 'ADMIN' : userRole;
   const visibleGroups = navGroups
     .map((grp) => ({
       ...grp,
-      items: grp.items.filter((item) => item.allowedRoles.includes(userRole)),
+      items: grp.items.filter((item) => item.allowedRoles.includes(normalizedRole)),
     }))
     .filter((grp) => grp.items.length > 0);
 
@@ -263,50 +271,44 @@ export function Sidebar({
           className="px-3 pt-2.5 border-t border-[#E2E8F0] bg-slate-50 lg:pb-3"
           style={{ paddingBottom: 'max(10px, env(safe-area-inset-bottom))' }}
         >
-          <div className="grid grid-cols-2 gap-1.5 lg:flex lg:items-center lg:justify-between">
-            <div className="contents lg:flex lg:items-center lg:gap-1.5">
-              <Link
-                href="/help"
-                onClick={closeMobileDrawer}
-                aria-label="Panduan & Bantuan"
-                className={`group relative flex items-center justify-center gap-1.5 min-h-[44px] lg:min-h-0 lg:w-9 lg:h-9 rounded-lg border transition-colors ${
-                  pathname === '/help'
-                    ? 'bg-blue-50 text-[#1E40AF] border-blue-200'
-                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100 hover:text-slate-900'
-                }`}
-              >
-                <HelpCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span className="text-xs font-medium lg:hidden">Bantuan</span>
-                <span className="hidden lg:block pointer-events-none absolute bottom-full left-0 mb-2 px-2 py-1 rounded-md bg-slate-900 text-white text-xs font-medium whitespace-nowrap shadow-sm opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity z-50">
-                  Bantuan
-                </span>
-              </Link>
+          <div className="space-y-1.5">
+            <Link
+              href="/help"
+              onClick={closeMobileDrawer}
+              aria-label="Buku Manual & Panduan Pengguna"
+              className={`w-full flex items-center justify-center gap-2 min-h-[40px] px-3 py-2 rounded-lg border text-xs font-semibold transition-colors ${
+                pathname === '/help'
+                  ? 'bg-[#EFF6FF] text-[#1E40AF] border-blue-200'
+                  : 'bg-white text-slate-800 border-slate-300 hover:bg-slate-100 hover:text-[#1E40AF]'
+              }`}
+            >
+              <HelpCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>Buku Manual &amp; Panduan</span>
+            </Link>
 
+            <div className="flex items-center justify-between gap-2">
               <Link
                 href={userRole === 'OPERATOR' ? '/download' : '/download/admin'}
                 onClick={closeMobileDrawer}
                 aria-label={
                   userRole === 'OPERATOR'
                     ? 'Unduh Aplikasi Operator (PWA)'
-                    : 'Unduh Aplikasi Admin (.exe & PWA)'
+                    : 'Unduh Aplikasi Admin & Toolman (.exe & PWA)'
                 }
-                className={`group relative flex items-center justify-center gap-1.5 min-h-[44px] lg:min-h-0 lg:w-9 lg:h-9 rounded-lg border transition-colors ${
+                className={`flex-1 flex items-center justify-center gap-1.5 min-h-[36px] px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
                   pathname.startsWith('/download')
                     ? 'bg-blue-50 text-[#1E40AF] border-blue-200'
                     : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100 hover:text-[#1E40AF]'
                 }`}
               >
-                <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span className="text-xs font-medium lg:hidden">Unduh App</span>
-                <span className="hidden lg:block pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-2 px-2 py-1 rounded-md bg-slate-900 text-white text-xs font-medium whitespace-nowrap shadow-sm opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity z-50">
-                  Unduh App
-                </span>
+                <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Unduh App</span>
               </Link>
-            </div>
 
-            <span className="hidden lg:inline text-xs font-medium text-slate-500 whitespace-nowrap">
-              PT YPTI ERP
-            </span>
+              <span className="hidden lg:inline text-[11px] font-medium text-slate-500 whitespace-nowrap pr-1">
+                PT YPTI ERP
+              </span>
+            </div>
           </div>
         </div>
       </aside>

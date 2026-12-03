@@ -122,7 +122,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           if (typeof window !== 'undefined') {
             sessionStorage.removeItem('ypti_erp_active_user');
           }
-          router.replace(pathname.startsWith('/operator') ? '/login?mode=operator' : '/login');
+          const baseLogin = pathname.startsWith('/operator') ? '/login?mode=operator' : '/login';
+          const dest = authResult.sessionReplaced
+            ? `${baseLogin}${baseLogin.includes('?') ? '&' : '?'}reason=session_replaced`
+            : baseLogin;
+          router.replace(dest);
           return;
         }
 

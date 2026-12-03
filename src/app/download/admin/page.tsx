@@ -177,10 +177,10 @@ function AdminDistributionContent({
       <div className="bg-white border border-slate-200 rounded-lg p-5 sm:p-6">
         <div className="space-y-1.5">
           <h1 className="text-lg font-bold font-heading text-slate-900 text-balance">
-            Instalasi Aplikasi Admin PT YPTI (.exe &amp; PWA Mobile)
+            Instalasi Aplikasi Toolman &amp; Admin PT YPTI (.exe &amp; PWA Mobile)
           </h1>
           <p className="text-[13px] text-slate-600 max-w-[65ch] leading-relaxed text-pretty">
-            Saluran distribusi tertutup khusus Admin dan Super Admin Tool Room. Unduh installer desktop Windows untuk PC loket barcode atau pasang Web App Admin ke HP dan tablet untuk pemantauan real-time.
+            Saluran distribusi tertutup khusus Toolman dan Admin Tool Room. Unduh installer desktop Windows untuk PC loket barcode atau pasang Web App ke HP dan tablet untuk pemantauan real-time.
           </p>
         </div>
       </div>
@@ -190,13 +190,13 @@ function AdminDistributionContent({
           <div className="px-5 py-4 bg-white border-b border-slate-100 flex items-center gap-2.5">
             <KeyRound className="w-4 h-4 text-[#1E40AF]" />
             <h2 className="text-sm font-bold font-heading text-slate-900">
-              Verifikasi Kredensial Admin Tool Room
+              Verifikasi Kredensial Toolman / Admin
             </h2>
           </div>
 
           <form onSubmit={handleVerifyAdminGate} className="p-5 space-y-4 text-xs">
             <p className="text-slate-600 leading-relaxed">
-              Masukkan akun Admin atau Super Admin sebelum mengakses tautan unduhan installer desktop Windows (.exe) maupun paket instalasi Web App Admin.
+              Masukkan akun Toolman atau Admin sebelum mengakses tautan unduhan installer desktop Windows (.exe) maupun paket instalasi Web App.
             </p>
 
             {gateError && (
@@ -207,7 +207,7 @@ function AdminDistributionContent({
 
             <div>
               <label htmlFor="admin-gate-email" className="block font-semibold text-slate-700 mb-1.5">
-                Username / ID Admin *
+                Username / ID Toolman atau Admin *
               </label>
               <input
                 id="admin-gate-email"
@@ -216,17 +216,17 @@ function AdminDistributionContent({
                 autoComplete="username"
                 value={gateEmail}
                 onChange={(e) => setGateEmail(e.target.value.replace(/\s+/g, ''))}
-                placeholder="Masukkan username Admin atau Super Admin"
+                placeholder="Masukkan username Toolman atau Admin"
                 className="w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs font-mono font-bold tabular-nums placeholder:font-sans placeholder:font-normal placeholder:text-slate-500 text-slate-900 focus:outline-none focus:border-[#1E40AF]"
               />
             </div>
 
             <PasswordInput
               id="admin-gate-password"
-              label="Kata Sandi Admin *"
+              label="Kata Sandi *"
               value={gatePassword}
               onChange={setGatePassword}
-              placeholder="Masukkan kata sandi akun Admin"
+              placeholder="Masukkan kata sandi akun Toolman atau Admin"
               required
               autoComplete="current-password"
             />
@@ -258,7 +258,7 @@ function AdminDistributionContent({
 
             <div className="p-5 space-y-4 text-xs text-slate-600">
               <p className="leading-relaxed max-w-[65ch]">
-                Aplikasi thin-client khusus komputer loket Admin Tool Room. Mendukung pemindai barcode USB otomatis, cetak stiker QR/Barcode 1D, serta tetap ringan tanpa menyimpan kredensial database di perangkat lokal.
+                Aplikasi thin-client khusus komputer loket Toolman &amp; Admin Tool Room. Mendukung pemindai barcode USB otomatis, cetak stiker QR/Barcode 1D, serta tetap ringan tanpa menyimpan kredensial database di perangkat lokal.
               </p>
 
               <div className="border-t border-slate-100 pt-3 space-y-1.5">

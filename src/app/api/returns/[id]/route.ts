@@ -71,7 +71,7 @@ export async function PATCH(
     }
     if (session.role === 'OPERATOR') {
       return NextResponse.json(
-        { error: 'Akses ditolak. Hanya Admin Tool Room yang dapat mengoreksi pengembalian.' },
+        { error: 'Akses ditolak. Hanya Toolman / Admin yang dapat mengoreksi pengembalian.' },
         { status: 403 }
       );
     }
@@ -575,10 +575,8 @@ export async function PATCH(
         }
         const diffUsed = parsedUsage.usedMinutes - log.usedMinutes;
         const nextUnitUsed = Math.max(0, unit.usedLifeMinutes + diffUsed);
-        const nextUnitRem = Math.max(
-          0,
-          Math.min(unit.maxLifeMinutes, unit.remainingLifeMinutes - diffUsed)
-        );
+        const maxCap = unit.maxLifeMinutes > 0 ? unit.maxLifeMinutes : 0;
+        const nextUnitRem = Math.min(maxCap, unit.remainingLifeMinutes - diffUsed);
         const isPartialSingle =
           affectedItems.length === 1 && affectedItems[0].returnedQuantity + qtyDelta < affectedItems[0].quantity;
         const nextUnitStatus = isPartialSingle
@@ -624,10 +622,8 @@ export async function PATCH(
           const usageChanged = parsedUsage.usedMinutes !== ret.usedMinutes;
           const diffUsed = parsedUsage.usedMinutes - ret.usedMinutes;
           const nextUnitUsed = Math.max(0, unit.usedLifeMinutes + diffUsed);
-          const nextUnitRem = Math.max(
-            0,
-            Math.min(unit.maxLifeMinutes, unit.remainingLifeMinutes - diffUsed)
-          );
+          const maxCap = unit.maxLifeMinutes > 0 ? unit.maxLifeMinutes : 0;
+          const nextUnitRem = Math.min(maxCap, unit.remainingLifeMinutes - diffUsed);
           const isPartialSingle =
             affectedItems[0].returnedQuantity + qtyDelta < affectedItems[0].quantity;
           const blocker = await findUnitStatusBlocker(

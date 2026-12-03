@@ -15,7 +15,7 @@ export async function GET(request: Request) {
     const statusFilter = searchParams.get('status') || '';
 
     const users = await prisma.user.findMany({
-      where: { role: { in: ['SUPER_ADMIN', 'ADMIN'] } },
+      where: { role: { in: ['SUPER_ADMIN', 'ADMIN', 'TOOLMAN'] } },
       orderBy: { createdAt: 'asc' },
       include: {
         _count: {
@@ -29,7 +29,8 @@ export async function GET(request: Request) {
 
     const filtered = users
       .filter((u) => {
-        if (roleFilter && u.role !== roleFilter) return false;
+        const normalizedUserRole = u.role === 'TOOLMAN' ? 'ADMIN' : u.role;
+        if (roleFilter && normalizedUserRole !== roleFilter && u.role !== roleFilter) return false;
         if (statusFilter && u.status !== statusFilter) return false;
         if (search) {
           const matchName = u.name.toLowerCase().includes(search);
@@ -57,7 +58,11 @@ export async function GET(request: Request) {
       where: { status: 'AKTIF' },
       _count: { _all: true },
     });
-    const countOf = (r: string) => activeCounts.find((c) => c.role === r)?._count._all ?? 0;
+    const countOf = (r: string) =>
+      r === 'ADMIN'
+        ? (activeCounts.find((c) => c.role === 'ADMIN')?._count._all ?? 0) +
+          (activeCounts.find((c) => c.role === 'TOOLMAN')?._count._all ?? 0)
+        : activeCounts.find((c) => c.role === r)?._count._all ?? 0;
     const quota = (['SUPER_ADMIN', 'ADMIN', 'OPERATOR'] as const).map((r) => ({
       role: r,
       label: ACCOUNT_ROLE_LABEL[r],
@@ -121,8 +126,9 @@ export async function POST(request: Request) {
       );
     }
 
+    const requestedRole = role === 'TOOLMAN' ? 'ADMIN' : role;
     const validRoles = ['SUPER_ADMIN', 'ADMIN'];
-    const targetRole = validRoles.includes(role) ? role : 'ADMIN';
+    const targetRole = validRoles.includes(requestedRole) ? requestedRole : 'ADMIN';
     const targetStatus = status === 'NONAKTIF' ? 'NONAKTIF' : 'AKTIF';
 
     if (targetStatus === 'AKTIF') {

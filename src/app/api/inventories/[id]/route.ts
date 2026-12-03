@@ -36,6 +36,7 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
       omit: { imageData: true },
       include: {
         category: true,
+        storageSlot: true,
         ...(isOperator
           ? {}
           : {
@@ -96,6 +97,7 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
       status,
       totalStock,
       rack,
+      storageSlotId,
       imageData,
       stockNote,
     } = body;
@@ -111,7 +113,11 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
     if (name !== undefined && (typeof name !== 'string' || !name.trim())) {
       return NextResponse.json({ error: 'Nama inventaris wajib diisi.' }, { status: 400 });
     }
-    if (location !== undefined && (typeof location !== 'string' || !location.trim())) {
+    if (
+      location !== undefined &&
+      storageSlotId === undefined &&
+      (typeof location !== 'string' || !location.trim())
+    ) {
       return NextResponse.json({ error: 'Lokasi inventaris wajib diisi.' }, { status: 400 });
     }
 
@@ -159,8 +165,45 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
       const isReduction = targetTotal !== null && targetTotal < txExisting.totalStock;
       if (isReduction && !isSuperAdmin && nextTrackingType !== txExisting.trackingType) {
         throw new Error(
-          'VALIDATION:Mengubah ke pelacakan Individual akan mengurangi stok. Ajukan pengurangan stok ke 1 terlebih dahulu dan tunggu persetujuan Super Admin.'
+          'VALIDATION:Mengubah ke pelacakan Individual akan mengurangi stok. Ajukan pengurangan stok ke 1 terlebih dahulu dan tunggu persetujuan Admin.'
         );
+      }
+
+      let nextSlotId = txExisting.storageSlotId;
+      let nextLocation = typeof location === 'string' && location.trim() ? location.trim() : txExisting.location;
+      let nextRack =
+        rack !== undefined
+          ? typeof rack === 'string' && rack.trim()
+            ? rack.trim().slice(0, 120)
+            : null
+          : txExisting.rack;
+
+      if (storageSlotId !== undefined) {
+        if (storageSlotId === null || storageSlotId === '') {
+          nextSlotId = null;
+          nextLocation = typeof location === 'string' && location.trim() ? location.trim() : 'Belum Ditempatkan';
+          if (rack === undefined) nextRack = null;
+        } else if (typeof storageSlotId === 'string') {
+          const slot = await tx.storageSlot.findUnique({
+            where: { id: storageSlotId.trim() },
+            include: {
+              tools: { where: { status: 'AKTIF' }, select: { id: true, code: true } },
+              inventories: { where: { status: 'AKTIF', id: { not: id } }, select: { id: true, code: true } },
+            },
+          });
+          if (!slot) {
+            throw new Error('VALIDATION:Slot lokasi yang dipilih tidak ditemukan.');
+          }
+          if (slot.tools.length > 0 || slot.inventories.length > 0) {
+            const blockerCode = slot.tools[0]?.code || slot.inventories[0]?.code || '';
+            throw new Error(
+              `VALIDATION:Slot lokasi ${slot.room} > ${slot.cabinet} > ${slot.rack} sudah terisi oleh ${blockerCode}.`
+            );
+          }
+          nextSlotId = slot.id;
+          nextLocation = `${slot.room} / ${slot.cabinet}`;
+          nextRack = slot.rack;
+        }
       }
 
       await tx.inventory.update({
@@ -178,13 +221,9 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
               : txExisting.serialNumber,
           trackingType: nextTrackingType,
           unit: typeof unit === 'string' && unit.trim() ? unit.trim().toUpperCase() : txExisting.unit,
-          location: typeof location === 'string' ? location.trim() : txExisting.location,
-          rack:
-            rack !== undefined
-              ? typeof rack === 'string' && rack.trim()
-                ? rack.trim().slice(0, 120)
-                : null
-              : txExisting.rack,
+          location: nextLocation,
+          rack: nextRack,
+          storageSlotId: nextSlotId,
           condition: typeof condition === 'string' && condition.trim() ? condition.trim() : txExisting.condition,
           status: status === 'AKTIF' || status === 'NONAKTIF' ? status : txExisting.status,
           ...(imageInput.kind === 'set'
@@ -209,7 +248,7 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
             );
           }
           if (!stockNoteText) {
-            throw new Error('VALIDATION:Alasan pengurangan stok wajib diisi untuk diajukan ke Super Admin.');
+            throw new Error('VALIDATION:Alasan pengurangan stok wajib diisi untuk diajukan ke Admin.');
           }
           pendingApproval = await createStockApprovalTx(tx, {
             itemType: 'INVENTORY',
@@ -252,7 +291,7 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
       data: result.inventory,
       pendingApproval: result.pendingApproval,
       message: result.pendingApproval
-        ? `Data inventaris disimpan. Pengurangan stok menunggu persetujuan Super Admin (${result.pendingApproval.requestNumber}).`
+        ? `Data inventaris disimpan. Pengurangan stok menunggu persetujuan Admin (${result.pendingApproval.requestNumber}).`
         : undefined,
     });
   } catch (err) {
@@ -287,7 +326,7 @@ export async function DELETE(request: Request, context: { params: Promise<{ id: 
       const check = await deleteInventoryTx(tx, id, { actor, dryRun: true });
       if (check.status !== 200) return check;
       if (!reason) {
-        return { status: 400 as const, error: 'Alasan penghapusan wajib diisi untuk diajukan ke Super Admin.' };
+        return { status: 400 as const, error: 'Alasan penghapusan wajib diisi untuk diajukan ke Admin.' };
       }
       const approval = await createStockApprovalTx(tx, {
         itemType: 'INVENTORY',
@@ -301,7 +340,7 @@ export async function DELETE(request: Request, context: { params: Promise<{ id: 
       });
       return {
         status: 202 as const,
-        message: `Pengajuan penghapusan ${check.code} dikirim ke Super Admin (${approval.requestNumber}).`,
+        message: `Pengajuan penghapusan ${check.code} dikirim ke Admin (${approval.requestNumber}).`,
       };
     });
 

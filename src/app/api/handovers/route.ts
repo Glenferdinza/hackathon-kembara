@@ -246,8 +246,8 @@ export async function POST(request: Request) {
 
       if (loanItem.toolUnitId && freshUnit) {
         const prevRemaining = freshUnit.remainingLifeMinutes;
-        remainingAfter = Math.max(0, prevRemaining - recordedUsedMinutes);
-        const actualDeducted = Math.max(0, prevRemaining - remainingAfter);
+        remainingAfter = prevRemaining - recordedUsedMinutes;
+        const actualDeducted = recordedUsedMinutes;
 
         await tx.toolUnit.update({
           where: { id: freshUnit.id },
@@ -280,27 +280,25 @@ export async function POST(request: Request) {
         });
 
         const alertPct = loanItem.tool?.lifeAlertPercent || 15;
-        const pctLeft =
-          freshUnit.maxLifeMinutes > 0
-            ? (remainingAfter / freshUnit.maxLifeMinutes) * 100
-            : 100;
-
-        if (pctLeft <= alertPct) {
-          criticalUnitAlert = {
-            unitCode: freshUnit.unitCode,
-            remainingAfter,
-            pctLeft,
-          };
-          await tx.notification.create({
-            data: {
-              title: `Peringatan Umur Pakai Kritis: ${freshUnit.unitCode}`,
-              message: `Sisa umur pakai tinggal ${remainingAfter} menit (${pctLeft.toFixed(0)}%). Segera kembalikan ke Tool Room setelah shift selesai.`,
-              type: 'DANGER',
-              targetRole: 'ALL',
-              employeeId: targetEmp.id,
-              link: '/operator',
-            },
-          });
+        if (freshUnit.maxLifeMinutes > 0) {
+          const pctLeft = (remainingAfter / freshUnit.maxLifeMinutes) * 100;
+          if (pctLeft <= alertPct) {
+            criticalUnitAlert = {
+              unitCode: freshUnit.unitCode,
+              remainingAfter,
+              pctLeft,
+            };
+            await tx.notification.create({
+              data: {
+                title: `Peringatan Umur Pakai Kritis: ${freshUnit.unitCode}`,
+                message: `Sisa umur pakai tinggal ${remainingAfter} menit (${pctLeft.toFixed(0)}%). Segera kembalikan ke Tool Room setelah shift selesai.`,
+                type: 'DANGER',
+                targetRole: 'ALL',
+                employeeId: targetEmp.id,
+                link: '/operator',
+              },
+            });
+          }
         }
       }
 

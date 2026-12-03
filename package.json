@@ -8,7 +8,7 @@
     "start": "next start -H 0.0.0.0",
     "postinstall": "prisma generate",
     "lint": "eslint",
-    "test": "tsx scripts/test-barcode.ts",
+    "test": "tsx scripts/test-barcode.ts && tsx scripts/test-rfid.ts",
     "check": "npx impeccable detect src/ && npm run lint && npm run test && npm run build",
     "db:export-snapshot": "node scripts/db-snapshot.mjs export",
     "db:bootstrap": "node scripts/bootstrap-db.mjs"

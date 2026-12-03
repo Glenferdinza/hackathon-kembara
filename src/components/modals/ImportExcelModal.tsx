@@ -31,12 +31,14 @@ export interface ImportSuccessResult {
 
 interface PreviewRow {
   rowNumber: number;
+  action?: 'CREATE' | 'UPDATE';
   code?: string;
   nik?: string;
   userBarcode?: string;
   name?: string;
   department?: string;
   totalStock?: number;
+  maxLifeMinutes?: number;
   unit?: string;
   isValid: boolean;
   errors: string[];
@@ -47,6 +49,8 @@ interface ImportPreviewResponse {
   totalRows: number;
   validCount: number;
   invalidCount: number;
+  createCount?: number;
+  updateCount?: number;
   rows: PreviewRow[];
 }
 
@@ -167,7 +171,7 @@ export function ImportExcelModal({
     <ModalDialog
       isOpen={isOpen}
       onClose={onClose}
-      title="Impor Data Master via Excel (.XLSX)"
+      title="Impor &amp; Update Massal Data via Excel / CSV"
       maxWidthClass="max-w-2xl"
       preventClose={isCommitting}
     >
@@ -195,13 +199,22 @@ export function ImportExcelModal({
             />
           </div>
 
-            <button
-              type="button"
-              onClick={handleDownloadTemplate}
-              className="px-3 py-1.5 text-xs font-semibold text-[#1E40AF] bg-white border border-[#1E40AF] rounded hover:bg-blue-50 transition-colors shrink-0 cursor-pointer"
-            >
-              Unduh Template XLSX
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleDownloadTemplate}
+                className="px-3 py-1.5 text-xs font-semibold text-[#1E40AF] bg-white border border-[#1E40AF] rounded hover:bg-blue-50 transition-colors cursor-pointer"
+              >
+                Template XLSX
+              </button>
+              <button
+                type="button"
+                onClick={() => window.open(`/api/excel/template?type=${importType}&format=csv`, '_blank')}
+                className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-100 transition-colors cursor-pointer"
+              >
+                Template CSV
+              </button>
+            </div>
           </div>
 
           {/* Step 2: Upload Zone */}
@@ -212,15 +225,15 @@ export function ImportExcelModal({
             <input
               ref={fileInputRef}
               type="file"
-              accept=".xlsx, .xls"
+              accept=".xlsx, .xls, .csv"
               className="hidden"
               onChange={handleFileChange}
             />
             <p className="text-xs font-semibold text-slate-800">
-              {selectedFile ? selectedFile.name : 'Pilih atau Tarik File Excel (.xlsx) ke sini'}
+              {selectedFile ? selectedFile.name : 'Pilih atau Tarik File Excel (.xlsx/.xls) atau CSV (.csv) ke sini'}
             </p>
             <p className="text-[11px] text-slate-500 mt-1">
-              Maksimal 5MB. Format kolom wajib sesuai template resmi PT YPTI.
+              Maksimal 5MB. Kode yang sudah terdaftar akan diperbarui otomatis (Bulk Update stok, umur pakai, &amp; atribut).
             </p>
           </div>
 
@@ -236,9 +249,12 @@ export function ImportExcelModal({
             <div className="space-y-3 pt-2">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-bold text-slate-800">Hasil Pemeriksaan Preview</span>
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-3 tabular-nums">
                   <span className="text-[#1E40AF] font-medium">
                     {previewData.validCount} Baris Valid
+                    {typeof previewData.createCount === 'number' && typeof previewData.updateCount === 'number'
+                      ? ` (${previewData.createCount} baru, ${previewData.updateCount} update)`
+                      : ''}
                   </span>
                   {previewData.invalidCount > 0 && (
                     <span className="text-slate-900 font-bold">
@@ -293,7 +309,7 @@ export function ImportExcelModal({
                         <td className="py-2 px-2.5">
                           {row.isValid ? (
                             <span className="text-[11px] font-semibold text-[#1E40AF]">
-                              Siap Impor
+                              {row.action === 'UPDATE' ? 'Siap Update Massal' : 'Siap Impor Baru'}
                             </span>
                           ) : (
                             <span className="text-[11px] font-bold text-[#991B1B]">

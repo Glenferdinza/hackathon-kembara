@@ -53,7 +53,18 @@ export async function GET(request: Request) {
         admin: { select: { id: true, name: true, email: true } },
         items: {
           include: {
-            tool: { select: { id: true, code: true, name: true, location: true, unit: true, maxLifeMinutes: true, availableStock: true } },
+            tool: {
+              select: {
+                id: true,
+                code: true,
+                name: true,
+                location: true,
+                unit: true,
+                maxLifeMinutes: true,
+                availableStock: true,
+                isConsumable: true,
+              },
+            },
             inventory: { select: { id: true, code: true, name: true, location: true, unit: true, availableStock: true } },
           },
         },

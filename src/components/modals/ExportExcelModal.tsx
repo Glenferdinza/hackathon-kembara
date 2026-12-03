@@ -11,14 +11,20 @@ interface ExportExcelModalProps {
 }
 
 type ExportScope = 'all' | 'tools' | 'inventories' | 'loans' | 'overdue' | 'usage' | 'lifespan';
+type ExportFormat = 'xlsx' | 'csv';
 
 export function ExportExcelModal({ isOpen, onClose }: ExportExcelModalProps) {
   const { showToast } = useToast();
   const [exportType, setExportType] = useState<ExportScope>('all');
+  const [exportFormat, setExportFormat] = useState<ExportFormat>('xlsx');
 
   const handleDownload = () => {
-    window.open(`/api/excel/export?type=${exportType}`, '_blank');
-    showToast('Laporan Excel berhasil di-generate dan sedang diunduh.', 'success');
+    const effectiveFormat: ExportFormat = exportType === 'all' ? 'xlsx' : exportFormat;
+    window.open(`/api/excel/export?type=${exportType}&format=${effectiveFormat}`, '_blank');
+    showToast(
+      `Laporan ${effectiveFormat.toUpperCase()} berhasil di-generate dan sedang diunduh.`,
+      'success'
+    );
     onClose();
   };
 
@@ -37,17 +43,52 @@ export function ExportExcelModal({ isOpen, onClose }: ExportExcelModalProps) {
           <ResponsiveSelect
             ariaLabel="Cakupan Data Laporan Excel"
             value={exportType}
-            onChange={(val) => setExportType(val as ExportScope)}
+            onChange={(val) => {
+              const next = val as ExportScope;
+              setExportType(next);
+              if (next === 'all') setExportFormat('xlsx');
+            }}
             options={[
-              { value: 'all', label: 'Laporan Komprehensif (Multi-Sheet)' },
-              { value: 'tools', label: 'Master Data Tool Saja' },
-              { value: 'inventories', label: 'Master Data Inventaris Saja' },
+              { value: 'all', label: 'Laporan Komprehensif (Multi-Sheet XLSX)' },
+              { value: 'tools', label: 'Master Data Tool (Siap Bulk Update)' },
+              { value: 'inventories', label: 'Master Data Inventaris' },
               { value: 'loans', label: 'Laporan Peminjaman & Keterlambatan' },
               { value: 'overdue', label: 'Daftar Keterlambatan Aktif Saja' },
               { value: 'usage', label: 'Pemakaian Live Time & Log Menit Tool' },
               { value: 'lifespan', label: 'Rekap Umur Pakai & Servis Perkakas' },
             ]}
           />
+        </div>
+
+        <div>
+          <label className="block font-semibold text-slate-700 mb-1.5">
+            Format Berkas
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setExportFormat('xlsx')}
+              className={`min-h-[38px] px-3 py-1.5 rounded border text-xs font-semibold cursor-pointer transition-colors ${
+                exportFormat === 'xlsx'
+                  ? 'border-[#1E40AF] bg-[#EFF6FF] text-[#1E40AF]'
+                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              Excel (.xlsx)
+            </button>
+            <button
+              type="button"
+              disabled={exportType === 'all'}
+              onClick={() => setExportFormat('csv')}
+              className={`min-h-[38px] px-3 py-1.5 rounded border text-xs font-semibold cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+                exportFormat === 'csv'
+                  ? 'border-[#1E40AF] bg-[#EFF6FF] text-[#1E40AF]'
+                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              CSV (.csv)
+            </button>
+          </div>
         </div>
 
         <div className="p-3 bg-slate-50 border border-slate-200 rounded text-[11px] text-slate-600 leading-relaxed">
@@ -81,7 +122,7 @@ export function ExportExcelModal({ isOpen, onClose }: ExportExcelModalProps) {
           onClick={handleDownload}
           className="px-4 py-1.5 text-xs font-bold text-white bg-[#1E40AF] hover:bg-[#1D4ED8] rounded transition-colors cursor-pointer"
         >
-          Unduh File Excel (.xlsx)
+          Unduh File ({exportType === 'all' ? 'XLSX' : exportFormat.toUpperCase()})
         </button>
       </div>
     </ModalDialog>

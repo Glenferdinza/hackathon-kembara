@@ -184,7 +184,7 @@ export async function POST(request: Request) {
         resolvedEmployeeId = activeLoanItem.currentHolderId || null;
       }
 
-      const remainingAfter = Math.max(0, unit.remainingLifeMinutes - usedMinutes);
+      const remainingAfter = unit.remainingLifeMinutes - usedMinutes;
       await tx.toolUnit.update({
         where: { id: unit.id },
         data: {
@@ -212,9 +212,9 @@ export async function POST(request: Request) {
       });
 
       const alertPct = unit.tool.lifeAlertPercent || 15;
-      const pctLeft = unit.maxLifeMinutes > 0 ? (remainingAfter / unit.maxLifeMinutes) * 100 : 100;
       let isCriticalLife = false;
-      if (pctLeft <= alertPct) {
+      const pctLeft = unit.maxLifeMinutes > 0 ? (remainingAfter / unit.maxLifeMinutes) * 100 : null;
+      if (pctLeft !== null && pctLeft <= alertPct) {
         isCriticalLife = true;
         await tx.notification.create({
           data: {
@@ -250,7 +250,7 @@ export async function POST(request: Request) {
       });
     }
 
-    if (txResult.isCriticalLife) {
+    if (txResult.isCriticalLife && txResult.pctLeft !== null) {
       await dispatchPushToUsers({
         targetRoles: ['ADMIN', 'SUPER_ADMIN'],
         payload: {

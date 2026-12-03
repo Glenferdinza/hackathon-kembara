@@ -22,9 +22,9 @@ const BarcodeScannerModal = dynamic(
   { ssr: false }
 );
 import {
-  buildUsageWindowClientPayload,
-  computeMinutesFromTimePair,
+  buildDurationMinutesClientPayload,
   formatUsageWindowLabel,
+  parseDurationMinutesInput,
 } from '@/lib/usage-time';
 
 interface HeldItem {
@@ -76,8 +76,7 @@ export default function OperatorReturnPage() {
   const [selectedItemId, setSelectedItemId] = useState('');
   const [quantity, setQuantity] = useState('1');
   const [condition, setCondition] = useState('BAIK');
-  const [startTime, setStartTime] = useState('');
-  const [endTime, setEndTime] = useState('');
+  const [usedMinutesInput, setUsedMinutesInput] = useState('');
   const [isUnused, setIsUnused] = useState(false);
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -169,7 +168,7 @@ export default function OperatorReturnPage() {
     onScan: handleScanHeldUnit,
   });
 
-  const computedMinutes = isUnused ? 0 : computeMinutesFromTimePair(startTime, endTime);
+  const computedMinutes = parseDurationMinutesInput(usedMinutesInput, isUnused);
 
   const handleSubmitReturn = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -177,14 +176,14 @@ export default function OperatorReturnPage() {
       showToast('Pilih barang yang ingin dikembalikan terlebih dahulu.', 'error');
       return;
     }
-    if (!isUnused && computedMinutes === null) {
-      showToast('Isi Jam Mulai dan Jam Selesai pemakaian, atau centang Belum sempat dipakai.', 'error');
+    if (computedMinutes === null) {
+      showToast('Isi durasi pemakaian (minimal 1 menit), atau centang Belum sempat dipakai.', 'error');
       return;
     }
 
     setSubmitting(true);
     try {
-      const usagePayload = buildUsageWindowClientPayload(startTime, endTime, isUnused);
+      const usagePayload = buildDurationMinutesClientPayload(usedMinutesInput, isUnused);
       const res = await fetch('/api/return-requests', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -201,13 +200,12 @@ export default function OperatorReturnPage() {
         showToast(json.error || 'Gagal mengajukan pengembalian.', 'error');
       } else {
         showToast(
-          `Pengajuan pengembalian ${json.data?.requestNumber} dikirim ke loket Admin untuk verifikasi fisik.`,
+          `Pengajuan pengembalian ${json.data?.requestNumber} dikirim ke loket Toolman untuk verifikasi fisik.`,
           'success'
         );
         setSelectedItemId('');
         setQuantity('1');
-        setStartTime('');
-        setEndTime('');
+        setUsedMinutesInput('');
         setIsUnused(false);
         setCondition('BAIK');
         setNotes('');
@@ -224,7 +222,7 @@ export default function OperatorReturnPage() {
   const handleCancelReturn = async (id: string, reqNo: string) => {
     const ok = await confirm({
       title: `Batalkan Pengembalian ${reqNo}`,
-      message: 'Batalkan pengajuan pengembalian ini sebelum diverifikasi oleh Admin Tool Room?',
+      message: 'Batalkan pengajuan pengembalian ini sebelum diverifikasi oleh Toolman?',
       confirmText: 'Ya, Batalkan',
       cancelText: 'Tutup',
       type: 'warning',
@@ -256,10 +254,10 @@ export default function OperatorReturnPage() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h1 className="text-lg lg:text-xl font-bold font-heading text-slate-900 tracking-tight">
-              Pengembalian Alat &amp; Catat Jam Pakai
+              Pengembalian Alat &amp; Catat Durasi Pakai
             </h1>
             <p className="text-xs text-slate-600 mt-0.5">
-              Catat jam pemakaian riil alat lalu kirim pengajuan pengembalian untuk verifikasi fisik di loket Tool Room.
+              Catat total akumulasi menit pemakaian alat lalu kirim pengajuan pengembalian untuk verifikasi fisik di loket Tool Room.
             </p>
           </div>
           <Link
@@ -353,15 +351,13 @@ export default function OperatorReturnPage() {
 
               <div className="pt-4 border-t border-slate-100">
                 <UsageTimeWindowInput
-                  startTime={startTime}
-                  endTime={endTime}
+                  usedMinutes={usedMinutesInput}
                   isUnused={isUnused}
-                  onStartTimeChange={setStartTime}
-                  onEndTimeChange={setEndTime}
+                  onUsedMinutesChange={setUsedMinutesInput}
                   onIsUnusedChange={setIsUnused}
                   referenceTimeHint={
                     selectedItem?.loanTransaction?.loanDate
-                      ? `Patokan pinjam: ${new Date(selectedItem.loanTransaction.loanDate).toLocaleString('id-ID', {
+                      ? `Dipinjam: ${new Date(selectedItem.loanTransaction.loanDate).toLocaleString('id-ID', {
                           day: '2-digit',
                           month: 'short',
                           hour: '2-digit',

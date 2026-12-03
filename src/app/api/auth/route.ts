@@ -3,6 +3,7 @@ import {
   loginAdmin,
   logoutAdmin,
   getSession,
+  getSessionWithStatus,
   updateOwnAccountProfile,
   changeMandatoryOperatorPassword,
 } from '@/lib/auth';
@@ -73,8 +74,16 @@ export async function DELETE() {
 }
 
 export async function GET() {
-  const session = await getSession();
-  return NextResponse.json({ user: session });
+  const result = await getSessionWithStatus();
+  if (!result.session) {
+    const res = NextResponse.json({
+      user: null,
+      sessionReplaced: result.status === 'replaced',
+    });
+    res.cookies.delete('ypti_erp_session');
+    return res;
+  }
+  return NextResponse.json({ user: result.session, sessionReplaced: false });
 }
 
 export async function PATCH(request: Request) {

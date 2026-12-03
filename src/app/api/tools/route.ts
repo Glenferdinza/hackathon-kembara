@@ -33,6 +33,9 @@ export async function GET(request: Request) {
     const category = searchParams.get('category') || '';
     const condition = searchParams.get('condition') || '';
     const status = searchParams.get('status') || '';
+    const consumableParam = searchParams.get('isConsumable');
+    const brandParam = searchParams.get('brand') || '';
+    const sizeParam = searchParams.get('size') || '';
     const { page, limit, skip } = parsePaginationParams(searchParams, 10);
 
     const where: Record<string, unknown> = {};
@@ -41,6 +44,9 @@ export async function GET(request: Request) {
       where.OR = [
         { code: { contains: search, mode: 'insensitive' } },
         { name: { contains: search, mode: 'insensitive' } },
+        { brand: { contains: search, mode: 'insensitive' } },
+        { size: { contains: search, mode: 'insensitive' } },
+        { materialNumber: { contains: search, mode: 'insensitive' } },
         { specifications: { contains: search, mode: 'insensitive' } },
         { location: { contains: search, mode: 'insensitive' } },
         { rack: { contains: search, mode: 'insensitive' } },
@@ -50,12 +56,19 @@ export async function GET(request: Request) {
     if (category) where.categoryId = category;
     if (condition) where.condition = condition;
     if (status) where.status = status;
+    if (consumableParam === 'true') where.isConsumable = true;
+    else if (consumableParam === 'false') where.isConsumable = false;
+    if (brandParam.trim()) where.brand = { contains: brandParam.trim(), mode: 'insensitive' };
+    if (sizeParam.trim()) where.size = { contains: sizeParam.trim(), mode: 'insensitive' };
 
     const [tools, total] = await Promise.all([
       prisma.tool.findMany({
         where,
         omit: { imageData: true },
-        include: { category: { select: { id: true, name: true } } },
+        include: {
+          category: { select: { id: true, name: true } },
+          storageSlot: { select: { id: true, room: true, cabinet: true, rack: true } },
+        },
         orderBy: { code: 'asc' },
         skip,
         take: limit,
@@ -90,8 +103,12 @@ export async function POST(request: Request) {
     const {
       code,
       name,
+      brand,
+      size,
+      materialNumber,
       categoryId,
       specifications,
+      isConsumable,
       unit,
       totalStock,
       location,
@@ -100,27 +117,31 @@ export async function POST(request: Request) {
       maxLifeMinutes,
       lifeAlertPercent,
       rack,
+      storageSlotId,
       imageData,
       stockNote,
     } = body;
+
+    const consumableFlag = Boolean(isConsumable);
 
     const imageInput = parseItemImageInput(imageData);
     if (imageInput.kind === 'invalid') {
       return NextResponse.json({ error: imageInput.error }, { status: 400 });
     }
 
+    const cleanSlotId = typeof storageSlotId === 'string' && storageSlotId.trim() ? storageSlotId.trim() : null;
+
     if (
       typeof code !== 'string' ||
       typeof name !== 'string' ||
       typeof categoryId !== 'string' ||
-      typeof location !== 'string' ||
       !code.trim() ||
       !name.trim() ||
       !categoryId.trim() ||
-      !location.trim()
+      (!cleanSlotId && (typeof location !== 'string' || !location.trim()))
     ) {
       return NextResponse.json(
-        { error: 'Kode, nama tool, kategori, dan lokasi rak wajib diisi dengan teks yang valid.' },
+        { error: 'Kode, nama tool, kategori, dan lokasi penyimpanan wajib diisi dengan teks yang valid.' },
         { status: 400 }
       );
     }
@@ -156,12 +177,12 @@ export async function POST(request: Request) {
       parsedPrice = p;
     }
 
-    let parsedMaxLife = 1200;
-    if (maxLifeMinutes !== undefined && maxLifeMinutes !== null && maxLifeMinutes !== '') {
+    let parsedMaxLife = 0;
+    if (!consumableFlag && maxLifeMinutes !== undefined && maxLifeMinutes !== null && maxLifeMinutes !== '') {
       const m = parseStrictInt(maxLifeMinutes);
-      if (m === null || m < 10 || m > INT4_MAX) {
+      if (m === null || m < 0 || m > INT4_MAX) {
         return NextResponse.json(
-          { error: 'Umur pakai maksimal wajib bilangan bulat minimal 10 menit.' },
+          { error: 'Umur pakai maksimal wajib bilangan bulat >= 0 menit.' },
           { status: 400 }
         );
       }
@@ -180,9 +201,18 @@ export async function POST(request: Request) {
       parsedAlertPct = pct;
     }
 
-    const [existing, catExists] = await Promise.all([
+    const [existing, catExists, slotRecord] = await Promise.all([
       prisma.tool.findUnique({ where: { code: cleanCode } }),
       prisma.category.findUnique({ where: { id: cleanCategoryId }, select: { id: true } }),
+      cleanSlotId
+        ? prisma.storageSlot.findUnique({
+            where: { id: cleanSlotId },
+            include: {
+              tools: { where: { status: 'AKTIF' }, select: { id: true, code: true } },
+              inventories: { where: { status: 'AKTIF' }, select: { id: true, code: true } },
+            },
+          })
+        : Promise.resolve(null),
     ]);
 
     if (existing) {
@@ -191,14 +221,40 @@ export async function POST(request: Request) {
     if (!catExists) {
       return NextResponse.json({ error: 'Kategori yang dipilih tidak ditemukan.' }, { status: 400 });
     }
+    if (cleanSlotId && !slotRecord) {
+      return NextResponse.json({ error: 'Slot lokasi penyimpanan yang dipilih tidak ditemukan.' }, { status: 400 });
+    }
+    if (slotRecord && (slotRecord.tools.length > 0 || slotRecord.inventories.length > 0)) {
+      const holderCode = slotRecord.tools[0]?.code || slotRecord.inventories[0]?.code || '';
+      return NextResponse.json(
+        { error: `Slot rak ${slotRecord.room} > ${slotRecord.cabinet} > ${slotRecord.rack} sudah terisi oleh ${holderCode}.` },
+        { status: 400 }
+      );
+    }
+
+    const effectiveLocation = slotRecord
+      ? `${slotRecord.room} / ${slotRecord.cabinet}`
+      : String(location || '').trim();
+    const effectiveRack = slotRecord
+      ? slotRecord.rack
+      : typeof rack === 'string' && rack.trim()
+      ? rack.trim().slice(0, 120)
+      : null;
 
     const result = await prisma.$transaction(async (tx) => {
       const tool = await tx.tool.create({
         data: {
           code: cleanCode,
           name: name.trim(),
+          brand: typeof brand === 'string' && brand.trim() ? brand.trim().slice(0, 120) : null,
+          size: typeof size === 'string' && size.trim() ? size.trim().slice(0, 120) : null,
+          materialNumber:
+            typeof materialNumber === 'string' && materialNumber.trim()
+              ? materialNumber.trim().toUpperCase().slice(0, 120)
+              : null,
           categoryId: cleanCategoryId,
           specifications: typeof specifications === 'string' && specifications.trim() ? specifications.trim() : null,
+          isConsumable: consumableFlag,
           unit: (typeof unit === 'string' && unit.trim() ? unit.trim() : 'PCS').toUpperCase(),
           price: parsedPrice,
           maxLifeMinutes: parsedMaxLife,
@@ -208,8 +264,9 @@ export async function POST(request: Request) {
           borrowedStock: 0,
           repairStock: 0,
           scrapStock: 0,
-          location: location.trim(),
-          rack: typeof rack === 'string' && rack.trim() ? rack.trim().slice(0, 120) : null,
+          location: effectiveLocation,
+          rack: effectiveRack,
+          storageSlotId: cleanSlotId,
           ...(imageInput.kind === 'set' ? { imageData: imageInput.dataUrl, imageUpdatedAt: new Date() } : {}),
           condition: typeof condition === 'string' && condition.trim() ? condition.trim() : 'BAIK',
           status: 'AKTIF',
@@ -217,13 +274,15 @@ export async function POST(request: Request) {
         omit: { imageData: true },
       });
 
-      const generatedUnits = await generateToolUnitsTx(tx, {
-        toolId: tool.id,
-        toolCode: tool.code,
-        maxLifeMinutes: parsedMaxLife,
-        count: stock,
-        status: 'TERSEDIA',
-      });
+      const generatedUnits = consumableFlag
+        ? []
+        : await generateToolUnitsTx(tx, {
+            toolId: tool.id,
+            toolCode: tool.code,
+            maxLifeMinutes: parsedMaxLife,
+            count: stock,
+            status: 'TERSEDIA',
+          });
 
       await recordStockMovementTx(tx, {
         itemType: 'TOOL',

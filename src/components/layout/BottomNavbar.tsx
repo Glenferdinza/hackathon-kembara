@@ -13,6 +13,7 @@ import {
   History,
   Home,
   LayoutGrid,
+  Nfc,
   Package,
   PackageCheck,
   RotateCcw,
@@ -62,6 +63,7 @@ const ADMIN_SECONDARY_GROUPS: SheetGroup[] = [
   {
     title: 'Operasional & Kontrol',
     items: [
+      { label: 'Stasiun RFID', href: '/rfid', icon: Nfc },
       { label: 'Pengembalian Alat', href: '/returns', icon: RotateCcw },
       { label: 'Monitoring Keterlambatan', href: '/monitoring', icon: ShieldAlert },
       { label: 'Riwayat & Laporan', href: '/history', icon: History },
@@ -80,7 +82,7 @@ const ADMIN_SECONDARY_GROUPS: SheetGroup[] = [
     title: 'Sistem & Aplikasi',
     items: [
       { label: 'Manajemen Akun', href: '/users', icon: UserCog, superAdminOnly: true },
-      { label: 'Panduan & Bantuan', href: '/help', icon: HelpCircle },
+      { label: 'Buku Manual & Panduan', href: '/help', icon: HelpCircle },
       { label: 'Unduh Aplikasi (.exe & PWA)', href: '/download/admin', icon: Download },
     ],
   },

@@ -35,6 +35,13 @@ export function ModalDialog({
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  const preventCloseRef = useRef(preventClose);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+    preventCloseRef.current = preventClose;
+  }, [onClose, preventClose]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -43,13 +50,16 @@ export function ModalDialog({
     document.body.style.overflow = 'hidden';
 
     const timer = window.setTimeout(() => {
-      dialogRef.current?.focus();
+      const dialogEl = dialogRef.current;
+      if (dialogEl && !dialogEl.contains(document.activeElement)) {
+        dialogEl.focus();
+      }
     }, 0);
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !preventClose) {
+      if (e.key === 'Escape' && !preventCloseRef.current) {
         e.preventDefault();
-        onClose();
+        onCloseRef.current();
       }
     };
 
@@ -62,7 +72,7 @@ export function ModalDialog({
         previousFocusRef.current.focus();
       }
     };
-  }, [isOpen, onClose, preventClose]);
+  }, [isOpen]);
 
   if (!isOpen || typeof document === 'undefined') return null;
 

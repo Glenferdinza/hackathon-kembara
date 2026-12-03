@@ -36,6 +36,7 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
       omit: { imageData: true },
       include: {
         category: true,
+        storageSlot: true,
         units: {
           orderBy: { unitCode: 'asc' },
         },
@@ -88,8 +89,12 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
 
     const {
       name,
+      brand,
+      size,
+      materialNumber,
       categoryId,
       specifications,
+      isConsumable,
       unit,
       location,
       condition,
@@ -99,6 +104,7 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
       maxLifeMinutes,
       lifeAlertPercent,
       rack,
+      storageSlotId,
       imageData,
       stockNote,
     } = body;
@@ -106,7 +112,11 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
     if (name !== undefined && (typeof name !== 'string' || !name.trim())) {
       return NextResponse.json({ error: 'Nama tool wajib diisi dan tidak boleh kosong.' }, { status: 400 });
     }
-    if (location !== undefined && (typeof location !== 'string' || !location.trim())) {
+    if (
+      location !== undefined &&
+      storageSlotId === undefined &&
+      (typeof location !== 'string' || !location.trim())
+    ) {
       return NextResponse.json({ error: 'Lokasi rak wajib diisi dan tidak boleh kosong.' }, { status: 400 });
     }
 
@@ -135,9 +145,9 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
     let parsedMaxLife: number | null = null;
     if (maxLifeMinutes !== undefined) {
       parsedMaxLife = parseStrictInt(maxLifeMinutes);
-      if (parsedMaxLife === null || parsedMaxLife < 10 || parsedMaxLife > INT4_MAX) {
+      if (parsedMaxLife === null || parsedMaxLife < 0 || parsedMaxLife > INT4_MAX) {
         return NextResponse.json(
-          { error: 'Umur pakai maksimal harus berupa angka bulat minimal 10 menit.' },
+          { error: 'Umur pakai maksimal harus berupa angka bulat >= 0 menit.' },
           { status: 400 }
         );
       }
@@ -180,10 +190,71 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
         throw new Error('NOT_FOUND:Tool tidak ditemukan.');
       }
 
+      let nextSlotId = txExisting.storageSlotId;
+      let nextLocation = typeof location === 'string' && location.trim() ? location.trim() : txExisting.location;
+      let nextRack =
+        rack !== undefined
+          ? typeof rack === 'string' && rack.trim()
+            ? rack.trim().slice(0, 120)
+            : null
+          : txExisting.rack;
+
+      if (storageSlotId !== undefined) {
+        if (storageSlotId === null || storageSlotId === '') {
+          nextSlotId = null;
+          if (typeof location === 'string' && location.trim()) {
+            nextLocation = location.trim();
+          } else {
+            nextLocation = 'Belum Ditempatkan';
+          }
+          if (rack === undefined) nextRack = null;
+        } else if (typeof storageSlotId === 'string') {
+          const slot = await tx.storageSlot.findUnique({
+            where: { id: storageSlotId.trim() },
+            include: {
+              tools: { where: { status: 'AKTIF', id: { not: id } }, select: { id: true, code: true } },
+              inventories: { where: { status: 'AKTIF' }, select: { id: true, code: true } },
+            },
+          });
+          if (!slot) {
+            throw new Error('VALIDATION:Slot lokasi yang dipilih tidak ditemukan.');
+          }
+          if (slot.tools.length > 0 || slot.inventories.length > 0) {
+            const blockerCode = slot.tools[0]?.code || slot.inventories[0]?.code || '';
+            throw new Error(
+              `VALIDATION:Slot lokasi ${slot.room} > ${slot.cabinet} > ${slot.rack} sudah terisi oleh ${blockerCode}.`
+            );
+          }
+          nextSlotId = slot.id;
+          nextLocation = `${slot.room} / ${slot.cabinet}`;
+          nextRack = slot.rack;
+        }
+      }
+
+      const nextConsumable = isConsumable !== undefined ? Boolean(isConsumable) : txExisting.isConsumable;
+
       await tx.tool.update({
         where: { id },
         data: {
           name: typeof name === 'string' ? name.trim() : txExisting.name,
+          brand:
+            brand !== undefined
+              ? typeof brand === 'string' && brand.trim()
+                ? brand.trim().slice(0, 120)
+                : null
+              : txExisting.brand,
+          size:
+            size !== undefined
+              ? typeof size === 'string' && size.trim()
+                ? size.trim().slice(0, 120)
+                : null
+              : txExisting.size,
+          materialNumber:
+            materialNumber !== undefined
+              ? typeof materialNumber === 'string' && materialNumber.trim()
+                ? materialNumber.trim().toUpperCase().slice(0, 120)
+                : null
+              : txExisting.materialNumber,
           categoryId: typeof categoryId === 'string' ? categoryId.trim() : txExisting.categoryId,
           specifications:
             specifications !== undefined
@@ -191,18 +262,19 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
                 ? specifications.trim()
                 : null
               : txExisting.specifications,
+          isConsumable: nextConsumable,
           unit: typeof unit === 'string' && unit.trim() ? unit.trim().toUpperCase() : txExisting.unit,
-          location: typeof location === 'string' ? location.trim() : txExisting.location,
-          rack:
-            rack !== undefined
-              ? typeof rack === 'string' && rack.trim()
-                ? rack.trim().slice(0, 120)
-                : null
-              : txExisting.rack,
+          location: nextLocation,
+          rack: nextRack,
+          storageSlotId: nextSlotId,
           condition: typeof condition === 'string' && condition.trim() ? condition.trim() : txExisting.condition,
           status: status === 'AKTIF' || status === 'NONAKTIF' ? status : txExisting.status,
           price: parsedPrice !== null ? parsedPrice : txExisting.price,
-          maxLifeMinutes: parsedMaxLife !== null ? parsedMaxLife : txExisting.maxLifeMinutes,
+          maxLifeMinutes: nextConsumable
+            ? 0
+            : parsedMaxLife !== null
+            ? parsedMaxLife
+            : txExisting.maxLifeMinutes,
           lifeAlertPercent: parsedAlertPct !== null ? parsedAlertPct : txExisting.lifeAlertPercent,
           ...(imageInput.kind === 'set'
             ? { imageData: imageInput.dataUrl, imageUpdatedAt: new Date() }
@@ -224,7 +296,7 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
             );
           }
           if (!stockNoteText) {
-            throw new Error('VALIDATION:Alasan pengurangan stok wajib diisi untuk diajukan ke Super Admin.');
+            throw new Error('VALIDATION:Alasan pengurangan stok wajib diisi untuk diajukan ke Admin.');
           }
           pendingApproval = await createStockApprovalTx(tx, {
             itemType: 'TOOL',
@@ -267,7 +339,7 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
       data: result.tool,
       pendingApproval: result.pendingApproval,
       message: result.pendingApproval
-        ? `Data tool disimpan. Pengurangan stok menunggu persetujuan Super Admin (${result.pendingApproval.requestNumber}).`
+        ? `Data tool disimpan. Pengurangan stok menunggu persetujuan Admin (${result.pendingApproval.requestNumber}).`
         : undefined,
     });
   } catch (err) {
@@ -302,7 +374,7 @@ export async function DELETE(request: Request, context: { params: Promise<{ id: 
       const check = await deleteToolTx(tx, id, { actor, dryRun: true });
       if (check.status !== 200) return check;
       if (!reason) {
-        return { status: 400 as const, error: 'Alasan penghapusan wajib diisi untuk diajukan ke Super Admin.' };
+        return { status: 400 as const, error: 'Alasan penghapusan wajib diisi untuk diajukan ke Admin.' };
       }
       const approval = await createStockApprovalTx(tx, {
         itemType: 'TOOL',
@@ -316,7 +388,7 @@ export async function DELETE(request: Request, context: { params: Promise<{ id: 
       });
       return {
         status: 202 as const,
-        message: `Pengajuan penghapusan ${check.code} dikirim ke Super Admin (${approval.requestNumber}).`,
+        message: `Pengajuan penghapusan ${check.code} dikirim ke Admin (${approval.requestNumber}).`,
       };
     });
 

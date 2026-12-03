@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
 import { dispatchPushToUsers } from '@/lib/web-push';
 import { nextSequentialDocNumberTx } from '@/lib/doc-number';
+import { recordStockMovementTx } from '@/lib/stock-ledger';
 
 export async function PATCH(
   request: Request,
@@ -41,10 +42,10 @@ export async function PATCH(
       return NextResponse.json({ error: 'Permintaan peminjaman tidak ditemukan.' }, { status: 404 });
     }
 
-    // 1. ADMIN_PREPARE: Admin memindai Barcode unit tool & klik OK / Siap Diambil
+    // 1. ADMIN_PREPARE: Toolman memindai Barcode unit tool & klik OK / Siap Diambil
     if (action === 'ADMIN_PREPARE') {
       if (session.role === 'OPERATOR') {
-        return NextResponse.json({ error: 'Hanya Admin Tool Room yang dapat menyiapkan barang.' }, { status: 403 });
+        return NextResponse.json({ error: 'Hanya Toolman / Admin yang dapat menyiapkan barang.' }, { status: 403 });
       }
       if (existingReq.status !== 'MENUNGGU_ADMIN') {
         return NextResponse.json(
@@ -62,10 +63,10 @@ export async function PATCH(
         }
       }
 
-      // Validasi seluruh item TOOL wajib memiliki unit barcode sejumlah requestedQty
+      // Validasi seluruh item TOOL non-habis-pakai wajib memiliki unit barcode sejumlah requestedQty
       const allAssignedUnitIds: string[] = [];
       for (const item of existingReq.items) {
-        if (item.itemType === 'TOOL') {
+        if (item.itemType === 'TOOL' && !item.tool?.isConsumable) {
           const unitIds = assignmentMap.get(item.id) || [];
           if (unitIds.length !== item.requestedQty) {
             return NextResponse.json(
@@ -110,9 +111,19 @@ export async function PATCH(
           await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${catalogId}))`;
         }
 
-        // Verifikasi & kunci seluruh ToolUnit yang discan Admin
+        // Verifikasi & kunci seluruh ToolUnit yang discan Admin/Toolman (kecuali barang habis pakai)
         for (const item of existingReq.items) {
-          if (item.itemType === 'TOOL') {
+          if (item.itemType === 'TOOL' && item.tool?.isConsumable && item.toolId) {
+            const tool = await tx.tool.findUnique({ where: { id: item.toolId } });
+            if (!tool || tool.status !== 'AKTIF') {
+              throw new Error(`Barang "${item.tool?.name || '-'}" tidak aktif atau tidak ditemukan.`);
+            }
+            if (tool.availableStock < item.requestedQty) {
+              throw new Error(
+                `Stok "${tool.name}" tidak mencukupi untuk disiapkan (tersedia ${tool.availableStock}, diminta ${item.requestedQty}).`
+              );
+            }
+          } else if (item.itemType === 'TOOL') {
             const unitIds = assignmentMap.get(item.id) || [];
             const dbUnits = await tx.toolUnit.findMany({
               where: { id: { in: unitIds } },
@@ -224,7 +235,7 @@ export async function PATCH(
           data: {
             status: 'DITOLAK',
             adminId: session.id,
-            rejectionReason: rejectionReason?.trim() || 'Ditolak oleh Admin Tool Room',
+            rejectionReason: rejectionReason?.trim() || 'Ditolak oleh Toolman',
           },
         });
         if (claimed.count !== 1) {
@@ -235,7 +246,7 @@ export async function PATCH(
         await tx.notification.create({
           data: {
             title: `Request Ditolak (${existingReq.requestNumber})`,
-            message: rejectionReason?.trim() || 'Permintaan pinjam Anda ditolak oleh Admin Tool Room.',
+            message: rejectionReason?.trim() || 'Permintaan pinjam Anda ditolak oleh Toolman.',
             type: 'WARNING',
             targetRole: 'OPERATOR',
             employeeId: existingReq.employeeId,
@@ -250,7 +261,7 @@ export async function PATCH(
         employeeIds: [existingReq.employeeId],
         payload: {
           title: `Request Ditolak (${existingReq.requestNumber})`,
-          body: rejectionReason?.trim() || 'Permintaan pinjam Anda ditolak oleh Admin Tool Room.',
+          body: rejectionReason?.trim() || 'Permintaan pinjam Anda ditolak oleh Toolman.',
           url: '/operator',
           tag: `req-reject-${existingReq.requestNumber}`,
           urgent: false,
@@ -267,7 +278,7 @@ export async function PATCH(
       }
       if (existingReq.status !== 'SIAP_DIAMBIL') {
         return NextResponse.json(
-          { error: 'Barang belum berstatus SIAP_DIAMBIL oleh Admin Tool Room.' },
+          { error: 'Barang belum berstatus SIAP_DIAMBIL oleh Toolman.' },
           { status: 400 }
         );
       }
@@ -309,11 +320,50 @@ export async function PATCH(
           inventoryId?: string | null;
           currentHolderId: string;
           quantity: number;
+          returnedQuantity?: number;
           status: string;
         }> = [];
 
         for (const reqItem of freshReq.items) {
           if (reqItem.itemType === 'TOOL' && reqItem.toolId) {
+            const tool = await tx.tool.findUnique({ where: { id: reqItem.toolId } });
+            if (!tool || tool.status !== 'AKTIF') {
+              throw new Error(`Tool "${tool?.name || '-'}" sudah dinonaktifkan atau tidak ditemukan.`);
+            }
+
+            if (tool.isConsumable) {
+              if (tool.availableStock < reqItem.requestedQty) {
+                throw new Error(`Stok "${tool.name}" tidak mencukupi untuk diserahterimakan.`);
+              }
+              await tx.tool.update({
+                where: { id: tool.id },
+                data: {
+                  availableStock: { decrement: reqItem.requestedQty },
+                  totalStock: { decrement: reqItem.requestedQty },
+                },
+              });
+              await recordStockMovementTx(tx, {
+                itemType: 'TOOL',
+                itemId: tool.id,
+                itemCode: tool.code,
+                itemName: tool.name,
+                source: 'PEMAKAIAN_HABIS_PAKAI',
+                stockBefore: tool.totalStock,
+                stockAfter: tool.totalStock - reqItem.requestedQty,
+                notes: `Pengambilan habis pakai (${freshReq.requestNumber}) oleh ${freshReq.employee.name}`,
+                actor: { id: session.id, name: session.name || 'Toolman', role: session.role },
+              });
+              loanItemsToCreate.push({
+                itemType: 'TOOL',
+                toolId: tool.id,
+                currentHolderId: freshReq.employeeId,
+                quantity: reqItem.requestedQty,
+                returnedQuantity: reqItem.requestedQty,
+                status: 'SELESAI',
+              });
+              continue;
+            }
+
             let unitIds: string[] = [];
             try {
               unitIds = reqItem.assignedUnitIds ? JSON.parse(reqItem.assignedUnitIds) : [];
@@ -324,10 +374,6 @@ export async function PATCH(
               throw new Error('Data unit barcode yang disiapkan tidak lengkap.');
             }
 
-            const tool = await tx.tool.findUnique({ where: { id: reqItem.toolId } });
-            if (!tool || tool.status !== 'AKTIF') {
-              throw new Error(`Tool "${tool?.name || '-'}" sudah dinonaktifkan atau tidak ditemukan.`);
-            }
             if (tool.availableStock < unitIds.length) {
               throw new Error(`Stok "${tool.name}" tidak mencukupi untuk diserahterimakan.`);
             }
@@ -386,15 +432,18 @@ export async function PATCH(
         }
 
         const adminUserId = freshReq.adminId || session.id;
+        const allConsumableDone =
+          loanItemsToCreate.length > 0 && loanItemsToCreate.every((it) => it.status === 'SELESAI');
         const loanTx = await tx.loanTransaction.create({
           data: {
             transactionNumber,
             employeeId: freshReq.employeeId,
             adminId: adminUserId,
             expectedReturnDate: freshReq.expectedReturnDate,
+            actualReturnDate: allConsumableDone ? new Date() : null,
             purpose: freshReq.purpose || 'Peminjaman Request Operator',
             notes: `Dikonfirmasi dari request ${freshReq.requestNumber}`,
-            status: 'DIPINJAM',
+            status: allConsumableDone ? 'SELESAI' : 'DIPINJAM',
             items: {
               create: loanItemsToCreate,
             },

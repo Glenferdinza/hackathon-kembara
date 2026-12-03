@@ -11,9 +11,9 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { ResponsiveSelect } from '@/components/ui/ResponsiveSelect';
 import { UsageTimeWindowInput } from '@/components/ui/UsageTimeWindowInput';
 import {
-  buildUsageWindowClientPayload,
-  computeMinutesFromTimePair,
+  buildDurationMinutesClientPayload,
   formatUsageWindowLabel,
+  parseDurationMinutesInput,
 } from '@/lib/usage-time';
 import {
   fetchAuthSessionCached,
@@ -115,8 +115,7 @@ export default function OperatorHandoverPage() {
 
   const [selectedItemId, setSelectedItemId] = useState('');
   const [toEmployeeId, setToEmployeeId] = useState('');
-  const [startTime, setStartTime] = useState('');
-  const [endTime, setEndTime] = useState('');
+  const [usedMinutesInput, setUsedMinutesInput] = useState('');
   const [isUnused, setIsUnused] = useState(false);
   const [conditionNotes, setConditionNotes] = useState('');
   const [proofImageData, setProofImageData] = useState<string | null>(null);
@@ -224,12 +223,12 @@ export default function OperatorHandoverPage() {
   };
 
   const selectedItem = heldItems.find((i) => i.id === selectedItemId) || null;
-  const computedUsed = isUnused ? 0 : computeMinutesFromTimePair(startTime, endTime);
+  const computedUsed = parseDurationMinutesInput(usedMinutesInput, isUnused);
   const parsedUsed = computedUsed ?? 0;
   const currentRem = selectedItem?.toolUnit?.remainingLifeMinutes ?? 0;
   const maxLife = selectedItem?.toolUnit?.maxLifeMinutes ?? 0;
-  const projectedRem = Math.max(0, currentRem - parsedUsed);
-  const projectedPct = maxLife > 0 ? Math.round((projectedRem / maxLife) * 100) : 100;
+  const projectedRem = currentRem - parsedUsed;
+  const projectedPct = maxLife > 0 ? Math.round((projectedRem / maxLife) * 100) : null;
 
   const handleSubmitHandover = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -237,14 +236,14 @@ export default function OperatorHandoverPage() {
       showToast('Pilih barang yang dialihkan serta operator penerima.', 'error');
       return;
     }
-    if (!isUnused && computedUsed === null) {
-      showToast('Isi Jam Mulai dan Jam Selesai pemakaian, atau centang Belum sempat dipakai.', 'error');
+    if (computedUsed === null) {
+      showToast('Isi durasi pemakaian (minimal 1 menit), atau centang Belum sempat dipakai.', 'error');
       return;
     }
 
     setSubmitting(true);
     try {
-      const usagePayload = buildUsageWindowClientPayload(startTime, endTime, isUnused);
+      const usagePayload = buildDurationMinutesClientPayload(usedMinutesInput, isUnused);
       const res = await fetch('/api/handovers', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -266,8 +265,7 @@ export default function OperatorHandoverPage() {
         );
         invalidateOperatorSummaryCache();
         setToEmployeeId('');
-        setStartTime('');
-        setEndTime('');
+        setUsedMinutesInput('');
         setIsUnused(false);
         setConditionNotes('');
         setProofImageData(null);
@@ -389,15 +387,13 @@ export default function OperatorHandoverPage() {
 
               <div className="pt-4 border-t border-slate-100 space-y-2">
                 <UsageTimeWindowInput
-                  startTime={startTime}
-                  endTime={endTime}
+                  usedMinutes={usedMinutesInput}
                   isUnused={isUnused}
-                  onStartTimeChange={setStartTime}
-                  onEndTimeChange={setEndTime}
+                  onUsedMinutesChange={setUsedMinutesInput}
                   onIsUnusedChange={setIsUnused}
                   referenceTimeHint={
                     selectedItem?.loanTransaction?.loanDate
-                      ? `Patokan pinjam: ${new Date(selectedItem.loanTransaction.loanDate).toLocaleString('id-ID', {
+                      ? `Dipinjam: ${new Date(selectedItem.loanTransaction.loanDate).toLocaleString('id-ID', {
                           day: '2-digit',
                           month: 'short',
                           hour: '2-digit',
@@ -411,12 +407,13 @@ export default function OperatorHandoverPage() {
                     Sisa umur saat ini {currentRem.toLocaleString('id-ID')} mnt &rarr; setelah pengurangan{' '}
                     <span
                       className={
-                        projectedPct <= (selectedItem.tool?.lifeAlertPercent || 15)
+                        projectedPct !== null && projectedPct <= (selectedItem.tool?.lifeAlertPercent || 15)
                           ? 'font-bold text-[#991B1B]'
                           : 'font-bold text-[#1E40AF]'
                       }
                     >
-                      {projectedRem.toLocaleString('id-ID')} mnt ({projectedPct}%)
+                      {projectedRem.toLocaleString('id-ID')} mnt
+                      {projectedPct !== null ? ` (${projectedPct}%)` : ''}
                     </span>
                   </div>
                 )}

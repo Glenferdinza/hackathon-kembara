@@ -11,7 +11,7 @@ export async function GET(request: Request) {
     }
     if (session.role === 'OPERATOR') {
       return NextResponse.json(
-        { error: 'Akses ditolak. Endpoint monitoring khusus Admin Tool Room.' },
+        { error: 'Akses ditolak. Endpoint monitoring khusus Toolman / Admin Tool Room.' },
         { status: 403 }
       );
     }
@@ -138,13 +138,13 @@ export async function GET(request: Request) {
         if (phone.startsWith('0')) {
           phone = '62' + phone.slice(1);
         }
-        const message = `Halo Sdr/i ${targetPerson.name} (${targetPerson.department}),\n\nMengingatkan perihal peminjaman perkakas di Tool Room PT YPTI dengan No. Transaksi *${loan.transactionNumber}*:\nBarang: ${itemsList}\nTenggat Pengembalian: ${new Date(loan.expectedReturnDate).toLocaleString('id-ID')}\nStatus: *${status === 'TERLAMBAT' ? 'SUDAH MELEWATI TENGGAT' : 'JATUH TEMPO HARI INI'}*.\n\nMohon untuk segera mengembalikan unit tersebut ke ruang Tool Room / Gudang Pusat untuk verifikasi kondisi barang.\n\nTerima kasih.\n*Admin Tool Room PT YPTI*`;
+        const message = `Halo Sdr/i ${targetPerson.name} (${targetPerson.department}),\n\nMengingatkan perihal peminjaman perkakas di Tool Room PT YPTI dengan No. Transaksi *${loan.transactionNumber}*:\nBarang: ${itemsList}\nTenggat Pengembalian: ${new Date(loan.expectedReturnDate).toLocaleString('id-ID')}\nStatus: *${status === 'TERLAMBAT' ? 'SUDAH MELEWATI TENGGAT' : 'JATUH TEMPO HARI INI'}*.\n\nMohon untuk segera mengembalikan unit tersebut ke ruang Tool Room / Gudang Pusat untuk verifikasi kondisi barang.\n\nTerima kasih.\n*Toolman Tool Room PT YPTI*`;
         waLink = `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
       }
 
       if (targetPerson.email) {
         const subject = `[PENGINGAT TOOL ROOM PT YPTI] Pengembalian ${loan.transactionNumber}`;
-        const body = `Halo ${targetPerson.name},\n\nMengingatkan perihal peminjaman alat:\nNo. Transaksi: ${loan.transactionNumber}\nBarang: ${itemsList}\nTenggat Pengembalian: ${new Date(loan.expectedReturnDate).toLocaleString('id-ID')}\n\nMohon segera dikembalikan ke Tool Room PT YPTI.\n\nSalam,\nAdmin Tool Room`;
+        const body = `Halo ${targetPerson.name},\n\nMengingatkan perihal peminjaman alat:\nNo. Transaksi: ${loan.transactionNumber}\nBarang: ${itemsList}\nTenggat Pengembalian: ${new Date(loan.expectedReturnDate).toLocaleString('id-ID')}\n\nMohon segera dikembalikan ke Tool Room PT YPTI.\n\nSalam,\nToolman Tool Room`;
         emailLink = `mailto:${targetPerson.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
       }
 

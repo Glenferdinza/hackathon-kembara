@@ -26,7 +26,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     }
     if ((action === 'APPROVE' || action === 'REJECT') && session.role !== 'SUPER_ADMIN') {
       return NextResponse.json(
-        { error: 'Hanya Super Admin yang dapat menyetujui atau menolak pengajuan stok.' },
+        { error: 'Hanya Admin yang dapat menyetujui atau menolak pengajuan stok.' },
         { status: 403 }
       );
     }
@@ -44,7 +44,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
 
       if (action === 'CANCEL') {
         if (session.role !== 'SUPER_ADMIN' && approval.requestedById !== session.id) {
-          throw new Error('VALIDATION:Hanya pengaju atau Super Admin yang dapat membatalkan pengajuan ini.');
+          throw new Error('VALIDATION:Hanya pengaju atau Admin yang dapat membatalkan pengajuan ini.');
         }
         const updated = await tx.stockApproval.update({
           where: { id },
@@ -73,7 +73,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
           data: {
             status: 'DITOLAK',
             reviewedById: session.id,
-            reviewedByName: session.name || 'Super Admin',
+            reviewedByName: session.name || 'Admin',
             reviewedAt: new Date(),
             reviewNote: note,
           },
@@ -81,7 +81,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
         await tx.notification.create({
           data: {
             title: 'Pengajuan Stok Ditolak',
-            message: `${approval.requestNumber} (${approval.itemCode}) ditolak Super Admin: ${note}`,
+            message: `${approval.requestNumber} (${approval.itemCode}) ditolak Admin: ${note}`,
             type: 'STOCK',
             targetRole: 'ADMIN',
             link: '/stock-control',
@@ -91,17 +91,17 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
           data: {
             action: 'TOLAK_PERSETUJUAN_STOK',
             adminId: session.id,
-            adminName: session.name || 'Super Admin',
+            adminName: session.name || 'Admin',
             details: `Menolak pengajuan ${approval.requestNumber} (${approval.itemCode}). Alasan: ${note}`,
           },
         });
         return { approval: updated, message: `Pengajuan ${approval.requestNumber} ditolak.` };
       }
 
-      // APPROVE: eksekusi perubahan stok atas nama pengaju, dengan jejak persetujuan Super Admin.
+      // APPROVE: eksekusi perubahan stok atas nama pengaju, dengan jejak persetujuan Admin.
       const actor = { id: approval.requestedById || null, name: approval.requestedByName, role: 'ADMIN' };
-      const approvalRef = { approvalId: approval.id, approvedByName: session.name || 'Super Admin' };
-      const reasonNote = `${approval.reason}${note ? ` · Catatan Super Admin: ${note}` : ''}`;
+      const approvalRef = { approvalId: approval.id, approvedByName: session.name || 'Admin' };
+      const reasonNote = `${approval.reason}${note ? ` · Catatan Admin: ${note}` : ''}`;
       const itemId = approval.itemType === 'TOOL' ? approval.toolId : approval.inventoryId;
       if (!itemId) throw new Error('VALIDATION:Data item pada pengajuan tidak lengkap.');
 
@@ -131,7 +131,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
         data: {
           status: 'DISETUJUI',
           reviewedById: session.id,
-          reviewedByName: session.name || 'Super Admin',
+          reviewedByName: session.name || 'Admin',
           reviewedAt: new Date(),
           reviewNote: note,
         },
@@ -139,7 +139,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
       await tx.notification.create({
         data: {
           title: 'Pengajuan Stok Disetujui',
-          message: `${approval.requestNumber} (${approval.itemCode}) disetujui Super Admin. ${execMessage}`,
+          message: `${approval.requestNumber} (${approval.itemCode}) disetujui Admin. ${execMessage}`,
           type: 'STOCK',
           targetRole: 'ADMIN',
           link: '/stock-control',
@@ -149,7 +149,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
         data: {
           action: 'SETUJUI_PERSETUJUAN_STOK',
           adminId: session.id,
-          adminName: session.name || 'Super Admin',
+          adminName: session.name || 'Admin',
           details: `Menyetujui pengajuan ${approval.requestNumber} (${approval.itemCode}). ${execMessage}`,
         },
       });

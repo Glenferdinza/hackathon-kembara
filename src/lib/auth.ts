@@ -6,7 +6,7 @@ import { signSessionToken, verifySessionToken } from './session-token';
 import { parseItemImageInput } from './item-image';
 
 const SESSION_COOKIE = 'ypti_erp_session';
-const VALID_ROLES = new Set(['SUPER_ADMIN', 'ADMIN', 'OPERATOR']);
+const VALID_ROLES = new Set(['SUPER_ADMIN', 'ADMIN', 'TOOLMAN', 'OPERATOR']);
 
 async function resolveSecureCookieFlag(): Promise<boolean> {
   if (process.env.FORCE_SECURE_COOKIE === 'false') return false;
@@ -35,7 +35,12 @@ export interface AdminSession {
   employeeNik?: string | null;
   avatarUpdatedAt?: string | null;
   sv?: string;
+  sid?: string;
 }
+
+export type SessionLookupResult =
+  | { status: 'authenticated'; session: AdminSession }
+  | { status: 'replaced' | 'unauthenticated'; session: null };
 
 export async function computeSessionVersion(user: {
   passwordHash: string;
@@ -66,19 +71,19 @@ export function generateTemporaryPassword(length = 8): string {
   return result;
 }
 
-export async function getSession(): Promise<AdminSession | null> {
+export async function getSessionWithStatus(): Promise<SessionLookupResult> {
   const cookieStore = await cookies();
   const sessionValue = cookieStore.get(SESSION_COOKIE)?.value;
 
-  if (!sessionValue) return null;
+  if (!sessionValue) return { status: 'unauthenticated', session: null };
 
   try {
     const parsed = await verifySessionToken<AdminSession>(sessionValue, 'session');
-    if (!parsed?.id || !parsed.role || !VALID_ROLES.has(parsed.role) || !parsed.sv) {
-      return null;
+    if (!parsed?.id || !parsed.role || !VALID_ROLES.has(parsed.role) || !parsed.sv || !parsed.sid) {
+      return { status: 'unauthenticated', session: null };
     }
 
-    // Timeout guard 3500ms: fail-closed agar token nonaktif / reset sandi tidak pernah lolos saat DB gangguan
+    // Timeout guard 3500ms: fail-closed agar token nonaktif / reset sandi / sesi tergantikan tidak pernah lolos
     let dbUser = null;
     try {
       const dbPromise = prisma.user.findUnique({
@@ -92,6 +97,7 @@ export async function getSession(): Promise<AdminSession | null> {
           department: true,
           status: true,
           mustChangePassword: true,
+          activeSessionId: true,
           imageUpdatedAt: true,
           employeeId: true,
           employee: {
@@ -104,17 +110,25 @@ export async function getSession(): Promise<AdminSession | null> {
       );
       dbUser = await Promise.race([dbPromise, timeoutPromise]);
     } catch {
-      return null;
+      return { status: 'unauthenticated', session: null };
     }
 
     if (!dbUser || dbUser.status === 'NONAKTIF') {
-      return null;
+      return { status: 'unauthenticated', session: null };
     }
     if (dbUser.employee && dbUser.employee.status === 'NONAKTIF') {
-      return null;
+      return { status: 'unauthenticated', session: null };
     }
     if (!VALID_ROLES.has(dbUser.role)) {
-      return null;
+      return { status: 'unauthenticated', session: null };
+    }
+
+    // Single active session guard: jika akun sudah login di perangkat lain, sesi lama ditolak
+    if (!dbUser.activeSessionId || parsed.sid !== dbUser.activeSessionId) {
+      return {
+        status: dbUser.activeSessionId ? 'replaced' : 'unauthenticated',
+        session: null,
+      };
     }
 
     const expectedSv = await computeSessionVersion({
@@ -124,26 +138,35 @@ export async function getSession(): Promise<AdminSession | null> {
       mustChangePassword: Boolean(dbUser.mustChangePassword),
     });
     if (parsed.sv !== expectedSv) {
-      return null;
+      return { status: 'unauthenticated', session: null };
     }
 
     return {
-      id: dbUser.id,
-      name: dbUser.name,
-      email: dbUser.email,
-      role: dbUser.role,
-      department: dbUser.department || dbUser.employee?.department || 'Tool Room & Warehouse',
-      status: dbUser.status || 'AKTIF',
-      mustChangePassword: Boolean(dbUser.mustChangePassword),
-      employeeId: dbUser.employeeId ?? dbUser.employee?.id ?? null,
-      employeeNik: dbUser.employee?.nik ?? null,
-      avatarUpdatedAt:
-        (dbUser.imageUpdatedAt ?? dbUser.employee?.imageUpdatedAt)?.toISOString() ?? null,
-      sv: expectedSv,
+      status: 'authenticated',
+      session: {
+        id: dbUser.id,
+        name: dbUser.name,
+        email: dbUser.email,
+        role: dbUser.role,
+        department: dbUser.department || dbUser.employee?.department || 'Tool Room & Warehouse',
+        status: dbUser.status || 'AKTIF',
+        mustChangePassword: Boolean(dbUser.mustChangePassword),
+        employeeId: dbUser.employeeId ?? dbUser.employee?.id ?? null,
+        employeeNik: dbUser.employee?.nik ?? null,
+        avatarUpdatedAt:
+          (dbUser.imageUpdatedAt ?? dbUser.employee?.imageUpdatedAt)?.toISOString() ?? null,
+        sv: expectedSv,
+        sid: dbUser.activeSessionId,
+      },
     };
   } catch {
-    return null;
+    return { status: 'unauthenticated', session: null };
   }
+}
+
+export async function getSession(): Promise<AdminSession | null> {
+  const result = await getSessionWithStatus();
+  return result.session;
 }
 
 export async function requireActiveSession(
@@ -173,7 +196,12 @@ export async function requireActiveSession(
     };
   }
 
-  if (allowedRoles && !allowedRoles.includes(session.role)) {
+  const normalizedRole = session.role === 'TOOLMAN' ? 'ADMIN' : session.role;
+  if (
+    allowedRoles &&
+    !allowedRoles.includes(session.role) &&
+    !allowedRoles.includes(normalizedRole)
+  ) {
     return {
       session: null,
       response: NextResponse.json(
@@ -275,7 +303,7 @@ export async function loginAdmin(
   if (loginScope === 'OPERATOR' && user.role !== 'OPERATOR') {
     return {
       success: false,
-      error: 'Akun ini adalah akun Admin. Silakan masuk melalui tab Admin Tool Room.',
+      error: 'Akun ini adalah akun Toolman / Admin. Silakan masuk melalui tab Toolman & Admin.',
     };
   }
   if (loginScope === 'ADMIN' && user.role === 'OPERATOR') {
@@ -285,22 +313,25 @@ export async function loginAdmin(
     };
   }
 
-  // Jalankan penyelarasan ID NIK HANYA setelah verifikasi kata sandi sukses
-  if (pendingLegacyNikSyncEmp) {
-    const updatedSynced = await prisma.user
-      .update({
-        where: { id: pendingLegacyNikSyncEmp.userId },
-        data: { email: pendingLegacyNikSyncEmp.nik },
-        include: {
-          employee: {
-            select: { id: true, nik: true, department: true, status: true, imageUpdatedAt: true },
-          },
+  // Jalankan penyelarasan ID NIK & tetapkan activeSessionId tunggal (menonaktifkan sesi perangkat lain)
+  const newSessionId = globalThis.crypto.randomUUID();
+  const updatedWithSession = await prisma.user
+    .update({
+      where: { id: user.id },
+      data: {
+        ...(pendingLegacyNikSyncEmp ? { email: pendingLegacyNikSyncEmp.nik } : {}),
+        activeSessionId: newSessionId,
+        activeSessionAt: new Date(),
+      },
+      include: {
+        employee: {
+          select: { id: true, nik: true, department: true, status: true, imageUpdatedAt: true },
         },
-      })
-      .catch(() => null);
-    if (updatedSynced) {
-      user = updatedSynced;
-    }
+      },
+    })
+    .catch(() => null);
+  if (updatedWithSession) {
+    user = updatedWithSession;
   }
 
   const sv = await computeSessionVersion({
@@ -323,6 +354,7 @@ export async function loginAdmin(
     avatarUpdatedAt:
       (user.imageUpdatedAt ?? user.employee?.imageUpdatedAt)?.toISOString() ?? null,
     sv,
+    sid: newSessionId,
   };
 
   const [cookieStore, signedToken, isSecure] = await Promise.all([
@@ -470,6 +502,7 @@ export async function updateOwnAccountProfile(
     employeeNik: dbUser.employee?.nik ?? null,
     avatarUpdatedAt: effectiveAvatarDate ? effectiveAvatarDate.toISOString() : null,
     sv,
+    sid: updated.activeSessionId ?? undefined,
   };
 
   const [cookieStore, signedToken, isSecure] = await Promise.all([
@@ -592,6 +625,7 @@ export async function changeMandatoryOperatorPassword(
     avatarUpdatedAt:
       (updated.imageUpdatedAt ?? dbUser.employee?.imageUpdatedAt)?.toISOString() ?? null,
     sv,
+    sid: updated.activeSessionId ?? undefined,
   };
 
   const [cookieStore, signedToken, isSecure] = await Promise.all([
@@ -623,5 +657,17 @@ export async function changeMandatoryOperatorPassword(
 
 export async function logoutAdmin() {
   const cookieStore = await cookies();
+  const token = cookieStore.get(SESSION_COOKIE)?.value;
+  if (token) {
+    const parsed = await verifySessionToken<AdminSession>(token, 'session').catch(() => null);
+    if (parsed?.id && parsed?.sid) {
+      await prisma.user
+        .updateMany({
+          where: { id: parsed.id, activeSessionId: parsed.sid },
+          data: { activeSessionId: null, activeSessionAt: null },
+        })
+        .catch(() => {});
+    }
+  }
   cookieStore.delete(SESSION_COOKIE);
 }

@@ -21,8 +21,8 @@ export function getAccountLimits(): Record<AccountRole, number> {
 }
 
 export const ACCOUNT_ROLE_LABEL: Record<AccountRole, string> = {
-  SUPER_ADMIN: 'Super Admin',
-  ADMIN: 'Admin',
+  SUPER_ADMIN: 'Admin',
+  ADMIN: 'Toolman',
   OPERATOR: 'Operator',
 };
 

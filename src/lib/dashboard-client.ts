@@ -207,6 +207,7 @@ let inFlightAuthPromise: Promise<ActiveSessionUser | null> | null = null;
 export interface AuthSessionStatusResult {
   status: 'authenticated' | 'unauthenticated' | 'error';
   user: ActiveSessionUser | null;
+  sessionReplaced?: boolean;
 }
 
 /**
@@ -230,13 +231,16 @@ export async function fetchAuthSessionStatus(
     if (!res.ok) {
       return { status: 'error', user: cachedAuthUser };
     }
-    const json = (await res.json()) as { user?: ActiveSessionUser | null };
+    const json = (await res.json()) as {
+      user?: ActiveSessionUser | null;
+      sessionReplaced?: boolean;
+    };
     const user = json.user ?? null;
     cachedAuthUser = user;
     cachedAuthAt = user ? Date.now() : 0;
     return user
       ? { status: 'authenticated', user }
-      : { status: 'unauthenticated', user: null };
+      : { status: 'unauthenticated', user: null, sessionReplaced: Boolean(json.sessionReplaced) };
   } catch {
     return { status: 'error', user: cachedAuthUser };
   }

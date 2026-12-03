@@ -4,7 +4,7 @@ import { verifySessionToken } from '@/lib/session-token';
 
 const SESSION_COOKIE = 'ypti_erp_session';
 
-const VALID_ROLES = new Set(['SUPER_ADMIN', 'ADMIN', 'OPERATOR']);
+const VALID_ROLES = new Set(['SUPER_ADMIN', 'ADMIN', 'TOOLMAN', 'OPERATOR']);
 
 const OPERATOR_ALLOWED_API_PREFIXES = [
   '/api/auth',
@@ -51,6 +51,7 @@ export async function proxy(request: NextRequest) {
     pathname === '/api/health' ||
     pathname === '/api/cron/overdue-push' ||
     pathname === '/api/tool-usage/telemetry' ||
+    pathname === '/api/rfid/device' ||
     pathname === '/api/download/desktop' ||
     isStaticAsset
   ) {
@@ -143,7 +144,7 @@ export async function proxy(request: NextRequest) {
       );
       if (!allowed || (isReadonlyPrefix && request.method !== 'GET')) {
         return NextResponse.json(
-          { error: 'Akses ditolak. Endpoint ini khusus petugas Admin Tool Room.' },
+          { error: 'Akses ditolak. Endpoint ini khusus petugas Toolman / Admin Tool Room.' },
           { status: 403 }
         );
       }
@@ -162,12 +163,12 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // 7. Pembatasan akses khusus Super Admin (Manajemen Akun Pengguna)
+  // 7. Pembatasan akses khusus Admin (Manajemen Akun Pengguna)
   if (pathname.startsWith('/users') || pathname.startsWith('/api/users')) {
     if (parsedRole !== 'SUPER_ADMIN') {
       if (pathname.startsWith('/api/')) {
         return NextResponse.json(
-          { error: 'Akses ditolak. Hanya Super Admin yang berhak mengelola akun pengguna.' },
+          { error: 'Akses ditolak. Hanya Admin yang berhak mengelola akun pengguna.' },
           { status: 403 }
         );
       }

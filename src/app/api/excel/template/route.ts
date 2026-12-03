@@ -10,37 +10,54 @@ export async function GET(request: Request) {
     }
     if (session.role === 'OPERATOR') {
       return NextResponse.json(
-        { error: 'Akses ditolak. Unduhan template Excel khusus Admin Tool Room.' },
+        { error: 'Akses ditolak. Unduhan template Excel khusus Toolman / Admin Tool Room.' },
         { status: 403 }
       );
     }
     const { searchParams } = new URL(request.url);
     const type = searchParams.get('type') || 'tool';
+    const format = searchParams.get('format') === 'csv' ? 'csv' : 'xlsx';
 
     let data: Record<string, string | number>[] = [];
     let filename = 'Template_Master_Tool_PT_YPTI.xlsx';
 
     if (type === 'tool') {
-      filename = 'Template_Master_Tool_PT_YPTI.xlsx';
+      filename = format === 'csv' ? 'Template_Master_Tool_PT_YPTI.csv' : 'Template_Master_Tool_PT_YPTI.xlsx';
       data = [
         {
           'KODE TOOL': 'TOL-901',
           'NAMA TOOL': 'Endmill Carbide D12 4-Flute',
           'KODE KATEGORI': 'CAT-TOOL-HLD',
+          'BRAND': 'OSG',
+          'UKURAN (SIZE)': 'D12 x 75L',
+          'MATERIAL NUMBER': 'MAT-OSG-1204',
           'SPESIFIKASI': 'Solid Carbide AlTiN, HRC 55, Shank 12mm',
+          'JENIS ALAT': 'TIDAK_HABIS_PAKAI',
           'SATUAN': 'PCS',
-          'JUMLAH STOK': 10,
-          'LOKASI RAK': 'Rak A-03-B',
+          'HARGA SATUAN': 450000,
+          'UMUR MAKS (MENIT)': 0,
+          'TOTAL STOK': 10,
+          'RUANG': 'Tool Room Utama',
+          'LOKASI INDUK': '1001',
+          'RAK / LACI': 'Rak A-03-B',
           'KONDISI': 'BAIK',
         },
         {
           'KODE TOOL': 'TOL-902',
-          'NAMA TOOL': 'Precision Collet ER32 Set 3-20mm',
-          'KODE KATEGORI': 'CAT-TOOL-COL',
-          'SPESIFIKASI': 'Runout < 0.005mm, Hardened Alloy Steel',
-          'SATUAN': 'SET',
-          'JUMLAH STOK': 2,
-          'LOKASI RAK': 'Kabinet QC-03',
+          'NAMA TOOL': 'Amplas Kertas Grid 400',
+          'KODE KATEGORI': 'CAT-TOOL-TIP',
+          'BRAND': '3M',
+          'UKURAN (SIZE)': '230 x 280 mm',
+          'MATERIAL NUMBER': 'MAT-3M-400',
+          'SPESIFIKASI': 'Silicon Carbide Waterproof Sheet',
+          'JENIS ALAT': 'HABIS_PAKAI',
+          'SATUAN': 'LBR',
+          'HARGA SATUAN': 12000,
+          'UMUR MAKS (MENIT)': 0,
+          'TOTAL STOK': 50,
+          'RUANG': 'Tool Room Utama',
+          'LOKASI INDUK': '1002',
+          'RAK / LACI': 'Laci Consumable 01',
           'KONDISI': 'BAIK',
         },
       ];
@@ -109,6 +126,18 @@ export async function GET(request: Request) {
         ? 'Data Karyawan'
         : 'Master Inventaris';
     XLSX.utils.book_append_sheet(workbook, worksheet, sheetName);
+
+    if (format === 'csv') {
+      const csvFilename = filename.replace(/\.xlsx$/i, '.csv');
+      const csvBody = '\uFEFF' + XLSX.utils.sheet_to_csv(worksheet);
+      return new NextResponse(csvBody, {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': `attachment; filename="${csvFilename}"`,
+        },
+      });
+    }
 
     const buffer = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
 

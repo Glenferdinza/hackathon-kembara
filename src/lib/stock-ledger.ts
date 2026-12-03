@@ -17,7 +17,8 @@ export type StockMovementSource =
   | 'EDIT_STOK'
   | 'IMPORT_EXCEL'
   | 'PENGURANGAN_STOK'
-  | 'PENGHAPUSAN_ITEM';
+  | 'PENGHAPUSAN_ITEM'
+  | 'PEMAKAIAN_HABIS_PAKAI';
 
 export interface StockActor {
   id: string | null;
@@ -100,7 +101,7 @@ export async function applyToolTotalStockTx(
   const available = Math.max(0, newTotal - tool.borrowedStock - tool.repairStock);
   await tx.tool.update({ where: { id: toolId }, data: { totalStock: newTotal, availableStock: available } });
 
-  if (diff > 0) {
+  if (diff > 0 && !tool.isConsumable) {
     await backfillToolUnitsIfEmptyTx(tx, tool);
     await generateToolUnitsTx(tx, {
       toolId: tool.id,
@@ -109,7 +110,7 @@ export async function applyToolTotalStockTx(
       count: diff,
       status: 'TERSEDIA',
     });
-  } else {
+  } else if (diff < 0 && !tool.isConsumable) {
     const targetTersediaCount = Math.max(0, available - preparedCount);
     const currentTersediaUnits = await tx.toolUnit.findMany({
       where: { toolId, status: 'TERSEDIA' },
@@ -189,11 +190,17 @@ export async function deleteToolTx(
     tx.toolUsageLog.count({ where: { toolUnit: { toolId } } }),
   ]);
 
-  if (tool.borrowedStock > 0 || tool.repairStock > 0 || activeUnitCount > 0 || activeReqCount > 0) {
+  if (
+    tool.totalStock > 0 ||
+    tool.availableStock > 0 ||
+    tool.borrowedStock > 0 ||
+    tool.repairStock > 0 ||
+    activeUnitCount > 0 ||
+    activeReqCount > 0
+  ) {
     return {
       status: 400,
-      error:
-        'Tool tidak dapat dihapus atau dinonaktifkan selama masih ada unit dipinjam, disiapkan pada request aktif, atau dalam antrean asah/perbaikan.',
+      error: `Data alat ${tool.code} tidak dapat dihapus atau dinonaktifkan selama masih ada stok barang (${tool.totalStock} ${tool.unit}), unit dipinjam, disiapkan pada request aktif, atau dalam servis. Kosongkan stok menjadi 0 terlebih dahulu.`,
     };
   }
   if (ctx.dryRun) return { status: 200, code: tool.code, name: tool.name, stock: tool.totalStock };
@@ -321,11 +328,16 @@ export async function deleteInventoryTx(
     },
   });
 
-  if (inventory.borrowedStock > 0 || inventory.repairStock > 0 || activeReqCount > 0) {
+  if (
+    inventory.totalStock > 0 ||
+    inventory.availableStock > 0 ||
+    inventory.borrowedStock > 0 ||
+    inventory.repairStock > 0 ||
+    activeReqCount > 0
+  ) {
     return {
       status: 400,
-      error:
-        'Inventaris tidak dapat dihapus atau dinonaktifkan selama masih ada unit dipinjam, disiapkan pada request aktif, atau dalam perbaikan.',
+      error: `Data inventaris ${inventory.code} tidak dapat dihapus atau dinonaktifkan selama masih ada stok barang (${inventory.totalStock} ${inventory.unit}), unit dipinjam, disiapkan pada request aktif, atau dalam perbaikan. Kosongkan stok menjadi 0 terlebih dahulu.`,
     };
   }
   if (ctx.dryRun) {
@@ -383,7 +395,7 @@ export async function deleteInventoryTx(
 }
 
 /**
- * Admin (bukan Super Admin) mengajukan pengurangan / penghapusan stok.
+ * Toolman (bukan Admin) mengajukan pengurangan / penghapusan stok.
  * Menolak bila sudah ada pengajuan menunggu untuk item yang sama.
  */
 export async function createStockApprovalTx(
@@ -407,7 +419,7 @@ export async function createStockApprovalTx(
   });
   if (existing) {
     throw new Error(
-      `VALIDATION:Item ini masih memiliki pengajuan menunggu persetujuan Super Admin (${existing.requestNumber}).`
+      `VALIDATION:Item ini masih memiliki pengajuan menunggu persetujuan Admin (${existing.requestNumber}).`
     );
   }
 
@@ -435,7 +447,7 @@ export async function createStockApprovalTx(
 
   await tx.notification.create({
     data: {
-      title: 'Persetujuan Stok Menunggu Super Admin',
+      title: 'Persetujuan Stok Menunggu Admin',
       message: `${input.actor.name} mengajukan ${actionLabel} (${requestNumber}).`,
       type: 'STOCK',
       targetRole: 'ADMIN',

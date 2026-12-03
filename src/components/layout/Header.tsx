@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { AlertCircle, ChevronDown, Clock, Info, KeyRound, LogOut, Search, X } from 'lucide-react';
+import { AlertCircle, BookOpen, ChevronDown, Clock, Info, KeyRound, LogOut, Search, X } from 'lucide-react';
 import {
   SUMMARY_REFRESH_EVENT,
   fetchHeaderSummary,
@@ -362,11 +362,11 @@ export function Header({
   const displayName = userName || 'Pengguna';
   const displayRole =
     effectiveRole === 'SUPER_ADMIN'
-      ? 'Super Admin'
+      ? 'Admin'
       : effectiveRole === 'OPERATOR'
-      ? 'Operator Produksi'
-      : effectiveRole === 'ADMIN'
-      ? 'Admin Tool Room'
+      ? 'Operator'
+      : effectiveRole === 'ADMIN' || effectiveRole === 'TOOLMAN'
+      ? 'Toolman'
       : 'Memuat Peran';
   const initials = displayName
     .split(' ')
@@ -763,7 +763,7 @@ export function Header({
                 id,
                 dismissKey: id,
                 title: `Barang Siap Diambil (${r.requestNumber})`,
-                message: 'Admin Tool Room telah memindai unit perkakas. Cek dan klik Terima.',
+                message: 'Toolman telah memindai unit perkakas. Cek dan klik Terima.',
                 type: 'DANGER',
                 urgent: true,
                 isRead: readIds.has(id),
@@ -1140,7 +1140,20 @@ export function Header({
         <div className="flex-1" />
       )}
 
-      <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+      <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+        <Link
+          href="/help"
+          aria-label="Buku Manual & Panduan Pengguna"
+          title="Buku Manual & Panduan Pengguna"
+          className={`inline-flex items-center gap-1.5 min-h-[40px] sm:min-h-[36px] px-2.5 sm:px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+            pathname === '/help'
+              ? 'bg-[#EFF6FF] text-[#1E40AF] border-blue-200'
+              : 'bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100 hover:text-[#1E40AF]'
+          }`}
+        >
+          <BookOpen className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span className="hidden sm:inline">Buku Manual</span>
+        </Link>
         {effectiveRole !== 'OPERATOR' && (
           <button
             type="button"

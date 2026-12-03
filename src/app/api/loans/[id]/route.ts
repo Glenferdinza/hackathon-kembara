@@ -13,7 +13,7 @@ export async function PATCH(
     }
     if (session.role === 'OPERATOR') {
       return NextResponse.json(
-        { error: 'Akses ditolak. Hanya Admin Tool Room yang dapat mengoreksi peminjaman.' },
+        { error: 'Akses ditolak. Hanya Toolman / Admin yang dapat mengoreksi peminjaman.' },
         { status: 403 }
       );
     }
@@ -243,7 +243,7 @@ export async function DELETE(
     }
     if (session.role === 'OPERATOR') {
       return NextResponse.json(
-        { error: 'Akses ditolak. Hanya Admin Tool Room yang dapat membatalkan peminjaman.' },
+        { error: 'Akses ditolak. Hanya Toolman / Admin yang dapat membatalkan peminjaman.' },
         { status: 403 }
       );
     }

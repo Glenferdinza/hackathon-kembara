@@ -2,8 +2,8 @@ import type { Metadata } from 'next';
 import React from 'react';
 
 export const metadata: Metadata = {
-  title: 'Distribusi Internal Admin - PT YPTI Tool Room ERP',
-  description: 'Portal instalasi khusus Admin dan Super Admin Tool Room PT YPTI.',
+  title: 'Distribusi Internal Toolman & Admin - PT YPTI Tool Room ERP',
+  description: 'Portal instalasi khusus Toolman dan Admin Tool Room PT YPTI.',
   manifest: '/admin-manifest.json',
   robots: {
     index: false,

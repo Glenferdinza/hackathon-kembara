@@ -481,7 +481,7 @@ export async function POST(request: Request) {
           data: {
             action: 'SELESAI_SERVIS',
             adminId: session.id,
-            adminName: session.name || 'Admin Tool Room',
+            adminName: session.name || 'Toolman',
             details: `Servis / Regrind selesai untuk ${tool.code} (${tool.name}). ${restoredQty} unit dikembalikan ke stok tersedia.`,
           },
         });
@@ -508,7 +508,7 @@ export async function POST(request: Request) {
           data: {
             action: 'SELESAI_SERVIS',
             adminId: session.id,
-            adminName: session.name || 'Admin Tool Room',
+            adminName: session.name || 'Toolman',
             details: `Servis selesai untuk ${inv.code} (${inv.name}). ${restoredQty} unit dikembalikan ke stok tersedia.`,
           },
         });

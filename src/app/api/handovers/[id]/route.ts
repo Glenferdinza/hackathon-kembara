@@ -58,7 +58,7 @@ export async function PATCH(
     if (action === 'ADMIN_EDIT') {
       if (session.role === 'OPERATOR') {
         return NextResponse.json(
-          { error: 'Akses ditolak. Hanya Admin Tool Room yang dapat mengoreksi pengalihan shift.' },
+          { error: 'Akses ditolak. Hanya Toolman / Admin yang dapat mengoreksi pengalihan shift.' },
           { status: 403 }
         );
       }
@@ -160,12 +160,13 @@ export async function PATCH(
 
           if (freshUnit) {
             const prevDeducted = existingLog ? existingLog.usedMinutes : freshHandover.usedMinutes;
+            const maxCap = freshUnit.maxLifeMinutes > 0 ? freshUnit.maxLifeMinutes : 0;
             const prevRemainingBeforeHandover = Math.min(
-              freshUnit.maxLifeMinutes,
+              maxCap,
               freshUnit.remainingLifeMinutes + prevDeducted
             );
-            const nextUnitRem = Math.max(0, prevRemainingBeforeHandover - parsedUsage.usedMinutes);
-            const nextActualDeducted = Math.max(0, prevRemainingBeforeHandover - nextUnitRem);
+            const nextUnitRem = prevRemainingBeforeHandover - parsedUsage.usedMinutes;
+            const nextActualDeducted = parsedUsage.usedMinutes;
             const diffDeducted = nextActualDeducted - prevDeducted;
             const nextUnitUsed = Math.max(0, freshUnit.usedLifeMinutes + diffDeducted);
 
@@ -264,7 +265,7 @@ export async function PATCH(
     if (action === 'ADMIN_REVERT') {
       if (session.role === 'OPERATOR') {
         return NextResponse.json(
-          { error: 'Akses ditolak. Hanya Admin Tool Room yang dapat membatalkan riwayat handover.' },
+          { error: 'Akses ditolak. Hanya Toolman / Admin yang dapat membatalkan riwayat handover.' },
           { status: 403 }
         );
       }
@@ -326,8 +327,9 @@ export async function PATCH(
           actualRestored = existingLog ? existingLog.usedMinutes : freshHandover.usedMinutes;
 
           if (freshUnit && actualRestored > 0) {
+            const maxCap = freshUnit.maxLifeMinutes > 0 ? freshUnit.maxLifeMinutes : 0;
             const restoredRem = Math.min(
-              freshUnit.maxLifeMinutes,
+              maxCap,
               freshUnit.remainingLifeMinutes + actualRestored
             );
             const restoredUsed = Math.max(0, freshUnit.usedLifeMinutes - actualRestored);
@@ -505,8 +507,9 @@ export async function PATCH(
           const restoreMinutes = existingLog ? existingLog.usedMinutes : handover.usedMinutes;
 
           if (freshUnit && restoreMinutes > 0) {
+            const maxCap = freshUnit.maxLifeMinutes > 0 ? freshUnit.maxLifeMinutes : 0;
             const restoredRemaining = Math.min(
-              freshUnit.maxLifeMinutes,
+              maxCap,
               freshUnit.remainingLifeMinutes + restoreMinutes
             );
             const restoredUsed = Math.max(0, freshUnit.usedLifeMinutes - restoreMinutes);

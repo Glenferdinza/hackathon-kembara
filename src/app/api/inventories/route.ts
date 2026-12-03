@@ -57,7 +57,10 @@ export async function GET(request: Request) {
       prisma.inventory.findMany({
         where,
         omit: { imageData: true },
-        include: { category: { select: { id: true, name: true } } },
+        include: {
+        category: { select: { id: true, name: true } },
+        storageSlot: { select: { id: true, room: true, cabinet: true, rack: true } },
+      },
         orderBy: { code: 'asc' },
         skip,
         take: limit,
@@ -102,6 +105,7 @@ export async function POST(request: Request) {
       location,
       condition,
       rack,
+      storageSlotId,
       imageData,
       stockNote,
     } = body;
@@ -111,15 +115,16 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: imageInput.error }, { status: 400 });
     }
 
+    const cleanSlotId = typeof storageSlotId === 'string' && storageSlotId.trim() ? storageSlotId.trim() : null;
+
     if (
       typeof code !== 'string' ||
       typeof name !== 'string' ||
       typeof categoryId !== 'string' ||
-      typeof location !== 'string' ||
       !code.trim() ||
       !name.trim() ||
       !categoryId.trim() ||
-      !location.trim()
+      (!cleanSlotId && (typeof location !== 'string' || !location.trim()))
     ) {
       return NextResponse.json(
         { error: 'Kode, nama inventaris, kategori, dan lokasi penyimpanan wajib diisi.' },
@@ -134,9 +139,18 @@ export async function POST(request: Request) {
     }
     const cleanCategoryId = categoryId.trim();
 
-    const [existing, catExists] = await Promise.all([
+    const [existing, catExists, slotRecord] = await Promise.all([
       prisma.inventory.findUnique({ where: { code: normalizedCode } }),
       prisma.category.findUnique({ where: { id: cleanCategoryId }, select: { id: true } }),
+      cleanSlotId
+        ? prisma.storageSlot.findUnique({
+            where: { id: cleanSlotId },
+            include: {
+              tools: { where: { status: 'AKTIF' }, select: { id: true, code: true } },
+              inventories: { where: { status: 'AKTIF' }, select: { id: true, code: true } },
+            },
+          })
+        : Promise.resolve(null),
     ]);
 
     if (existing) {
@@ -148,6 +162,25 @@ export async function POST(request: Request) {
     if (!catExists) {
       return NextResponse.json({ error: 'Kategori inventaris tidak ditemukan.' }, { status: 400 });
     }
+    if (cleanSlotId && !slotRecord) {
+      return NextResponse.json({ error: 'Slot lokasi penyimpanan yang dipilih tidak ditemukan.' }, { status: 400 });
+    }
+    if (slotRecord && (slotRecord.tools.length > 0 || slotRecord.inventories.length > 0)) {
+      const holderCode = slotRecord.tools[0]?.code || slotRecord.inventories[0]?.code || '';
+      return NextResponse.json(
+        { error: `Slot rak ${slotRecord.room} > ${slotRecord.cabinet} > ${slotRecord.rack} sudah terisi oleh ${holderCode}.` },
+        { status: 400 }
+      );
+    }
+
+    const effectiveLocation = slotRecord
+      ? `${slotRecord.room} / ${slotRecord.cabinet}`
+      : String(location || '').trim();
+    const effectiveRack = slotRecord
+      ? slotRecord.rack
+      : typeof rack === 'string' && rack.trim()
+      ? rack.trim().slice(0, 120)
+      : null;
 
     const isIndividual = trackingType === 'INDIVIDUAL';
     let stock = 1;
@@ -180,8 +213,9 @@ export async function POST(request: Request) {
         borrowedStock: 0,
         repairStock: 0,
         scrapStock: 0,
-        location: location.trim(),
-        rack: typeof rack === 'string' && rack.trim() ? rack.trim().slice(0, 120) : null,
+        location: effectiveLocation,
+        rack: effectiveRack,
+        storageSlotId: cleanSlotId,
         ...(imageInput.kind === 'set' ? { imageData: imageInput.dataUrl, imageUpdatedAt: new Date() } : {}),
         condition: typeof condition === 'string' && condition.trim() ? condition.trim() : 'BAIK',
         status: 'AKTIF',

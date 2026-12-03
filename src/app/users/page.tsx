@@ -100,29 +100,31 @@ export default function UsersAccessPage() {
   }, [loadUsersData, showToast]);
 
   const getRoleLabel = (role: string) => {
-    if (role === 'SUPER_ADMIN') return 'Super Admin';
-    if (role === 'ADMIN') return 'Admin';
+    if (role === 'SUPER_ADMIN') return 'Admin (Pengelola Stok & Akun)';
+    if (role === 'ADMIN' || role === 'TOOLMAN') return 'Toolman';
     return role;
   };
 
   const getRoleScopeSummary = (role: string) => {
     if (role === 'SUPER_ADMIN') {
-      return 'Akses penuh seluruh sistem termasuk manajemen pengguna dan hak akses';
+      return 'Admin: pengelola sirkulasi, persetujuan pengurangan stok, laporan, serta manajemen akun pengguna';
     }
-    if (role === 'ADMIN') {
-      return 'Mengelola operasional transaksi, monitoring, karyawan, serta master tool dan inventaris tanpa akses manajemen akun pengguna';
+    if (role === 'ADMIN' || role === 'TOOLMAN') {
+      return 'Toolman: petugas Tool Room yang menyiapkan fisik barang, scan barcode, serta memvalidasi transaksi peminjaman dan pengembalian';
     }
     return 'Akses standar';
   };
 
   const suggestedNextId = String(highestUserNumericId + 1);
 
-  const handleOpenAdd = () => {
+  const handleOpenAdd = (defaultRole: 'SUPER_ADMIN' | 'ADMIN' = 'ADMIN') => {
     setEditingUser(null);
     setFormName('');
     setFormEmail(suggestedNextId);
-    setFormDepartment('Loket Dispatch Tool Room');
-    setFormRole('ADMIN');
+    setFormDepartment(
+      defaultRole === 'SUPER_ADMIN' ? 'Manajemen Stok & Sirkulasi' : 'Loket Tool Room'
+    );
+    setFormRole(defaultRole);
     setFormStatus('AKTIF');
     setFormPassword('');
     setIsModalOpen(true);
@@ -242,14 +244,21 @@ export default function UsersAccessPage() {
             </p>
           </div>
 
-          <div className="flex items-center gap-2 self-start sm:self-auto">
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
             <RefreshButton onRefresh={fetchUsers} loading={loading} />
             <button
               type="button"
-              onClick={handleOpenAdd}
+              onClick={() => handleOpenAdd('ADMIN')}
+              className="min-h-[44px] sm:min-h-[36px] px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors cursor-pointer"
+            >
+              + Tambah Toolman
+            </button>
+            <button
+              type="button"
+              onClick={() => handleOpenAdd('SUPER_ADMIN')}
               className="min-h-[44px] sm:min-h-[36px] px-4 py-2 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-md transition-colors cursor-pointer"
             >
-              + Tambah Akun Pengguna
+              + Tambah Admin
             </button>
           </div>
         </div>
@@ -292,8 +301,8 @@ export default function UsersAccessPage() {
                   onChange={setRoleFilter}
                   options={[
                     { value: '', label: 'Semua Level Akses' },
-                    { value: 'SUPER_ADMIN', label: 'Super Admin' },
-                    { value: 'ADMIN', label: 'Admin' },
+                    { value: 'SUPER_ADMIN', label: 'Admin (Pengelola Stok)' },
+                    { value: 'ADMIN', label: 'Toolman (Petugas Tool Room)' },
                   ]}
                 />
               </div>
@@ -523,8 +532,8 @@ export default function UsersAccessPage() {
                   }
                   className="w-full bg-white border border-slate-300 text-slate-800 font-semibold rounded px-2.5 py-1.5 focus:outline-none focus:border-[#1E40AF] cursor-pointer"
                 >
-                  <option value="ADMIN">Admin (Operasional &amp; Master Data)</option>
-                  <option value="SUPER_ADMIN">Super Admin (Pimpinan / Boss)</option>
+                  <option value="ADMIN">Toolman (Petugas Tool Room &amp; Validasi Transaksi)</option>
+                  <option value="SUPER_ADMIN">Admin (Pengelola Sirkulasi, Stok &amp; Akun)</option>
                 </select>
               </div>
 

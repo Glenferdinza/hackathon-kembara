@@ -12,6 +12,8 @@ import { ResponsiveSelect } from '@/components/ui/ResponsiveSelect';
 import { ExpandableMetaLine } from '@/components/ui/ExpandableMetaLine';
 import { ReasonPromptDialog } from '@/components/ui/ReasonPromptDialog';
 import { ItemImageField } from '@/components/ui/ItemImageField';
+import { StorageLocationPicker } from '@/components/ui/StorageLocationPicker';
+import { StorageLocationsModal } from '@/components/modals/StorageLocationsModal';
 import { useActiveUserRole } from '@/lib/active-user-client';
 import { invalidateDashboardSummaryCache } from '@/lib/dashboard-client';
 
@@ -38,6 +40,7 @@ interface Inventory {
   scrapStock: number;
   location: string;
   rack?: string | null;
+  storageSlotId?: string | null;
   imageUpdatedAt?: string | null;
   condition: string;
   status: string;
@@ -98,6 +101,7 @@ export default function MasterInventoryPage() {
   // Modals state
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [isImportOpen, setIsImportOpen] = useState(false);
+  const [isLocationsModalOpen, setIsLocationsModalOpen] = useState(false);
   const [editingInv, setEditingInv] = useState<Inventory | null>(null);
   const [detailInv, setDetailInv] = useState<InventoryDetail | null>(null);
   const [isDeleting, setIsDeleting] = useState<string | null>(null);
@@ -112,6 +116,7 @@ export default function MasterInventoryPage() {
   const [formTrackingType, setFormTrackingType] = useState<'INDIVIDUAL' | 'QUANTITATIVE'>('INDIVIDUAL');
   const [formUnit, setFormUnit] = useState('UNIT');
   const [formStock, setFormStock] = useState('1');
+  const [formStorageSlotId, setFormStorageSlotId] = useState<string | null>(null);
   const [formLocation, setFormLocation] = useState('');
   const [formRack, setFormRack] = useState('');
   const [formImage, setFormImage] = useState<string | null | undefined>(undefined);
@@ -217,6 +222,7 @@ export default function MasterInventoryPage() {
     setFormTrackingType('INDIVIDUAL');
     setFormUnit('UNIT');
     setFormStock('1');
+    setFormStorageSlotId(null);
     setFormLocation('');
     setFormRack('');
     setFormImage(undefined);
@@ -236,6 +242,7 @@ export default function MasterInventoryPage() {
     setFormTrackingType(inv.trackingType);
     setFormUnit(inv.unit);
     setFormStock(String(inv.totalStock));
+    setFormStorageSlotId(inv.storageSlotId || null);
     setFormLocation(inv.location);
     setFormRack(inv.rack || '');
     setFormImage(undefined);
@@ -277,6 +284,7 @@ export default function MasterInventoryPage() {
         trackingType: formTrackingType,
         unit: formUnit,
         totalStock: formTrackingType === 'INDIVIDUAL' ? 1 : parseInt(formStock, 10),
+        storageSlotId: formStorageSlotId,
         location: formLocation,
         rack: formRack,
         condition: formCondition,
@@ -367,14 +375,21 @@ export default function MasterInventoryPage() {
               + Tambah Inventaris
             </button>
 
-            <div className="flex items-center gap-2 w-full sm:w-auto">
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
               <RefreshButton onRefresh={fetchInventories} loading={loading} />
+              <button
+                type="button"
+                onClick={() => setIsLocationsModalOpen(true)}
+                className="flex-1 sm:flex-initial min-h-[44px] sm:min-h-[36px] px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Kelola Rak
+              </button>
               <button
                 type="button"
                 onClick={() => setIsImportOpen(true)}
                 className="flex-1 sm:flex-initial min-h-[44px] sm:min-h-[36px] px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
               >
-                Impor Excel
+                Impor CSV / Excel
               </button>
 
               <button
@@ -795,7 +810,7 @@ export default function MasterInventoryPage() {
                     </label>
                     <input
                       type="number"
-                      min="1"
+                      min={editingInv ? '0' : '1'}
                       value={formStock}
                       onChange={(e) => setFormStock(e.target.value)}
                       className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 focus:outline-none focus:border-[#1E40AF]"
@@ -833,32 +848,18 @@ export default function MasterInventoryPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Lokasi / Area Penyimpanan *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={formLocation}
-                    onChange={(e) => setFormLocation(e.target.value)}
-                    placeholder="Contoh: Ruang QC atau Gudang Pusat"
-                    className="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5 focus:outline-none focus:border-[#1E40AF] focus:bg-white"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Informasi Rak</label>
-                  <input
-                    type="text"
-                    maxLength={120}
-                    value={formRack}
-                    onChange={(e) => setFormRack(e.target.value)}
-                    placeholder="Contoh: Lemari QC-01 / Rak 2"
-                    className="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5 focus:outline-none focus:border-[#1E40AF] focus:bg-white"
-                  />
-                </div>
-              </div>
+              <StorageLocationPicker
+                storageSlotId={formStorageSlotId}
+                location={formLocation}
+                rack={formRack}
+                onChange={(next) => {
+                  setFormStorageSlotId(next.storageSlotId);
+                  setFormLocation(next.location);
+                  setFormRack(next.rack);
+                }}
+                onError={(msg) => showToast(msg, 'error')}
+                onSuccess={(msg) => showToast(msg, 'info')}
+              />
 
               {(() => {
                 const nextStock = formTrackingType === 'INDIVIDUAL' ? 1 : parseInt(formStock, 10);
@@ -890,7 +891,7 @@ export default function MasterInventoryPage() {
                     />
                     {needsApproval && (
                       <p className="mt-1 text-[11px] text-[#92400E]">
-                        Pengurangan stok oleh Admin dikirim sebagai pengajuan dan baru berlaku setelah disetujui Super Admin.
+                        Pengurangan stok oleh Toolman dikirim sebagai pengajuan dan baru berlaku setelah disetujui Admin.
                       </p>
                     )}
                   </div>
@@ -1050,6 +1051,11 @@ export default function MasterInventoryPage() {
           onSuccess={fetchInventories}
         />
       )}
+      <StorageLocationsModal
+        isOpen={isLocationsModalOpen}
+        onClose={() => setIsLocationsModalOpen(false)}
+        onChanged={fetchInventories}
+      />
       <ReasonPromptDialog
         key={deleteTarget?.id || 'none'}
         isOpen={deleteTarget !== null}
@@ -1057,7 +1063,7 @@ export default function MasterInventoryPage() {
         message={
           isSuperAdmin
             ? `Hapus master inventaris "${deleteTarget?.code || ''}"? Item yang memiliki histori akan dinonaktifkan.`
-            : `Penghapusan "${deleteTarget?.code || ''}" akan dikirim ke Super Admin dan baru dijalankan setelah disetujui.`
+            : `Penghapusan "${deleteTarget?.code || ''}" akan dikirim ke Admin dan baru dijalankan setelah disetujui.`
         }
         confirmText={isSuperAdmin ? 'Hapus Inventaris' : 'Kirim Pengajuan'}
         reasonLabel="Alasan penghapusan"

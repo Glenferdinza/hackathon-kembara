@@ -13,7 +13,7 @@ export async function GET(request: Request) {
     }
     if (session.role === 'OPERATOR') {
       return NextResponse.json(
-        { error: 'Akses ditolak. Endpoint ini khusus Admin Tool Room.' },
+        { error: 'Akses ditolak. Endpoint ini khusus Toolman / Admin Tool Room.' },
         { status: 403 }
       );
     }
@@ -90,7 +90,7 @@ export async function POST(request: Request) {
     }
     if (session.role === 'OPERATOR') {
       return NextResponse.json(
-        { error: 'Akses ditolak. Verifikasi fisik pengembalian hanya boleh dilakukan oleh Admin Tool Room.' },
+        { error: 'Akses ditolak. Verifikasi fisik pengembalian hanya boleh dilakukan oleh Toolman / Admin.' },
         { status: 403 }
       );
     }
@@ -300,11 +300,12 @@ export async function POST(request: Request) {
                 where: { id: pendingHov.toolUnitId },
               });
               if (unitForRestore) {
+                const maxCap = unitForRestore.maxLifeMinutes > 0 ? unitForRestore.maxLifeMinutes : 0;
                 await tx.toolUnit.update({
                   where: { id: unitForRestore.id },
                   data: {
                     remainingLifeMinutes: Math.min(
-                      unitForRestore.maxLifeMinutes,
+                      maxCap,
                       unitForRestore.remainingLifeMinutes + restoredMinutes
                     ),
                     usedLifeMinutes: Math.max(0, unitForRestore.usedLifeMinutes - restoredMinutes),
@@ -355,7 +356,7 @@ export async function POST(request: Request) {
           if (loanItem.toolUnitId) {
             const unit = await tx.toolUnit.findUnique({ where: { id: loanItem.toolUnitId } });
             if (unit) {
-              const remainingAfter = Math.max(0, unit.remainingLifeMinutes - usedMinutes);
+              const remainingAfter = unit.remainingLifeMinutes - usedMinutes;
               const nextUnitStatus =
                 itemCondition === 'BAIK'
                   ? 'TERSEDIA'
@@ -396,22 +397,24 @@ export async function POST(request: Request) {
               });
 
               const alertPct = tool.lifeAlertPercent || 15;
-              const pctLeft = unit.maxLifeMinutes > 0 ? (remainingAfter / unit.maxLifeMinutes) * 100 : 100;
-              if (itemCondition === 'BAIK' && pctLeft <= alertPct) {
-                criticalAlerts.push({
-                  unitCode: unit.unitCode,
-                  remainingAfter,
-                  pctLeft,
-                });
-                await tx.notification.create({
-                  data: {
-                    title: `Umur Pakai Mendekati Habis (${unit.unitCode})`,
-                    message: `Unit ${unit.unitCode} baru dikembalikan dengan sisa umur ${remainingAfter} menit (${pctLeft.toFixed(0)}%). Pertimbangkan untuk diasah sebelum dipinjamkan lagi.`,
-                    type: 'WARNING',
-                    targetRole: 'ADMIN',
-                    link: '/scan-tool',
-                  },
-                });
+              if (unit.maxLifeMinutes > 0) {
+                const pctLeft = (remainingAfter / unit.maxLifeMinutes) * 100;
+                if (itemCondition === 'BAIK' && pctLeft <= alertPct) {
+                  criticalAlerts.push({
+                    unitCode: unit.unitCode,
+                    remainingAfter,
+                    pctLeft,
+                  });
+                  await tx.notification.create({
+                    data: {
+                      title: `Umur Pakai Mendekati Habis (${unit.unitCode})`,
+                      message: `Unit ${unit.unitCode} baru dikembalikan dengan sisa umur ${remainingAfter} menit (${pctLeft.toFixed(0)}%). Pertimbangkan untuk diasah sebelum dipinjamkan lagi.`,
+                      type: 'WARNING',
+                      targetRole: 'ADMIN',
+                      link: '/scan-tool',
+                    },
+                  });
+                }
               }
             }
           }

@@ -192,10 +192,10 @@ export async function PATCH(
         }
 
         const targetRem = parseStrictInt(remainingLifeMinutes);
-        if (targetRem === null || targetRem < 0 || targetRem > unit.maxLifeMinutes) {
+        if (targetRem === null || targetRem < -INT4_MAX || targetRem > unit.maxLifeMinutes) {
           return {
             status: 400 as const,
-            error: `Sisa umur pakai hasil penyesuaian harus antara 0 sampai ${unit.maxLifeMinutes} menit.`,
+            error: `Sisa umur pakai maksimal ${unit.maxLifeMinutes} menit (boleh bernilai negatif bila akumulasi dari 0).`,
           };
         }
 
