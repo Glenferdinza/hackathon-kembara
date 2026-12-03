@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { PartnerFooter } from '@/components/layout/PartnerFooter';
 import Image from 'next/image';
 import { AppShell } from '@/components/layout/AppShell';
 import { SkeletonTable } from '@/components/ui/SkeletonTable';
@@ -136,10 +137,10 @@ export default function DownloadPage() {
           <Image
             src="/ypti-logo.png"
             alt="PT YPTI Logo"
-            width={168}
-            height={36}
+            width={484}
+            height={160}
             priority
-            className="h-9 w-auto object-contain"
+            className="h-11 w-auto object-contain"
           />
         </header>
         <main className="flex-1 max-w-2xl w-full mx-auto px-4 sm:px-6 py-8">
@@ -164,10 +165,10 @@ export default function DownloadPage() {
           <Image
             src="/ypti-logo.png"
             alt="PT YPTI Logo"
-            width={168}
-            height={36}
+            width={484}
+            height={160}
             priority
-            className="h-9 w-auto object-contain"
+            className="h-11 w-auto object-contain"
           />
           <span className="hidden sm:inline-block text-xs font-bold font-heading text-slate-800 uppercase tracking-tight">
             Portal Operator PT YPTI
@@ -185,6 +186,7 @@ export default function DownloadPage() {
       <main className="flex-1 max-w-3xl w-full mx-auto px-4 sm:px-6 py-8">
         <OperatorPwaContent />
       </main>
+      <PartnerFooter className="w-full" />
     </div>
   );
 }

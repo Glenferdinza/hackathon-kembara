@@ -55,6 +55,7 @@ export async function GET(request: Request) {
           repairStock: true,
           scrapStock: true,
           location: true,
+          rack: true,
           condition: true,
           status: true,
           category: { select: { name: true } },
@@ -75,7 +76,8 @@ export async function GET(request: Request) {
         'SEDANG DIPINJAM': t.borrowedStock,
         'DALAM PERBAIKAN': t.repairStock,
         'RUSAK/AFKIR': t.scrapStock,
-        'LOKASI RAK': t.location,
+        'LOKASI': t.location,
+        'RAK': t.rack || '',
         'KONDISI': t.condition,
         'STATUS': t.status,
       }));
@@ -100,6 +102,7 @@ export async function GET(request: Request) {
           borrowedStock: true,
           repairStock: true,
           location: true,
+          rack: true,
           condition: true,
           status: true,
           category: { select: { name: true } },
@@ -122,6 +125,7 @@ export async function GET(request: Request) {
         'SEDANG DIPINJAM': i.borrowedStock,
         'DALAM PERBAIKAN': i.repairStock,
         'LOKASI': i.location,
+        'RAK': i.rack || '',
         'KONDISI': i.condition,
         'STATUS': i.status,
       }));

@@ -204,7 +204,27 @@ export async function POST(request: Request) {
             condition: row.condition,
             status: 'AKTIF',
           })),
-          select: { id: true, code: true, totalStock: true },
+          select: { id: true, code: true, name: true, totalStock: true },
+        });
+
+        await tx.stockMovement.createMany({
+          data: createdTools
+            .filter((t) => t.totalStock > 0)
+            .map((t) => ({
+              itemType: 'TOOL',
+              toolId: t.id,
+              itemCode: t.code,
+              itemName: t.name,
+              movementType: 'MASUK',
+              source: 'IMPORT_EXCEL',
+              quantity: t.totalStock,
+              stockBefore: 0,
+              stockAfter: t.totalStock,
+              notes: `Impor dari file ${file.name}`.slice(0, 500),
+              actorId: session.id,
+              actorName: session.name || 'Admin',
+              actorRole: session.role,
+            })),
         });
 
         const unitBatch: Prisma.ToolUnitCreateManyInput[] = [];
@@ -342,7 +362,7 @@ export async function POST(request: Request) {
           throw new Error('VALIDATION:Seluruh kode inventaris pada file sudah terdaftar di database.');
         }
 
-        const created = await tx.inventory.createMany({
+        const created = await tx.inventory.createManyAndReturn({
           data: readyRows.map((row) => ({
             code: row.code,
             name: row.name,
@@ -361,6 +381,27 @@ export async function POST(request: Request) {
             condition: row.condition,
             status: 'AKTIF',
           })),
+          select: { id: true, code: true, name: true, totalStock: true },
+        });
+
+        await tx.stockMovement.createMany({
+          data: created
+            .filter((inv) => inv.totalStock > 0)
+            .map((inv) => ({
+              itemType: 'INVENTORY',
+              inventoryId: inv.id,
+              itemCode: inv.code,
+              itemName: inv.name,
+              movementType: 'MASUK',
+              source: 'IMPORT_EXCEL',
+              quantity: inv.totalStock,
+              stockBefore: 0,
+              stockAfter: inv.totalStock,
+              notes: `Impor dari file ${file.name}`.slice(0, 500),
+              actorId: session.id,
+              actorName: session.name || 'Admin',
+              actorRole: session.role,
+            })),
         });
 
         await tx.auditLog.create({
@@ -368,11 +409,11 @@ export async function POST(request: Request) {
             action: 'IMPORT_EXCEL',
             adminId: session.id,
             adminName: session.name || 'Admin',
-            details: `Mengimpor ${created.count} master inventaris dari file ${file.name}`,
+            details: `Mengimpor ${created.length} master inventaris dari file ${file.name}`,
           },
         });
 
-        return created.count;
+        return created.length;
       });
 
       return NextResponse.json({

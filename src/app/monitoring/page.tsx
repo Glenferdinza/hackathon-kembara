@@ -63,8 +63,49 @@ function computeLiveTiming(expectedReturnDate: string, nowMs: number, fallbackDu
   };
 }
 
+interface MonitoringHandoverStep {
+  id: string;
+  status: string;
+  fromEmployee?: { name?: string } | null;
+  toEmployee?: { name?: string } | null;
+}
+
+interface MonitoringLoanLine {
+  id: string;
+  status?: string;
+  quantity: number;
+  returnedQuantity: number;
+  handoverCount?: number;
+  tool?: { code?: string } | null;
+  toolUnit?: { unitCode?: string } | null;
+  inventory?: { code?: string } | null;
+  handovers?: MonitoringHandoverStep[];
+}
+
+/** Ringkasan rantai oper shift per unit, contoh: "TOL-001-U01 · Oper 2/3: Budi > Andi > Citra". */
+function buildHandoverLines(items: MonitoringLoanLine[] | undefined, maxHandovers: number | undefined): string[] {
+  if (!items) return [];
+  return items
+    .filter((i) => i.quantity - i.returnedQuantity > 0 && (i.handovers?.length || 0) > 0)
+    .map((i) => {
+      const code = i.toolUnit?.unitCode || i.tool?.code || i.inventory?.code || 'Item';
+      const steps = i.handovers || [];
+      const accepted = steps.filter((h) => h.status === 'ACCEPTED');
+      const chain = [accepted[0]?.fromEmployee?.name || steps[0]?.fromEmployee?.name || '-'];
+      for (const h of accepted) chain.push(h.toEmployee?.name || '-');
+      const pending = steps.find((h) => h.status === 'PENDING');
+      const count = i.handoverCount ?? accepted.length;
+      const limitLabel = maxHandovers && maxHandovers > 0 ? `${count}/${maxHandovers}` : `${count}x`;
+      return `${code} · Oper ${limitLabel}: ${chain.join(' > ')}${
+        pending ? ` (menunggu diterima ${pending.toEmployee?.name || '-'})` : ''
+      }`;
+    });
+}
+
 interface MonitoringLoanItem {
   id: string;
+  items?: MonitoringLoanLine[];
+  maxHandovers?: number;
   transactionNumber: string;
   expectedReturnDate: string;
   durationText?: string;
@@ -278,6 +319,11 @@ export default function MonitoringPage() {
                               Pinjam awal {loan.employee.name}
                             </div>
                           )}
+                          {buildHandoverLines(loan.items, loan.maxHandovers).map((line) => (
+                            <div key={line} className="text-[11px] text-slate-700 mt-0.5 break-words">
+                              {line}
+                            </div>
+                          ))}
                         </div>
                         <div className="text-right shrink-0">
                           <div
@@ -403,6 +449,11 @@ export default function MonitoringPage() {
                                 Pinjam awal {loan.employee.name}
                               </div>
                             )}
+                            {buildHandoverLines(loan.items, loan.maxHandovers).map((line) => (
+                              <div key={line} className="text-[11px] text-slate-700 whitespace-normal max-w-[260px]">
+                                {line}
+                              </div>
+                            ))}
                           </td>
                           <td className="py-2.5 px-3 max-w-[280px] font-medium text-slate-800" title={loan.itemsList}>
                             <div className={isExpanded ? 'whitespace-normal leading-relaxed' : 'truncate'}>

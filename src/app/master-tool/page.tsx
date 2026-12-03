@@ -13,6 +13,9 @@ import { RefreshButton } from '@/components/ui/RefreshButton';
 import { ResponsiveSelect } from '@/components/ui/ResponsiveSelect';
 import { ModalDialog } from '@/components/ui/ModalDialog';
 import { ExpandableMetaLine } from '@/components/ui/ExpandableMetaLine';
+import { ReasonPromptDialog } from '@/components/ui/ReasonPromptDialog';
+import { ItemImageField } from '@/components/ui/ItemImageField';
+import { useActiveUserRole } from '@/lib/active-user-client';
 import { invalidateDashboardSummaryCache } from '@/lib/dashboard-client';
 import { buildUnitCodePreview, normalizeCustomUnitCode, normalizeUnitSuffix } from '@/lib/tool-units';
 import type { PrintableToolUnit } from '@/components/qr/QrStickerModal';
@@ -55,8 +58,16 @@ interface Tool {
   repairStock: number;
   scrapStock: number;
   location: string;
+  rack?: string | null;
+  imageUpdatedAt?: string | null;
   condition: string;
   status: string;
+}
+
+function toolImageUrl(tool: { id: string; imageUpdatedAt?: string | null }): string | null {
+  return tool.imageUpdatedAt
+    ? `/api/tools/${tool.id}/image?v=${encodeURIComponent(tool.imageUpdatedAt)}`
+    : null;
 }
 
 interface ToolDetail extends Tool {
@@ -128,8 +139,14 @@ export default function MasterToolPage() {
   const [formPrice, setFormPrice] = useState('0');
   const [formMaxLife, setFormMaxLife] = useState('1200');
   const [formLocation, setFormLocation] = useState('');
+  const [formRack, setFormRack] = useState('');
+  const [formImage, setFormImage] = useState<string | null | undefined>(undefined);
+  const [formStockNote, setFormStockNote] = useState('');
   const [formCondition, setFormCondition] = useState('BAIK');
   const [formSubmitting, setFormSubmitting] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; code: string } | null>(null);
+  const activeRole = useActiveUserRole();
+  const isSuperAdmin = activeRole === 'SUPER_ADMIN';
   const [busyResharpenId, setBusyResharpenId] = useState<string | null>(null);
 
   // Load categories & initial URL search param + global search listener
@@ -243,6 +260,9 @@ export default function MasterToolPage() {
     setFormPrice('');
     setFormMaxLife('1200');
     setFormLocation('');
+    setFormRack('');
+    setFormImage(undefined);
+    setFormStockNote('');
     setFormCondition('BAIK');
     setIsAddOpen(true);
   };
@@ -258,6 +278,9 @@ export default function MasterToolPage() {
     setFormPrice(String(tool.price ?? 0));
     setFormMaxLife(String(tool.maxLifeMinutes ?? 1200));
     setFormLocation(tool.location);
+    setFormRack(tool.rack || '');
+    setFormImage(undefined);
+    setFormStockNote('');
     setFormCondition(tool.condition);
     setIsAddOpen(true);
   };
@@ -432,7 +455,10 @@ export default function MasterToolPage() {
         price: parseInt(formPrice || '0', 10) || 0,
         maxLifeMinutes: parseInt(formMaxLife || '1200', 10) || 1200,
         location: formLocation,
+        rack: formRack,
         condition: formCondition,
+        stockNote: formStockNote,
+        ...(formImage !== undefined ? { imageData: formImage } : {}),
       };
 
       let res;
@@ -454,7 +480,10 @@ export default function MasterToolPage() {
       if (!res.ok) {
         showToast(json.error || 'Gagal menyimpan data tool.', 'error');
       } else {
-        showToast(editingTool ? 'Tool berhasil diperbarui!' : 'Tool baru berhasil ditambahkan!', 'success');
+        showToast(
+          json.message || (editingTool ? 'Tool berhasil diperbarui!' : 'Tool baru berhasil ditambahkan!'),
+          json.pendingApproval ? 'info' : 'success'
+        );
         invalidateDashboardSummaryCache();
         setIsAddOpen(false);
         fetchTools();
@@ -466,27 +495,25 @@ export default function MasterToolPage() {
     }
   };
 
-  const handleDeleteTool = async (toolId: string, toolCode: string) => {
-    const ok = await confirm({
-      title: 'Konfirmasi Penonaktifan Tool',
-      message: `Konfirmasi penonaktifan / penghapusan master tool "${toolCode}"? Data terkait unit ini tidak akan dapat dipinjamkan kembali.`,
-      confirmText: 'Nonaktifkan Tool',
-      cancelText: 'Batal',
-      type: 'danger',
-    });
-    if (!ok) return;
+  const handleDeleteTool = (toolId: string, toolCode: string) => {
+    setDeleteTarget({ id: toolId, code: toolCode });
+  };
 
+  const submitDeleteTool = async (reason: string) => {
+    if (!deleteTarget) return;
+    const { id: toolId } = deleteTarget;
     setIsDeleting(toolId);
     try {
-      const res = await fetch(`/api/tools/${toolId}`, { method: 'DELETE' });
+      const res = await fetch(`/api/tools/${toolId}?reason=${encodeURIComponent(reason)}`, { method: 'DELETE' });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         showToast(json.error || 'Gagal menghapus tool.', 'error');
       } else {
-        showToast(json.message || 'Tool berhasil diproses.', 'success');
+        showToast(json.message || 'Tool berhasil diproses.', json.pendingApproval ? 'info' : 'success');
         invalidateDashboardSummaryCache();
         fetchTools();
       }
+      setDeleteTarget(null);
     } catch {
       showToast('Terjadi kesalahan saat menghapus.', 'error');
     } finally {
@@ -600,7 +627,9 @@ export default function MasterToolPage() {
                         {t.status}
                       </span>
                     </div>
-                    <ExpandableMetaLine text={`${t.category?.name || '-'} · Rak ${t.location}`} />
+                    <ExpandableMetaLine
+                      text={`${t.category?.name || '-'} · ${t.location}${t.rack ? ` · Rak ${t.rack}` : ''}`}
+                    />
                   </div>
 
                   <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100 text-center tabular-nums">
@@ -668,7 +697,8 @@ export default function MasterToolPage() {
                     <th className="py-2.5 px-3 text-center whitespace-nowrap">TOTAL</th>
                     <th className="py-2.5 px-3 text-center whitespace-nowrap">TERSEDIA</th>
                     <th className="py-2.5 px-3 text-center whitespace-nowrap">DIPINJAM</th>
-                    <th className="py-2.5 px-3 whitespace-nowrap">LOKASI RAK</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">LOKASI</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">RAK</th>
                     <th className="py-2.5 px-3 text-center whitespace-nowrap">KONDISI</th>
                     <th className="py-2.5 px-3 text-center whitespace-nowrap">STATUS</th>
                     <th className="py-2.5 px-3 text-right whitespace-nowrap">AKSI</th>
@@ -709,6 +739,9 @@ export default function MasterToolPage() {
                       </td>
                       <td className="py-2.5 px-3 text-slate-700 whitespace-nowrap">
                         {t.location}
+                      </td>
+                      <td className="py-2.5 px-3 text-slate-700 whitespace-nowrap">
+                        {t.rack || '-'}
                       </td>
                       <td className="py-2.5 px-3 text-center whitespace-nowrap font-medium text-[11px]">
                         {t.condition === 'BAIK' ? (
@@ -955,17 +988,77 @@ export default function MasterToolPage() {
                 </div>
               </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Lokasi / Area Penyimpanan *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={formLocation}
+                    onChange={(e) => setFormLocation(e.target.value)}
+                    placeholder="Contoh: Tool Room Gedung A"
+                    className="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5 focus:outline-none focus:border-[#1E40AF] focus:bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Informasi Rak</label>
+                  <input
+                    type="text"
+                    maxLength={120}
+                    value={formRack}
+                    onChange={(e) => setFormRack(e.target.value)}
+                    placeholder="Contoh: Rak A-02 / Baris 3 / Laci 4"
+                    className="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5 focus:outline-none focus:border-[#1E40AF] focus:bg-white"
+                  />
+                </div>
+              </div>
+
+              {(() => {
+                const nextStock = parseInt(formStock, 10);
+                const prevStock = editingTool?.totalStock ?? 0;
+                const changed = Number.isFinite(nextStock) && (!editingTool || nextStock !== prevStock);
+                if (!changed) return null;
+                const needsApproval = Boolean(editingTool) && nextStock < prevStock && !isSuperAdmin;
+                return (
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      {!editingTool
+                        ? 'Keterangan Barang Masuk (opsional)'
+                        : nextStock > prevStock
+                        ? `Keterangan Penambahan Stok ${prevStock} ke ${nextStock} (opsional)`
+                        : `Alasan Pengurangan Stok ${prevStock} ke ${nextStock}${needsApproval ? ' *' : ''}`}
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={500}
+                      required={needsApproval}
+                      value={formStockNote}
+                      onChange={(e) => setFormStockNote(e.target.value)}
+                      placeholder={
+                        nextStock >= prevStock || !editingTool
+                          ? 'Contoh: PO-2026-118 / Surat Jalan supplier'
+                          : 'Contoh: 2 unit patah, sudah dicek QC'
+                      }
+                      className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 focus:outline-none focus:border-[#1E40AF]"
+                    />
+                    {needsApproval && (
+                      <p className="mt-1 text-[11px] text-[#92400E]">
+                        Pengurangan stok oleh Admin dikirim sebagai pengajuan dan baru berlaku setelah disetujui Super Admin.
+                      </p>
+                    )}
+                  </div>
+                );
+              })()}
+
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Lokasi Penyimpanan Rak / Kabinet *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={formLocation}
-                  onChange={(e) => setFormLocation(e.target.value)}
-                  placeholder="Contoh: Rak A-02-B atau Kabinet QC-01"
-                  className="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5 focus:outline-none focus:border-[#1E40AF] focus:bg-white"
+                <label className="block font-semibold text-slate-700 mb-1">Foto Tool</label>
+                <ItemImageField
+                  existingUrl={editingTool ? toolImageUrl(editingTool) : null}
+                  value={formImage}
+                  onChange={setFormImage}
+                  onError={(msg) => showToast(msg, 'error')}
                 />
               </div>
 
@@ -1013,10 +1106,25 @@ export default function MasterToolPage() {
                   <p className="font-bold text-sm text-slate-600 tabular-nums">{detailTool.borrowedStock}</p>
                 </div>
                 <div>
-                  <span className="text-[10px] text-slate-500 uppercase font-semibold">Lokasi Rak</span>
-                  <p className="font-bold text-sm text-slate-800">{detailTool.location}</p>
+                  <span className="text-[10px] text-slate-500 uppercase font-semibold">Lokasi / Rak</span>
+                  <p className="font-bold text-sm text-slate-800">
+                    {detailTool.location}
+                    {detailTool.rack ? ` · ${detailTool.rack}` : ''}
+                  </p>
                 </div>
               </div>
+
+              {toolImageUrl(detailTool) && (
+                <div>
+                  <span className="font-semibold text-slate-800">Foto Tool</span>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={toolImageUrl(detailTool) || ''}
+                    alt={`Foto ${detailTool.name}`}
+                    className="mt-1 max-h-56 w-auto rounded border border-slate-200 bg-white object-contain"
+                  />
+                </div>
+              )}
 
               <div>
                 <span className="font-semibold text-slate-800">Spesifikasi Lengkap</span>
@@ -1529,6 +1637,22 @@ export default function MasterToolPage() {
           onSuccess={fetchTools}
         />
       )}
+      <ReasonPromptDialog
+        key={deleteTarget?.id || 'none'}
+        isOpen={deleteTarget !== null}
+        title={isSuperAdmin ? 'Hapus / Nonaktifkan Tool' : 'Ajukan Penghapusan Tool'}
+        message={
+          isSuperAdmin
+            ? `Hapus master tool "${deleteTarget?.code || ''}"? Tool yang memiliki histori akan dinonaktifkan dan tidak dapat dipinjam lagi.`
+            : `Penghapusan "${deleteTarget?.code || ''}" akan dikirim ke Super Admin dan baru dijalankan setelah disetujui.`
+        }
+        confirmText={isSuperAdmin ? 'Hapus Tool' : 'Kirim Pengajuan'}
+        reasonLabel="Alasan penghapusan"
+        reasonRequired={!isSuperAdmin}
+        submitting={isDeleting !== null}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={submitDeleteTool}
+      />
     </AppShell>
   );
 }

@@ -28,6 +28,7 @@ export default function UsersAccessPage() {
   const { confirm } = useConfirm();
 
   const [users, setUsers] = useState<UserAccount[]>([]);
+  const [quota, setQuota] = useState<Array<{ role: string; label: string; active: number; limit: number }>>([]);
   const [highestUserNumericId, setHighestUserNumericId] = useState(10002);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -56,6 +57,7 @@ export default function UsersAccessPage() {
       const json = await res.json().catch(() => ({}));
       const list = (json.data || []) as UserAccount[];
       setUsers(list);
+      if (Array.isArray(json.quota)) setQuota(json.quota);
       const maxNumeric = list.reduce((max, u) => {
         const parsed = parseInt(u.email, 10);
         return !isNaN(parsed) && parsed > max ? parsed : max;
@@ -251,6 +253,25 @@ export default function UsersAccessPage() {
             </button>
           </div>
         </div>
+
+        {quota.length > 0 && (
+          <div className="bg-white border border-slate-200 rounded-lg px-4 py-3 flex flex-wrap gap-x-6 gap-y-1.5 text-xs tabular-nums">
+            <span className="font-semibold text-slate-800">Kuota akun aktif</span>
+            {quota.map((q) => {
+              const full = q.limit > 0 && q.active >= q.limit;
+              return (
+                <span key={q.role} className="text-slate-700">
+                  {q.label}:{' '}
+                  <strong className={full ? 'text-[#92400E]' : 'text-slate-900'}>
+                    {q.active}
+                    {q.limit > 0 ? ` / ${q.limit}` : ''}
+                  </strong>
+                  {q.limit > 0 ? (full ? ' (penuh)' : '') : ' (tanpa batas)'}
+                </span>
+              );
+            })}
+          </div>
+        )}
 
         {/* Filter & Search Bar */}
         <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-3">

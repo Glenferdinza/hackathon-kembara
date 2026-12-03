@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireActiveSession } from '@/lib/auth';
+import { recordStockMovementTx } from '@/lib/stock-ledger';
 import { backfillToolUnitsIfEmptyTx, generateToolUnitsTx } from '@/lib/tool-units';
 
 const INT4_MAX = 2_147_483_647;
@@ -222,6 +223,20 @@ export async function POST(request: Request) {
           totalStock: { increment: qty },
           availableStock: { increment: qty },
         },
+      });
+
+      await recordStockMovementTx(tx, {
+        itemType: 'TOOL',
+        itemId: tool.id,
+        itemCode: tool.code,
+        itemName: tool.name,
+        source: 'TAMBAH_UNIT',
+        stockBefore: tool.totalStock,
+        stockAfter: tool.totalStock + qty,
+        notes: `${typeof notes === 'string' && notes.trim() ? `${notes.trim()} · ` : ''}Unit: ${units
+          .map((u) => u.unitCode)
+          .join(', ')}`,
+        actor: { id: session.id, name: session.name || 'Admin', role: session.role },
       });
 
       await tx.auditLog.create({

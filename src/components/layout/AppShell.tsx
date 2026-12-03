@@ -1,5 +1,7 @@
 'use client';
 
+import { PartnerFooter } from '@/components/layout/PartnerFooter';
+import { notifyActiveUserChanged } from '@/lib/active-user-client';
 import React, { useState, useEffect } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { Sidebar } from './Sidebar';
@@ -103,6 +105,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         setCurrentUser(user);
         if (typeof window !== 'undefined') {
           sessionStorage.setItem('ypti_erp_active_user', JSON.stringify(user));
+          notifyActiveUserChanged();
         }
 
         if (user.mustChangePassword && pathname !== '/operator/change-password') {
@@ -248,6 +251,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             setCurrentUser(nextUser);
             try {
               sessionStorage.setItem('ypti_erp_active_user', JSON.stringify(nextUser));
+              notifyActiveUserChanged();
             } catch {
               // ignore storage errors
             }
@@ -256,6 +260,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <main className="flex-1 min-w-0 px-4 sm:px-6 lg:px-8 pt-4 sm:pt-5 max-w-7xl w-full mx-auto pb-[calc(4.75rem+env(safe-area-inset-bottom))] lg:pb-8">
           <PushNotificationControl variant="banner" />
           {children}
+          <PartnerFooter className="mt-8 -mx-4 sm:-mx-6 lg:-mx-8 rounded-none" />
         </main>
       </div>
 

@@ -2,6 +2,7 @@
 
 import React, { Suspense, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { PartnerFooter } from '@/components/layout/PartnerFooter';
 import Image from 'next/image';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Download, Smartphone } from 'lucide-react';
@@ -166,16 +167,17 @@ function LoginPageInner() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] flex flex-col items-center justify-center p-4 sm:p-6">
+    <div className="min-h-screen bg-[#F8FAFC] flex flex-col">
+      <div className="flex-1 w-full flex flex-col items-center justify-center p-4 sm:p-6">
       <div className="max-w-sm w-full bg-white rounded-xl border border-slate-200 shadow-xs p-5 sm:p-7 space-y-5">
         <div className="text-center space-y-2 pb-3 border-b border-slate-100">
           <Image
             src="/ypti-logo.png"
             alt="Logo PT YPTI"
-            width={176}
-            height={44}
+            width={484}
+            height={160}
             priority
-            className="h-11 w-auto mx-auto object-contain"
+            className="h-14 w-auto mx-auto object-contain"
           />
           <h1 className="text-base font-semibold font-heading text-slate-900 tracking-tight">
             Tool Room &amp; Inventory ERP
@@ -365,6 +367,8 @@ function LoginPageInner() {
           </>
         )}
       </div>
+      </div>
+      <PartnerFooter className="w-full" />
     </div>
   );
 }

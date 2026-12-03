@@ -1,6 +1,13 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireActiveSession } from '@/lib/auth';
+import {
+  applyInventoryTotalStockTx,
+  createStockApprovalTx,
+  deleteInventoryTx,
+  parseStockNote,
+} from '@/lib/stock-ledger';
+import { parseItemImageInput } from '@/lib/item-image';
 
 const INT4_MAX = 2_147_483_647;
 
@@ -26,6 +33,7 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
     const { id } = await context.params;
     const inventory = await prisma.inventory.findUnique({
       where: { id },
+      omit: { imageData: true },
       include: {
         category: true,
         ...(isOperator
@@ -87,7 +95,18 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
       condition,
       status,
       totalStock,
+      rack,
+      imageData,
+      stockNote,
     } = body;
+
+    const imageInput = parseItemImageInput(imageData);
+    if (imageInput.kind === 'invalid') {
+      return NextResponse.json({ error: imageInput.error }, { status: 400 });
+    }
+    const stockNoteText = parseStockNote(stockNote);
+    const isSuperAdmin = session.role === 'SUPER_ADMIN';
+    const actor = { id: session.id, name: session.name || 'Admin', role: session.role };
 
     if (name !== undefined && (typeof name !== 'string' || !name.trim())) {
       return NextResponse.json({ error: 'Nama inventaris wajib diisi.' }, { status: 400 });
@@ -117,7 +136,7 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
       }
     }
 
-    const updated = await prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${id}))`;
 
       const txExisting = await tx.inventory.findUnique({ where: { id } });
@@ -130,38 +149,21 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
           ? trackingType
           : txExisting.trackingType;
 
-      const reservedAgg = await tx.loanRequestItem.aggregate({
-        where: {
-          itemType: 'INVENTORY',
-          inventoryId: id,
-          loanRequest: { status: 'SIAP_DIAMBIL' },
-        },
-        _sum: { requestedQty: true },
-      });
-      const reservedQty = reservedAgg._sum.requestedQty || 0;
-      const lockedStock = txExisting.borrowedStock + txExisting.repairStock + reservedQty;
-
-      const stockFields: { totalStock?: number; availableStock?: number } = {};
-
+      let targetTotal: number | null = null;
       if (nextTrackingType === 'INDIVIDUAL' && txExisting.trackingType !== 'INDIVIDUAL') {
-        if (lockedStock > 1) {
-          throw new Error(
-            `VALIDATION:Tidak dapat mengubah ke pelacakan Individual saat ${lockedStock} unit sedang dipinjam/disiapkan/servis.`
-          );
-        }
-        stockFields.totalStock = 1;
-        stockFields.availableStock = Math.max(0, 1 - txExisting.borrowedStock - txExisting.repairStock);
+        targetTotal = 1;
       } else if (parsedStockCheck !== null && nextTrackingType !== 'INDIVIDUAL') {
-        if (parsedStockCheck < lockedStock) {
-          throw new Error(
-            `VALIDATION:Total stok tidak boleh kurang dari jumlah sedang dipinjam/disiapkan/servis (${lockedStock} unit).`
-          );
-        }
-        stockFields.totalStock = parsedStockCheck;
-        stockFields.availableStock = Math.max(0, parsedStockCheck - txExisting.borrowedStock - txExisting.repairStock);
+        targetTotal = parsedStockCheck;
       }
 
-      const res = await tx.inventory.update({
+      const isReduction = targetTotal !== null && targetTotal < txExisting.totalStock;
+      if (isReduction && !isSuperAdmin && nextTrackingType !== txExisting.trackingType) {
+        throw new Error(
+          'VALIDATION:Mengubah ke pelacakan Individual akan mengurangi stok. Ajukan pengurangan stok ke 1 terlebih dahulu dan tunggu persetujuan Super Admin.'
+        );
+      }
+
+      await tx.inventory.update({
         where: { id },
         data: {
           name: typeof name === 'string' ? name.trim() : txExisting.name,
@@ -177,25 +179,82 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
           trackingType: nextTrackingType,
           unit: typeof unit === 'string' && unit.trim() ? unit.trim().toUpperCase() : txExisting.unit,
           location: typeof location === 'string' ? location.trim() : txExisting.location,
+          rack:
+            rack !== undefined
+              ? typeof rack === 'string' && rack.trim()
+                ? rack.trim().slice(0, 120)
+                : null
+              : txExisting.rack,
           condition: typeof condition === 'string' && condition.trim() ? condition.trim() : txExisting.condition,
           status: status === 'AKTIF' || status === 'NONAKTIF' ? status : txExisting.status,
-          ...stockFields,
+          ...(imageInput.kind === 'set'
+            ? { imageData: imageInput.dataUrl, imageUpdatedAt: new Date() }
+            : imageInput.kind === 'remove'
+            ? { imageData: null, imageUpdatedAt: null }
+            : {}),
         },
       });
+
+      let pendingApproval: { requestNumber: string } | null = null;
+      if (targetTotal !== null && targetTotal !== txExisting.totalStock) {
+        if (isReduction && !isSuperAdmin) {
+          const reservedAgg = await tx.loanRequestItem.aggregate({
+            where: { itemType: 'INVENTORY', inventoryId: id, loanRequest: { status: 'SIAP_DIAMBIL' } },
+            _sum: { requestedQty: true },
+          });
+          const locked = txExisting.borrowedStock + txExisting.repairStock + (reservedAgg._sum.requestedQty || 0);
+          if (targetTotal < locked) {
+            throw new Error(
+              `VALIDATION:Total stok tidak boleh kurang dari jumlah sedang dipinjam/disiapkan/servis (${locked} unit).`
+            );
+          }
+          if (!stockNoteText) {
+            throw new Error('VALIDATION:Alasan pengurangan stok wajib diisi untuk diajukan ke Super Admin.');
+          }
+          pendingApproval = await createStockApprovalTx(tx, {
+            itemType: 'INVENTORY',
+            itemId: txExisting.id,
+            itemCode: txExisting.code,
+            itemName: txExisting.name,
+            requestType: 'KURANGI_STOK',
+            currentStock: txExisting.totalStock,
+            targetStock: targetTotal,
+            reason: stockNoteText,
+            actor,
+          });
+        } else {
+          await applyInventoryTotalStockTx(tx, id, targetTotal, {
+            actor,
+            source: isReduction ? 'PENGURANGAN_STOK' : 'EDIT_STOK',
+            notes: stockNoteText,
+          });
+        }
+      }
+
+      const res = await tx.inventory.findUniqueOrThrow({ where: { id }, omit: { imageData: true } });
 
       await tx.auditLog.create({
         data: {
           action: 'UPDATE_INVENTARIS',
           adminId: session.id,
           adminName: session.name || 'Admin',
-          details: `Memperbarui data inventaris ${res.code} - ${res.name}`,
+          details: `Memperbarui data inventaris ${res.code} - ${res.name}${
+            imageInput.kind === 'set' ? ' (foto diperbarui)' : imageInput.kind === 'remove' ? ' (foto dihapus)' : ''
+          }`,
         },
       });
 
-      return res;
+      return { inventory: res, pendingApproval };
     });
 
-    return NextResponse.json({ success: true, data: updated });
+    return NextResponse.json({
+      success: true,
+      data: result.inventory,
+      pendingApproval: result.pendingApproval,
+      message: result.pendingApproval
+        ? `Data inventaris disimpan. Pengurangan stok menunggu persetujuan Super Admin (${result.pendingApproval.requestNumber}).`
+        : undefined,
+    });
   } catch (err) {
     const rawMsg = err instanceof Error ? err.message : String(err);
     if (rawMsg.startsWith('NOT_FOUND:')) {
@@ -209,86 +268,56 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
   }
 }
 
-export async function DELETE(_request: Request, context: { params: Promise<{ id: string }> }) {
+export async function DELETE(request: Request, context: { params: Promise<{ id: string }> }) {
   try {
     const auth = await requireActiveSession(['SUPER_ADMIN', 'ADMIN']);
     if (auth.response) return auth.response;
     const session = auth.session;
 
     const { id } = await context.params;
+    const { searchParams } = new URL(request.url);
+    const reason = parseStockNote(searchParams.get('reason'));
+    const actor = { id: session.id, name: session.name || 'Admin', role: session.role };
 
     const outcome = await prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${id}))`;
-
-      const inventory = await tx.inventory.findUnique({
-        where: { id },
-        include: {
-          loanItems: { take: 1, select: { id: true } },
-          requestItems: { take: 1, select: { id: true } },
-        },
-      });
-
-      if (!inventory) {
-        return { status: 404 as const, error: 'Inventaris tidak ditemukan.' };
+      if (session.role === 'SUPER_ADMIN') {
+        return deleteInventoryTx(tx, id, { actor, notes: reason });
       }
 
-      const activeReqCount = await tx.loanRequestItem.count({
-        where: {
-          itemType: 'INVENTORY',
-          inventoryId: id,
-          loanRequest: { status: { in: ['MENUNGGU_ADMIN', 'SIAP_DIAMBIL'] } },
-        },
-      });
-
-      if (inventory.borrowedStock > 0 || inventory.repairStock > 0 || activeReqCount > 0) {
-        return {
-          status: 400 as const,
-          error:
-            'Inventaris tidak dapat dihapus atau dinonaktifkan selama masih ada unit dipinjam, disiapkan pada request aktif, atau dalam perbaikan.',
-        };
+      const check = await deleteInventoryTx(tx, id, { actor, dryRun: true });
+      if (check.status !== 200) return check;
+      if (!reason) {
+        return { status: 400 as const, error: 'Alasan penghapusan wajib diisi untuk diajukan ke Super Admin.' };
       }
-
-      if (inventory.loanItems.length > 0 || inventory.requestItems.length > 0) {
-        await tx.inventory.update({
-          where: { id },
-          data: { status: 'NONAKTIF' },
-        });
-
-        await tx.auditLog.create({
-          data: {
-            action: 'SOFT_DELETE_INVENTARIS',
-            adminId: session.id,
-            adminName: session.name || 'Admin',
-            details: `Menonaktifkan inventaris ${inventory.code} karena memiliki histori peminjaman`,
-          },
-        });
-
-        return {
-          status: 200 as const,
-          message: 'Inventaris dinonaktifkan (soft delete) karena memiliki histori peminjaman.',
-        };
-      }
-
-      await tx.inventory.delete({ where: { id } });
-
-      await tx.auditLog.create({
-        data: {
-          action: 'DELETE_INVENTARIS',
-          adminId: session.id,
-          adminName: session.name || 'Admin',
-          details: `Menghapus master inventaris: ${inventory.code}`,
-        },
+      const approval = await createStockApprovalTx(tx, {
+        itemType: 'INVENTORY',
+        itemId: id,
+        itemCode: check.code || '',
+        itemName: check.name || '',
+        requestType: 'HAPUS_ITEM',
+        currentStock: check.stock ?? 0,
+        reason,
+        actor,
       });
-
-      return { status: 200 as const, message: 'Inventaris berhasil dihapus permanen.' };
+      return {
+        status: 202 as const,
+        message: `Pengajuan penghapusan ${check.code} dikirim ke Super Admin (${approval.requestNumber}).`,
+      };
     });
 
-    if (outcome.status !== 200) {
+    if (outcome.status !== 200 && outcome.status !== 202) {
       return NextResponse.json({ error: outcome.error }, { status: outcome.status });
     }
 
-    return NextResponse.json({ success: true, message: outcome.message });
+    return NextResponse.json(
+      { success: true, pendingApproval: outcome.status === 202, message: outcome.message },
+      { status: outcome.status }
+    );
   } catch (err) {
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    if (rawMsg.startsWith('VALIDATION:')) {
+      return NextResponse.json({ error: rawMsg.slice('VALIDATION:'.length) }, { status: 400 });
+    }
     console.error('[api/inventories/[id] DELETE]', err);
     return NextResponse.json({ error: 'Gagal menghapus master inventaris.' }, { status: 500 });
   }

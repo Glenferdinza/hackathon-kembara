@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireActiveSession } from '@/lib/auth';
 import bcrypt from 'bcryptjs';
+import { ACCOUNT_ROLE_LABEL, getAccountLimits, isQuotaFull } from '@/lib/system-limits';
 
 export async function PUT(
   request: Request,
@@ -49,6 +50,24 @@ export async function PUT(
       if (activeSuperCount <= 1) {
         return NextResponse.json(
           { error: 'Minimal harus terdapat satu akun Super Admin aktif dalam sistem.' },
+          { status: 400 }
+        );
+      }
+    }
+
+    const nextRole: 'SUPER_ADMIN' | 'ADMIN' =
+      role === 'SUPER_ADMIN' || role === 'ADMIN' ? role : (targetUser.role as 'SUPER_ADMIN' | 'ADMIN');
+    const nextStatus = status === 'AKTIF' || status === 'NONAKTIF' ? status : targetUser.status;
+    const entersActiveQuota =
+      nextStatus === 'AKTIF' && (targetUser.status !== 'AKTIF' || targetUser.role !== nextRole);
+    if (entersActiveQuota) {
+      const limit = getAccountLimits()[nextRole];
+      const activeCount = await prisma.user.count({ where: { role: nextRole, status: 'AKTIF' } });
+      if (isQuotaFull(limit, activeCount)) {
+        return NextResponse.json(
+          {
+            error: `Kuota akun ${ACCOUNT_ROLE_LABEL[nextRole]} aktif sudah penuh (${activeCount}/${limit}).`,
+          },
           { status: 400 }
         );
       }

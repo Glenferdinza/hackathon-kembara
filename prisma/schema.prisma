@@ -95,6 +95,9 @@ model Tool {
   scrapStock       Int               @default(0)
   minStock         Int               @default(5)
   location         String
+  rack             String? // Informasi rak/laci penyimpanan, contoh "Rak A-02 / Laci 3"
+  imageData        String? // Foto tool (data URL JPEG terkompresi), diunggah admin
+  imageUpdatedAt   DateTime?
   condition        String            @default("BAIK")
   status           String            @default("AKTIF")
   createdAt        DateTime          @default(now())
@@ -191,6 +194,9 @@ model Inventory {
   scrapStock     Int               @default(0)
   minStock       Int               @default(2)
   location       String
+  rack           String? // Informasi rak/laci penyimpanan
+  imageData      String? // Foto inventaris (data URL JPEG terkompresi), diunggah admin
+  imageUpdatedAt DateTime?
   condition      String            @default("BAIK")
   status         String            @default("AKTIF")
   createdAt      DateTime          @default(now())
@@ -474,4 +480,63 @@ model RfidMessage {
 
   @@index([deviceId, direction, id])
   @@index([createdAt])
+}
+
+// -------------------------------------------------------------
+// 13. BUKU BESAR STOK (JEJAK BARANG MASUK / KELUAR MASTER DATA)
+// -------------------------------------------------------------
+model StockMovement {
+  id             String   @id @default(uuid())
+  itemType       String // TOOL | INVENTORY
+  toolId         String? // Tanpa FK agar jejak tetap ada walau master dihapus
+  inventoryId    String?
+  itemCode       String
+  itemName       String
+  movementType   String // MASUK | KELUAR
+  source         String // MASTER_BARU, TAMBAH_UNIT, EDIT_STOK, IMPORT_EXCEL, PENGURANGAN_STOK, PENGHAPUSAN_ITEM
+  quantity       Int
+  stockBefore    Int
+  stockAfter     Int
+  notes          String?
+  actorId        String?
+  actorName      String
+  actorRole      String
+  approvalId     String?
+  approvedByName String?
+  createdAt      DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([itemType, movementType, createdAt])
+  @@index([toolId])
+  @@index([inventoryId])
+}
+
+// -------------------------------------------------------------
+// 14. PERSETUJUAN SUPER ADMIN (PENGURANGAN / PENGHAPUSAN STOK OLEH ADMIN)
+// -------------------------------------------------------------
+model StockApproval {
+  id              String    @id @default(uuid())
+  requestNumber   String    @unique // APV-202612-0001
+  itemType        String // TOOL | INVENTORY
+  toolId          String?
+  inventoryId     String?
+  itemCode        String
+  itemName        String
+  requestType     String // KURANGI_STOK | HAPUS_ITEM
+  currentStock    Int
+  targetStock     Int? // Untuk KURANGI_STOK
+  reason          String
+  status          String    @default("MENUNGGU_SUPER_ADMIN") // MENUNGGU_SUPER_ADMIN, DISETUJUI, DITOLAK, DIBATALKAN
+  requestedById   String
+  requestedByName String
+  reviewedById    String?
+  reviewedByName  String?
+  reviewedAt      DateTime?
+  reviewNote      String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([status, createdAt])
+  @@index([toolId, status])
+  @@index([inventoryId, status])
 }

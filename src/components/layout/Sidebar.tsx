@@ -14,6 +14,7 @@ import {
   Home,
   Nfc,
   Package,
+  PackageCheck,
   RotateCcw,
   ScanBarcode,
   ShieldAlert,
@@ -125,6 +126,12 @@ export function Sidebar({
           icon: Users,
           allowedRoles: ['SUPER_ADMIN', 'ADMIN'],
         },
+        {
+          label: 'Kontrol Stok',
+          href: '/stock-control',
+          icon: PackageCheck,
+          allowedRoles: ['SUPER_ADMIN', 'ADMIN'],
+        },
       ],
     },
     {
@@ -208,10 +215,10 @@ export function Sidebar({
             <Image
               src="/ypti-logo.png"
               alt="PT YPTI Logo"
-              width={168}
-              height={36}
+              width={484}
+              height={160}
               priority
-              className="h-9 w-auto max-w-[168px] object-contain"
+              className="h-11 w-auto max-w-[180px] object-contain"
             />
           </Link>
         </div>

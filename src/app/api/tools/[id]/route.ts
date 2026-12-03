@@ -1,10 +1,15 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireActiveSession } from '@/lib/auth';
-import { backfillToolUnitsIfEmptyTx, generateToolUnitsTx } from '@/lib/tool-units';
+import {
+  applyToolTotalStockTx,
+  createStockApprovalTx,
+  deleteToolTx,
+  parseStockNote,
+} from '@/lib/stock-ledger';
+import { parseItemImageInput } from '@/lib/item-image';
 
 const INT4_MAX = 2_147_483_647;
-const MAX_UNIT_ADD_PER_EDIT = 500;
 
 function parseStrictInt(value: unknown): number | null {
   if (typeof value === 'number') {
@@ -28,6 +33,7 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
     const { id } = await context.params;
     const tool = await prisma.tool.findUnique({
       where: { id },
+      omit: { imageData: true },
       include: {
         category: true,
         units: {
@@ -92,6 +98,9 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
       price,
       maxLifeMinutes,
       lifeAlertPercent,
+      rack,
+      imageData,
+      stockNote,
     } = body;
 
     if (name !== undefined && (typeof name !== 'string' || !name.trim())) {
@@ -155,7 +164,15 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
       }
     }
 
-    const updated = await prisma.$transaction(async (tx) => {
+    const imageInput = parseItemImageInput(imageData);
+    if (imageInput.kind === 'invalid') {
+      return NextResponse.json({ error: imageInput.error }, { status: 400 });
+    }
+    const stockNoteText = parseStockNote(stockNote);
+    const isSuperAdmin = session.role === 'SUPER_ADMIN';
+    const actor = { id: session.id, name: session.name || 'Admin', role: session.role };
+
+    const result = await prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${id}))`;
 
       const txExisting = await tx.tool.findUnique({ where: { id } });
@@ -163,35 +180,7 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
         throw new Error('NOT_FOUND:Tool tidak ditemukan.');
       }
 
-      const txPreparedCount = await tx.toolUnit.count({
-        where: { toolId: id, status: 'DISIAPKAN' },
-      });
-
-      let addedQty = 0;
-      const stockUpdateFields: { totalStock?: number; availableStock?: number } = {};
-
-      if (parsedTotalCheck !== null) {
-        const txLocked = txExisting.borrowedStock + txExisting.repairStock + txPreparedCount;
-        if (parsedTotalCheck < txLocked) {
-          throw new Error(
-            `VALIDATION:Total stok tidak boleh kurang dari unit sedang dipinjam/disiapkan/servis (${txLocked} unit).`
-          );
-        }
-        const diff = parsedTotalCheck - txExisting.totalStock;
-        if (diff > MAX_UNIT_ADD_PER_EDIT) {
-          throw new Error(
-            `VALIDATION:Penambahan unit dalam satu kali edit maksimal ${MAX_UNIT_ADD_PER_EDIT} unit.`
-          );
-        }
-        const available = Math.max(0, parsedTotalCheck - txExisting.borrowedStock - txExisting.repairStock);
-        stockUpdateFields.totalStock = parsedTotalCheck;
-        stockUpdateFields.availableStock = available;
-        if (diff > 0) addedQty = diff;
-      }
-
-      const nextMaxLife = parsedMaxLife !== null ? parsedMaxLife : txExisting.maxLifeMinutes;
-
-      const u = await tx.tool.update({
+      await tx.tool.update({
         where: { id },
         data: {
           name: typeof name === 'string' ? name.trim() : txExisting.name,
@@ -204,110 +193,83 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
               : txExisting.specifications,
           unit: typeof unit === 'string' && unit.trim() ? unit.trim().toUpperCase() : txExisting.unit,
           location: typeof location === 'string' ? location.trim() : txExisting.location,
+          rack:
+            rack !== undefined
+              ? typeof rack === 'string' && rack.trim()
+                ? rack.trim().slice(0, 120)
+                : null
+              : txExisting.rack,
           condition: typeof condition === 'string' && condition.trim() ? condition.trim() : txExisting.condition,
           status: status === 'AKTIF' || status === 'NONAKTIF' ? status : txExisting.status,
-          ...stockUpdateFields,
           price: parsedPrice !== null ? parsedPrice : txExisting.price,
-          maxLifeMinutes: nextMaxLife,
+          maxLifeMinutes: parsedMaxLife !== null ? parsedMaxLife : txExisting.maxLifeMinutes,
           lifeAlertPercent: parsedAlertPct !== null ? parsedAlertPct : txExisting.lifeAlertPercent,
+          ...(imageInput.kind === 'set'
+            ? { imageData: imageInput.dataUrl, imageUpdatedAt: new Date() }
+            : imageInput.kind === 'remove'
+            ? { imageData: null, imageUpdatedAt: null }
+            : {}),
         },
       });
 
-      if (addedQty > 0) {
-        await backfillToolUnitsIfEmptyTx(tx, {
-          id: u.id,
-          code: u.code,
-          totalStock: txExisting.totalStock,
-          availableStock: txExisting.availableStock,
-          borrowedStock: txExisting.borrowedStock,
-          repairStock: txExisting.repairStock,
-          maxLifeMinutes: nextMaxLife,
-        });
-
-        await generateToolUnitsTx(tx, {
-          toolId: u.id,
-          toolCode: u.code,
-          maxLifeMinutes: nextMaxLife,
-          count: addedQty,
-          status: 'TERSEDIA',
-        });
-      } else if (stockUpdateFields.availableStock !== undefined) {
-        const targetTersediaCount = Math.max(0, stockUpdateFields.availableStock - txPreparedCount);
-        const currentTersediaUnits = await tx.toolUnit.findMany({
-          where: { toolId: id, status: 'TERSEDIA' },
-          include: {
-            _count: {
-              select: {
-                loanItems: true,
-                usageLogs: true,
-                handovers: true,
-                returnRequests: true,
-              },
-            },
-          },
-          orderBy: { unitCode: 'desc' },
-        });
-
-        const excessCount = currentTersediaUnits.length - targetTersediaCount;
-        if (excessCount > 0) {
-          const prioritized = [...currentTersediaUnits].sort((a, b) => {
-            const aHistory =
-              a._count.loanItems + a._count.usageLogs + a._count.handovers + a._count.returnRequests;
-            const bHistory =
-              b._count.loanItems + b._count.usageLogs + b._count.handovers + b._count.returnRequests;
-            if ((aHistory === 0) !== (bHistory === 0)) {
-              return aHistory === 0 ? -1 : 1;
-            }
-            return b.unitCode.localeCompare(a.unitCode);
+      let pendingApproval: { requestNumber: string } | null = null;
+      if (parsedTotalCheck !== null && parsedTotalCheck !== txExisting.totalStock) {
+        const isReduction = parsedTotalCheck < txExisting.totalStock;
+        if (isReduction && !isSuperAdmin) {
+          const preparedCount = await tx.toolUnit.count({ where: { toolId: id, status: 'DISIAPKAN' } });
+          const locked = txExisting.borrowedStock + txExisting.repairStock + preparedCount;
+          if (parsedTotalCheck < locked) {
+            throw new Error(
+              `VALIDATION:Total stok tidak boleh kurang dari unit sedang dipinjam/disiapkan/servis (${locked} unit).`
+            );
+          }
+          if (!stockNoteText) {
+            throw new Error('VALIDATION:Alasan pengurangan stok wajib diisi untuk diajukan ke Super Admin.');
+          }
+          pendingApproval = await createStockApprovalTx(tx, {
+            itemType: 'TOOL',
+            itemId: txExisting.id,
+            itemCode: txExisting.code,
+            itemName: txExisting.name,
+            requestType: 'KURANGI_STOK',
+            currentStock: txExisting.totalStock,
+            targetStock: parsedTotalCheck,
+            reason: stockNoteText,
+            actor,
           });
-
-          const toRemove = prioritized.slice(0, excessCount);
-          const deleteIds: string[] = [];
-          const deactivateIds: string[] = [];
-          for (const unitRow of toRemove) {
-            const hasHistory =
-              unitRow._count.loanItems +
-                unitRow._count.usageLogs +
-                unitRow._count.handovers +
-                unitRow._count.returnRequests >
-              0;
-            if (hasHistory) {
-              deactivateIds.push(unitRow.id);
-            } else {
-              deleteIds.push(unitRow.id);
-            }
-          }
-
-          if (deleteIds.length > 0) {
-            await tx.toolUnit.deleteMany({
-              where: { id: { in: deleteIds }, status: 'TERSEDIA' },
-            });
-          }
-          if (deactivateIds.length > 0) {
-            await tx.toolUnit.updateMany({
-              where: { id: { in: deactivateIds }, status: 'TERSEDIA' },
-              data: {
-                status: 'NONAKTIF',
-                notes: 'Dinonaktifkan otomatis saat penyesuaian turun total stok master tool.',
-              },
-            });
-          }
+        } else {
+          await applyToolTotalStockTx(tx, id, parsedTotalCheck, {
+            actor,
+            source: isReduction ? 'PENGURANGAN_STOK' : 'EDIT_STOK',
+            notes: stockNoteText,
+          });
         }
       }
+
+      const u = await tx.tool.findUniqueOrThrow({ where: { id }, omit: { imageData: true } });
 
       await tx.auditLog.create({
         data: {
           action: 'UPDATE_TOOL',
           adminId: session.id,
           adminName: session.name || 'Admin',
-          details: `Memperbarui data tool ${u.code} - ${u.name}`,
+          details: `Memperbarui data tool ${u.code} - ${u.name}${
+            imageInput.kind === 'set' ? ' (foto diperbarui)' : imageInput.kind === 'remove' ? ' (foto dihapus)' : ''
+          }`,
         },
       });
 
-      return u;
+      return { tool: u, pendingApproval };
     });
 
-    return NextResponse.json({ success: true, data: updated });
+    return NextResponse.json({
+      success: true,
+      data: result.tool,
+      pendingApproval: result.pendingApproval,
+      message: result.pendingApproval
+        ? `Data tool disimpan. Pengurangan stok menunggu persetujuan Super Admin (${result.pendingApproval.requestNumber}).`
+        : undefined,
+    });
   } catch (err) {
     const rawMsg = err instanceof Error ? err.message : String(err);
     if (rawMsg.startsWith('NOT_FOUND:')) {
@@ -321,95 +283,56 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
   }
 }
 
-export async function DELETE(_request: Request, context: { params: Promise<{ id: string }> }) {
+export async function DELETE(request: Request, context: { params: Promise<{ id: string }> }) {
   try {
     const auth = await requireActiveSession(['SUPER_ADMIN', 'ADMIN']);
     if (auth.response) return auth.response;
     const session = auth.session;
 
     const { id } = await context.params;
+    const { searchParams } = new URL(request.url);
+    const reason = parseStockNote(searchParams.get('reason'));
+    const actor = { id: session.id, name: session.name || 'Admin', role: session.role };
 
     const outcome = await prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${id}))`;
+      if (session.role === 'SUPER_ADMIN') {
+        return deleteToolTx(tx, id, { actor, notes: reason });
+      }
 
-      const tool = await tx.tool.findUnique({
-        where: { id },
-        include: {
-          loanItems: { take: 1, select: { id: true } },
-          requestItems: { take: 1, select: { id: true } },
-        },
+      const check = await deleteToolTx(tx, id, { actor, dryRun: true });
+      if (check.status !== 200) return check;
+      if (!reason) {
+        return { status: 400 as const, error: 'Alasan penghapusan wajib diisi untuk diajukan ke Super Admin.' };
+      }
+      const approval = await createStockApprovalTx(tx, {
+        itemType: 'TOOL',
+        itemId: id,
+        itemCode: check.code || '',
+        itemName: check.name || '',
+        requestType: 'HAPUS_ITEM',
+        currentStock: check.stock ?? 0,
+        reason,
+        actor,
       });
-
-      if (!tool) {
-        return { status: 404 as const, error: 'Tool tidak ditemukan.' };
-      }
-
-      const [activeUnitCount, activeReqCount, usageLogCount] = await Promise.all([
-        tx.toolUnit.count({
-          where: { toolId: id, status: { in: ['DIPINJAM', 'DISIAPKAN', 'PERLU_ASAH', 'RUSAK'] } },
-        }),
-        tx.loanRequestItem.count({
-          where: {
-            toolId: id,
-            loanRequest: { status: { in: ['MENUNGGU_ADMIN', 'SIAP_DIAMBIL'] } },
-          },
-        }),
-        tx.toolUsageLog.count({ where: { toolUnit: { toolId: id } } }),
-      ]);
-
-      if (tool.borrowedStock > 0 || tool.repairStock > 0 || activeUnitCount > 0 || activeReqCount > 0) {
-        return {
-          status: 400 as const,
-          error:
-            'Tool tidak dapat dihapus atau dinonaktifkan selama masih ada unit dipinjam, disiapkan pada request aktif, atau dalam antrean asah/perbaikan.',
-        };
-      }
-
-      if (tool.loanItems.length > 0 || tool.requestItems.length > 0 || usageLogCount > 0) {
-        await tx.tool.update({
-          where: { id },
-          data: { status: 'NONAKTIF' },
-        });
-        await tx.toolUnit.updateMany({
-          where: { toolId: id, status: 'TERSEDIA' },
-          data: { status: 'NONAKTIF' },
-        });
-
-        await tx.auditLog.create({
-          data: {
-            action: 'SOFT_DELETE_TOOL',
-            adminId: session.id,
-            adminName: session.name || 'Admin',
-            details: `Menonaktifkan tool ${tool.code} karena memiliki histori transaksi`,
-          },
-        });
-
-        return {
-          status: 200 as const,
-          message: 'Tool dinonaktifkan (soft delete) karena memiliki histori transaksi/penggunaan.',
-        };
-      }
-
-      await tx.tool.delete({ where: { id } });
-
-      await tx.auditLog.create({
-        data: {
-          action: 'DELETE_TOOL',
-          adminId: session.id,
-          adminName: session.name || 'Admin',
-          details: `Menghapus master tool: ${tool.code}`,
-        },
-      });
-
-      return { status: 200 as const, message: 'Tool berhasil dihapus permanen.' };
+      return {
+        status: 202 as const,
+        message: `Pengajuan penghapusan ${check.code} dikirim ke Super Admin (${approval.requestNumber}).`,
+      };
     });
 
-    if (outcome.status !== 200) {
+    if (outcome.status !== 200 && outcome.status !== 202) {
       return NextResponse.json({ error: outcome.error }, { status: outcome.status });
     }
 
-    return NextResponse.json({ success: true, message: outcome.message });
+    return NextResponse.json(
+      { success: true, pendingApproval: outcome.status === 202, message: outcome.message },
+      { status: outcome.status }
+    );
   } catch (err) {
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    if (rawMsg.startsWith('VALIDATION:')) {
+      return NextResponse.json({ error: rawMsg.slice('VALIDATION:'.length) }, { status: 400 });
+    }
     console.error('[api/tools/[id] DELETE]', err);
     return NextResponse.json({ error: 'Gagal menghapus tool.' }, { status: 500 });
   }

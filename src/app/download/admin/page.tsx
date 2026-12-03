@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { PartnerFooter } from '@/components/layout/PartnerFooter';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { AppShell } from '@/components/layout/AppShell';
@@ -507,10 +508,10 @@ export default function AdminDownloadPage() {
           <Image
             src="/ypti-logo.png"
             alt="PT YPTI Logo"
-            width={168}
-            height={36}
+            width={484}
+            height={160}
             priority
-            className="h-9 w-auto object-contain"
+            className="h-11 w-auto object-contain"
           />
         </header>
         <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-8">
@@ -535,10 +536,10 @@ export default function AdminDownloadPage() {
           <Image
             src="/ypti-logo.png"
             alt="PT YPTI Logo"
-            width={168}
-            height={36}
+            width={484}
+            height={160}
             priority
-            className="h-9 w-auto object-contain"
+            className="h-11 w-auto object-contain"
           />
           <span className="hidden sm:inline-block text-xs font-bold font-heading text-slate-800 uppercase tracking-tight">
             Admin Tool Room Distribution
@@ -556,6 +557,7 @@ export default function AdminDownloadPage() {
       <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-8">
         <AdminDistributionContent sessionUser={null} />
       </main>
+      <PartnerFooter className="w-full" />
     </div>
   );
 }

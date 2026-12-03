@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { PartnerFooter } from '@/components/layout/PartnerFooter';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { KeyRound } from 'lucide-react';
@@ -150,16 +151,17 @@ export default function OperatorChangePasswordPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] flex flex-col items-center justify-center p-4">
+    <div className="min-h-screen bg-[#F8FAFC] flex flex-col">
+      <div className="flex-1 w-full flex flex-col items-center justify-center p-4">
       <div className="max-w-sm w-full bg-white rounded-xl border border-slate-200 shadow-xs p-6 sm:p-7 space-y-5">
         <div className="text-center space-y-2 pb-3 border-b border-slate-100">
           <Image
             src="/ypti-logo.png"
             alt="Logo PT YPTI"
-            width={160}
-            height={40}
+            width={484}
+            height={160}
             priority
-            className="h-10 w-auto mx-auto object-contain"
+            className="h-14 w-auto mx-auto object-contain"
           />
           <div className="inline-flex items-center justify-center gap-1.5 text-xs font-bold font-heading text-[#1E40AF] uppercase tracking-wider pt-1">
             <KeyRound className="w-4 h-4 shrink-0" />
@@ -231,6 +233,8 @@ export default function OperatorChangePasswordPage() {
           </button>
         </div>
       </div>
+      </div>
+      <PartnerFooter className="w-full" />
     </div>
   );
 }

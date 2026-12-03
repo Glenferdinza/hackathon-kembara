@@ -4,6 +4,7 @@ import { getSession } from '@/lib/auth';
 import { resolveUsageWindowInput } from '@/lib/usage-time';
 import { dispatchPushToUsers } from '@/lib/web-push';
 import { nextSequentialDocNumberTx } from '@/lib/doc-number';
+import { getMaxHandoversPerItem } from '@/lib/system-limits';
 
 export async function GET() {
   try {
@@ -199,6 +200,19 @@ export async function POST(request: Request) {
           status: 400 as const,
           error: `Item ini sedang dalam antrean pengembalian (${pendingReturn.requestNumber}). Batalkan pengembalian terlebih dahulu jika ingin mengalihkan shift.`,
         };
+      }
+
+      const maxHandovers = getMaxHandoversPerItem();
+      if (maxHandovers > 0) {
+        const acceptedCount = await tx.shiftHandover.count({
+          where: { loanItemId: targetLoanItemId, status: 'ACCEPTED' },
+        });
+        if (acceptedCount >= maxHandovers) {
+          return {
+            status: 400 as const,
+            error: `Batas oper shift untuk item ini sudah tercapai (${acceptedCount}/${maxHandovers} kali). Kembalikan alat ke Tool Room untuk dicek sebelum dipinjam ulang.`,
+          };
+        }
       }
 
       const handoverNumber = await nextSequentialDocNumberTx(tx, 'HOV');

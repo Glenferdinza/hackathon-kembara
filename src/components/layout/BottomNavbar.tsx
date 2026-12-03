@@ -14,6 +14,7 @@ import {
   Home,
   LayoutGrid,
   Package,
+  PackageCheck,
   RotateCcw,
   ScanBarcode,
   ShieldAlert,
@@ -72,6 +73,7 @@ const ADMIN_SECONDARY_GROUPS: SheetGroup[] = [
       { label: 'Data Tool & Unit QR', href: '/master-tool', icon: Wrench },
       { label: 'Data Inventaris', href: '/master-inventory', icon: Package },
       { label: 'Data Karyawan', href: '/employees', icon: Users },
+      { label: 'Kontrol Stok & Persetujuan', href: '/stock-control', icon: PackageCheck },
     ],
   },
   {

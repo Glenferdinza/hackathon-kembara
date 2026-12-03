@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireActiveSession } from '@/lib/auth';
+import { parseStockNote, recordStockMovementTx } from '@/lib/stock-ledger';
+import { parseItemImageInput } from '@/lib/item-image';
 import { parsePaginationParams } from '@/lib/pagination';
 
 const INT4_MAX = 2_147_483_647;
@@ -41,6 +43,7 @@ export async function GET(request: Request) {
         { model: { contains: search, mode: 'insensitive' } },
         { serialNumber: { contains: search, mode: 'insensitive' } },
         { location: { contains: search, mode: 'insensitive' } },
+        { rack: { contains: search, mode: 'insensitive' } },
       ];
     }
 
@@ -52,6 +55,7 @@ export async function GET(request: Request) {
     const [inventories, total] = await Promise.all([
       prisma.inventory.findMany({
         where,
+        omit: { imageData: true },
         include: { category: { select: { id: true, name: true } } },
         orderBy: { code: 'asc' },
         skip,
@@ -96,7 +100,15 @@ export async function POST(request: Request) {
       totalStock,
       location,
       condition,
+      rack,
+      imageData,
+      stockNote,
     } = body;
+
+    const imageInput = parseItemImageInput(imageData);
+    if (imageInput.kind === 'invalid') {
+      return NextResponse.json({ error: imageInput.error }, { status: 400 });
+    }
 
     if (
       typeof code !== 'string' ||
@@ -147,7 +159,8 @@ export async function POST(request: Request) {
       }
     }
 
-    const inventory = await prisma.inventory.create({
+    const inventory = await prisma.$transaction(async (tx) => {
+    const created = await tx.inventory.create({
       data: {
         code: normalizedCode,
         name: name.trim(),
@@ -163,18 +176,36 @@ export async function POST(request: Request) {
         repairStock: 0,
         scrapStock: 0,
         location: location.trim(),
+        rack: typeof rack === 'string' && rack.trim() ? rack.trim().slice(0, 120) : null,
+        ...(imageInput.kind === 'set' ? { imageData: imageInput.dataUrl, imageUpdatedAt: new Date() } : {}),
         condition: typeof condition === 'string' && condition.trim() ? condition.trim() : 'BAIK',
         status: 'AKTIF',
       },
+      omit: { imageData: true },
     });
 
-    await prisma.auditLog.create({
+    await recordStockMovementTx(tx, {
+      itemType: 'INVENTORY',
+      itemId: created.id,
+      itemCode: created.code,
+      itemName: created.name,
+      source: 'MASTER_BARU',
+      stockBefore: 0,
+      stockAfter: created.totalStock,
+      notes: parseStockNote(stockNote),
+      actor: { id: session.id, name: session.name || 'Admin', role: session.role },
+    });
+
+    await tx.auditLog.create({
       data: {
         action: 'TAMBAH_INVENTARIS',
         adminId: session.id,
         adminName: session.name || 'Admin',
-        details: `Menambahkan inventaris baru: ${inventory.code} - ${inventory.name} (Tipe: ${inventory.trackingType})`,
+        details: `Menambahkan inventaris baru: ${created.code} - ${created.name} (Tipe: ${created.trackingType})`,
       },
+    });
+
+    return created;
     });
 
     return NextResponse.json({ success: true, data: inventory });

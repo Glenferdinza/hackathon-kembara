@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { getAccountLimits, isQuotaFull } from '@/lib/system-limits';
 import { requireActiveSession, generateTemporaryPassword } from '@/lib/auth';
 import bcrypt from 'bcryptjs';
 
@@ -155,6 +156,19 @@ export async function POST(request: Request) {
         });
         if (!emp) {
           return { status: 404 as const, error: 'Karyawan tidak ditemukan.' };
+        }
+
+        const willActivateOperator =
+          emp.status !== 'NONAKTIF' && (!emp.user || emp.user.status !== 'AKTIF');
+        if (willActivateOperator) {
+          const operatorLimit = getAccountLimits().OPERATOR;
+          const activeOperators = await tx.user.count({ where: { role: 'OPERATOR', status: 'AKTIF' } });
+          if (isQuotaFull(operatorLimit, activeOperators)) {
+            return {
+              status: 400 as const,
+              error: `Kuota akun Operator aktif sudah penuh (${activeOperators}/${operatorLimit}).`,
+            };
+          }
         }
 
         if (emp.user) {
@@ -338,6 +352,17 @@ export async function POST(request: Request) {
         : generateTemporaryPassword(8);
     const salt = await bcrypt.genSalt(10);
     const passwordHash = await bcrypt.hash(rawPassword, salt);
+
+    const operatorLimit = getAccountLimits().OPERATOR;
+    if (operatorLimit > 0) {
+      const activeOperators = await prisma.user.count({ where: { role: 'OPERATOR', status: 'AKTIF' } });
+      if (isQuotaFull(operatorLimit, activeOperators)) {
+        return NextResponse.json(
+          { error: `Kuota akun Operator aktif sudah penuh (${activeOperators}/${operatorLimit}).` },
+          { status: 400 }
+        );
+      }
+    }
 
     const newEmp = await prisma.$transaction(async (tx) => {
       const emp = await tx.employee.create({

@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client';
 
-export type DocSequenceKind = 'REQ' | 'LOAN' | 'RET' | 'RETQ' | 'HOV';
+export type DocSequenceKind = 'REQ' | 'LOAN' | 'RET' | 'RETQ' | 'HOV' | 'APV';
 
 function parseTrailingSeq(code: string, prefix: string): number {
   if (!code.startsWith(prefix)) return 0;
@@ -59,6 +59,12 @@ export async function nextSequentialDocNumberTx(
       select: { handoverNumber: true },
     });
     existingCodes = rows.map((r) => r.handoverNumber);
+  } else if (kind === 'APV') {
+    const rows = await tx.stockApproval.findMany({
+      where: { requestNumber: { startsWith: prefix } },
+      select: { requestNumber: true },
+    });
+    existingCodes = rows.map((r) => r.requestNumber);
   }
 
   let maxSeq = 0;

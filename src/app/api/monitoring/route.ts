@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
+import { getMaxHandoversPerItem } from '@/lib/system-limits';
 
 export async function GET(request: Request) {
   try {
@@ -20,6 +21,7 @@ export async function GET(request: Request) {
     const search = searchParams.get('search') || '';
 
     const now = new Date();
+    const maxHandovers = getMaxHandoversPerItem();
 
     const loans = await prisma.loanTransaction.findMany({
       where: {
@@ -66,6 +68,19 @@ export async function GET(request: Request) {
               },
             },
             inventory: { select: { id: true, code: true, name: true } },
+            handovers: {
+              where: { status: { in: ['ACCEPTED', 'PENDING'] } },
+              orderBy: { createdAt: 'asc' },
+              select: {
+                id: true,
+                handoverNumber: true,
+                status: true,
+                createdAt: true,
+                respondedAt: true,
+                fromEmployee: { select: { name: true } },
+                toEmployee: { select: { name: true } },
+              },
+            },
           },
         },
       },
@@ -146,8 +161,12 @@ export async function GET(request: Request) {
         status,
         diffHours,
         durationText,
-        items: loan.items,
+        items: loan.items.map((i) => ({
+          ...i,
+          handoverCount: i.handovers.filter((h) => h.status === 'ACCEPTED').length,
+        })),
         itemsList,
+        maxHandovers,
         waLink,
         emailLink,
       };

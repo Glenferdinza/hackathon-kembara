@@ -4,13 +4,15 @@ import React, { useState, useEffect, useCallback } from 'react';
 import dynamic from 'next/dynamic';
 import { AppShell } from '@/components/layout/AppShell';
 import { useToast } from '@/components/ui/Toast';
-import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { Pagination } from '@/components/ui/Pagination';
 import { SkeletonTable } from '@/components/ui/SkeletonTable';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { RefreshButton } from '@/components/ui/RefreshButton';
 import { ResponsiveSelect } from '@/components/ui/ResponsiveSelect';
 import { ExpandableMetaLine } from '@/components/ui/ExpandableMetaLine';
+import { ReasonPromptDialog } from '@/components/ui/ReasonPromptDialog';
+import { ItemImageField } from '@/components/ui/ItemImageField';
+import { useActiveUserRole } from '@/lib/active-user-client';
 import { invalidateDashboardSummaryCache } from '@/lib/dashboard-client';
 
 const ImportExcelModal = dynamic(
@@ -35,8 +37,16 @@ interface Inventory {
   repairStock: number;
   scrapStock: number;
   location: string;
+  rack?: string | null;
+  imageUpdatedAt?: string | null;
   condition: string;
   status: string;
+}
+
+function inventoryImageUrl(inv: { id: string; imageUpdatedAt?: string | null }): string | null {
+  return inv.imageUpdatedAt
+    ? `/api/inventories/${inv.id}/image?v=${encodeURIComponent(inv.imageUpdatedAt)}`
+    : null;
 }
 
 interface InventoryLoanItem {
@@ -63,7 +73,6 @@ function getInitialUrlSearch(): string {
 
 export default function MasterInventoryPage() {
   const { showToast } = useToast();
-  const { confirm } = useConfirm();
   const [inventories, setInventories] = useState<Inventory[]>([]);
   const [loading, setLoading] = useState(true);
   const [isFetching, setIsFetching] = useState(false);
@@ -104,8 +113,14 @@ export default function MasterInventoryPage() {
   const [formUnit, setFormUnit] = useState('UNIT');
   const [formStock, setFormStock] = useState('1');
   const [formLocation, setFormLocation] = useState('');
+  const [formRack, setFormRack] = useState('');
+  const [formImage, setFormImage] = useState<string | null | undefined>(undefined);
+  const [formStockNote, setFormStockNote] = useState('');
   const [formCondition, setFormCondition] = useState('BAIK');
   const [formSubmitting, setFormSubmitting] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; code: string } | null>(null);
+  const activeRole = useActiveUserRole();
+  const isSuperAdmin = activeRole === 'SUPER_ADMIN';
 
   useEffect(() => {
     const handleGlobalSearchEvent = (e: Event) => {
@@ -203,6 +218,9 @@ export default function MasterInventoryPage() {
     setFormUnit('UNIT');
     setFormStock('1');
     setFormLocation('');
+    setFormRack('');
+    setFormImage(undefined);
+    setFormStockNote('');
     setFormCondition('BAIK');
     setIsAddOpen(true);
   };
@@ -219,6 +237,9 @@ export default function MasterInventoryPage() {
     setFormUnit(inv.unit);
     setFormStock(String(inv.totalStock));
     setFormLocation(inv.location);
+    setFormRack(inv.rack || '');
+    setFormImage(undefined);
+    setFormStockNote('');
     setFormCondition(inv.condition);
     setIsAddOpen(true);
   };
@@ -257,7 +278,10 @@ export default function MasterInventoryPage() {
         unit: formUnit,
         totalStock: formTrackingType === 'INDIVIDUAL' ? 1 : parseInt(formStock, 10),
         location: formLocation,
+        rack: formRack,
         condition: formCondition,
+        stockNote: formStockNote,
+        ...(formImage !== undefined ? { imageData: formImage } : {}),
       };
 
       let res;
@@ -279,7 +303,10 @@ export default function MasterInventoryPage() {
       if (!res.ok) {
         showToast(json.error || 'Gagal menyimpan data inventaris.', 'error');
       } else {
-        showToast(editingInv ? 'Inventaris berhasil diperbarui!' : 'Inventaris baru berhasil ditambahkan!', 'success');
+        showToast(
+          json.message || (editingInv ? 'Inventaris berhasil diperbarui!' : 'Inventaris baru berhasil ditambahkan!'),
+          json.pendingApproval ? 'info' : 'success'
+        );
         invalidateDashboardSummaryCache();
         setIsAddOpen(false);
         fetchInventories();
@@ -291,27 +318,25 @@ export default function MasterInventoryPage() {
     }
   };
 
-  const handleDeleteInventory = async (id: string, code: string) => {
-    const ok = await confirm({
-      title: 'Konfirmasi Penonaktifan Inventaris',
-      message: `Konfirmasi penonaktifan / penghapusan master inventaris "${code}"? Data terkait unit ini tidak akan dapat dipinjamkan kembali.`,
-      confirmText: 'Nonaktifkan Inventaris',
-      cancelText: 'Batal',
-      type: 'danger',
-    });
-    if (!ok) return;
+  const handleDeleteInventory = (id: string, code: string) => {
+    setDeleteTarget({ id, code });
+  };
 
+  const submitDeleteInventory = async (reason: string) => {
+    if (!deleteTarget) return;
+    const { id } = deleteTarget;
     setIsDeleting(id);
     try {
-      const res = await fetch(`/api/inventories/${id}`, { method: 'DELETE' });
+      const res = await fetch(`/api/inventories/${id}?reason=${encodeURIComponent(reason)}`, { method: 'DELETE' });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         showToast(json.error || 'Gagal menghapus inventaris.', 'error');
       } else {
-        showToast(json.message || 'Inventaris berhasil diproses.', 'success');
+        showToast(json.message || 'Inventaris berhasil diproses.', json.pendingApproval ? 'info' : 'success');
         invalidateDashboardSummaryCache();
         fetchInventories();
       }
+      setDeleteTarget(null);
     } catch {
       showToast('Terjadi kesalahan saat menghapus.', 'error');
     } finally {
@@ -444,7 +469,9 @@ export default function MasterInventoryPage() {
                       </span>
                     </div>
                     <ExpandableMetaLine
-                      text={`${i.category?.name || '-'} · ${i.location}${i.serialNumber ? ` · SN ${i.serialNumber}` : ''}`}
+                      text={`${i.category?.name || '-'} · ${i.location}${i.rack ? ` · Rak ${i.rack}` : ''}${
+                        i.serialNumber ? ` · SN ${i.serialNumber}` : ''
+                      }`}
                     />
                   </div>
 
@@ -506,6 +533,7 @@ export default function MasterInventoryPage() {
                     <th className="py-2.5 px-3 text-center whitespace-nowrap">TERSEDIA</th>
                     <th className="py-2.5 px-3 text-center whitespace-nowrap">DIPINJAM</th>
                     <th className="py-2.5 px-3 whitespace-nowrap">LOKASI</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">RAK</th>
                     <th className="py-2.5 px-3 text-center whitespace-nowrap">KONDISI</th>
                     <th className="py-2.5 px-3 text-right whitespace-nowrap">AKSI</th>
                   </tr>
@@ -544,6 +572,9 @@ export default function MasterInventoryPage() {
                       </td>
                       <td className="py-2.5 px-3 text-slate-700 whitespace-nowrap">
                         {i.location}
+                      </td>
+                      <td className="py-2.5 px-3 text-slate-700 whitespace-nowrap">
+                        {i.rack || '-'}
                       </td>
                       <td className="py-2.5 px-3 text-center whitespace-nowrap font-medium text-[11px]">
                         {i.condition === 'BAIK' ? (
@@ -802,17 +833,77 @@ export default function MasterInventoryPage() {
                 </div>
               </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Lokasi / Area Penyimpanan *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={formLocation}
+                    onChange={(e) => setFormLocation(e.target.value)}
+                    placeholder="Contoh: Ruang QC atau Gudang Pusat"
+                    className="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5 focus:outline-none focus:border-[#1E40AF] focus:bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Informasi Rak</label>
+                  <input
+                    type="text"
+                    maxLength={120}
+                    value={formRack}
+                    onChange={(e) => setFormRack(e.target.value)}
+                    placeholder="Contoh: Lemari QC-01 / Rak 2"
+                    className="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5 focus:outline-none focus:border-[#1E40AF] focus:bg-white"
+                  />
+                </div>
+              </div>
+
+              {(() => {
+                const nextStock = formTrackingType === 'INDIVIDUAL' ? 1 : parseInt(formStock, 10);
+                const prevStock = editingInv?.totalStock ?? 0;
+                const changed = Number.isFinite(nextStock) && (!editingInv || nextStock !== prevStock);
+                if (!changed) return null;
+                const needsApproval = Boolean(editingInv) && nextStock < prevStock && !isSuperAdmin;
+                return (
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      {!editingInv
+                        ? 'Keterangan Barang Masuk (opsional)'
+                        : nextStock > prevStock
+                        ? `Keterangan Penambahan Stok ${prevStock} ke ${nextStock} (opsional)`
+                        : `Alasan Pengurangan Stok ${prevStock} ke ${nextStock}${needsApproval ? ' *' : ''}`}
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={500}
+                      required={needsApproval}
+                      value={formStockNote}
+                      onChange={(e) => setFormStockNote(e.target.value)}
+                      placeholder={
+                        nextStock >= prevStock || !editingInv
+                          ? 'Contoh: PO-2026-118 / Surat Jalan supplier'
+                          : 'Contoh: 1 unit rusak permanen, sudah dicek QC'
+                      }
+                      className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 focus:outline-none focus:border-[#1E40AF]"
+                    />
+                    {needsApproval && (
+                      <p className="mt-1 text-[11px] text-[#92400E]">
+                        Pengurangan stok oleh Admin dikirim sebagai pengajuan dan baru berlaku setelah disetujui Super Admin.
+                      </p>
+                    )}
+                  </div>
+                );
+              })()}
+
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Lokasi Penyimpanan *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={formLocation}
-                  onChange={(e) => setFormLocation(e.target.value)}
-                  placeholder="Contoh Lemari QC-01 atau Meja Dispatch"
-                  className="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5 focus:outline-none focus:border-[#1E40AF] focus:bg-white"
+                <label className="block font-semibold text-slate-700 mb-1">Foto Inventaris</label>
+                <ItemImageField
+                  existingUrl={editingInv ? inventoryImageUrl(editingInv) : null}
+                  value={formImage}
+                  onChange={setFormImage}
+                  onError={(msg) => showToast(msg, 'error')}
                 />
               </div>
 
@@ -868,10 +959,25 @@ export default function MasterInventoryPage() {
                   <p className="font-bold text-[#1E40AF] tabular-nums">{detailInv.availableStock} {detailInv.unit}</p>
                 </div>
                 <div>
-                  <span className="text-[10px] text-slate-500 uppercase font-semibold">Lokasi</span>
-                  <p className="font-bold text-slate-800">{detailInv.location}</p>
+                  <span className="text-[10px] text-slate-500 uppercase font-semibold">Lokasi / Rak</span>
+                  <p className="font-bold text-slate-800">
+                    {detailInv.location}
+                    {detailInv.rack ? ` · ${detailInv.rack}` : ''}
+                  </p>
                 </div>
               </div>
+
+              {inventoryImageUrl(detailInv) && (
+                <div>
+                  <span className="font-semibold text-slate-800">Foto Inventaris</span>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={inventoryImageUrl(detailInv) || ''}
+                    alt={`Foto ${detailInv.name}`}
+                    className="mt-1 max-h-56 w-auto rounded border border-slate-200 bg-white object-contain"
+                  />
+                </div>
+              )}
 
               {/* History Table */}
               <div>
@@ -944,6 +1050,22 @@ export default function MasterInventoryPage() {
           onSuccess={fetchInventories}
         />
       )}
+      <ReasonPromptDialog
+        key={deleteTarget?.id || 'none'}
+        isOpen={deleteTarget !== null}
+        title={isSuperAdmin ? 'Hapus / Nonaktifkan Inventaris' : 'Ajukan Penghapusan Inventaris'}
+        message={
+          isSuperAdmin
+            ? `Hapus master inventaris "${deleteTarget?.code || ''}"? Item yang memiliki histori akan dinonaktifkan.`
+            : `Penghapusan "${deleteTarget?.code || ''}" akan dikirim ke Super Admin dan baru dijalankan setelah disetujui.`
+        }
+        confirmText={isSuperAdmin ? 'Hapus Inventaris' : 'Kirim Pengajuan'}
+        reasonLabel="Alasan penghapusan"
+        reasonRequired={!isSuperAdmin}
+        submitting={isDeleting !== null}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={submitDeleteInventory}
+      />
     </AppShell>
   );
 }

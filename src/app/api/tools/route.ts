@@ -3,6 +3,8 @@ import { prisma } from '@/lib/prisma';
 import { requireActiveSession } from '@/lib/auth';
 import { generateToolUnitsTx } from '@/lib/tool-units';
 import { parsePaginationParams } from '@/lib/pagination';
+import { parseStockNote, recordStockMovementTx } from '@/lib/stock-ledger';
+import { parseItemImageInput } from '@/lib/item-image';
 
 const INT4_MAX = 2_147_483_647;
 const MAX_TOOL_UNITS_CREATE = 500;
@@ -40,6 +42,7 @@ export async function GET(request: Request) {
         { name: { contains: search, mode: 'insensitive' } },
         { specifications: { contains: search, mode: 'insensitive' } },
         { location: { contains: search, mode: 'insensitive' } },
+        { rack: { contains: search, mode: 'insensitive' } },
       ];
     }
 
@@ -50,6 +53,7 @@ export async function GET(request: Request) {
     const [tools, total] = await Promise.all([
       prisma.tool.findMany({
         where,
+        omit: { imageData: true },
         include: { category: { select: { id: true, name: true } } },
         orderBy: { code: 'asc' },
         skip,
@@ -94,7 +98,15 @@ export async function POST(request: Request) {
       price,
       maxLifeMinutes,
       lifeAlertPercent,
+      rack,
+      imageData,
+      stockNote,
     } = body;
+
+    const imageInput = parseItemImageInput(imageData);
+    if (imageInput.kind === 'invalid') {
+      return NextResponse.json({ error: imageInput.error }, { status: 400 });
+    }
 
     if (
       typeof code !== 'string' ||
@@ -192,9 +204,12 @@ export async function POST(request: Request) {
           repairStock: 0,
           scrapStock: 0,
           location: location.trim(),
+          rack: typeof rack === 'string' && rack.trim() ? rack.trim().slice(0, 120) : null,
+          ...(imageInput.kind === 'set' ? { imageData: imageInput.dataUrl, imageUpdatedAt: new Date() } : {}),
           condition: typeof condition === 'string' && condition.trim() ? condition.trim() : 'BAIK',
           status: 'AKTIF',
         },
+        omit: { imageData: true },
       });
 
       const generatedUnits = await generateToolUnitsTx(tx, {
@@ -203,6 +218,18 @@ export async function POST(request: Request) {
         maxLifeMinutes: parsedMaxLife,
         count: stock,
         status: 'TERSEDIA',
+      });
+
+      await recordStockMovementTx(tx, {
+        itemType: 'TOOL',
+        itemId: tool.id,
+        itemCode: tool.code,
+        itemName: tool.name,
+        source: 'MASTER_BARU',
+        stockBefore: 0,
+        stockAfter: stock,
+        notes: parseStockNote(stockNote),
+        actor: { id: session.id, name: session.name || 'Admin', role: session.role },
       });
 
       await tx.auditLog.create({

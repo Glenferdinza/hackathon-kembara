@@ -202,3 +202,32 @@
     page-break-after: always;
   }
 }
+
+/* Footer lembaga pendukung: marquee berjalan mulus (dua baris identik, geser -50%). */
+.partner-marquee {
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 6%, #000 94%, transparent);
+  mask-image: linear-gradient(to right, transparent, #000 6%, #000 94%, transparent);
+}
+.partner-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: partner-marquee-scroll 32s linear infinite;
+}
+.partner-marquee:hover .partner-marquee-track {
+  animation-play-state: paused;
+}
+.partner-marquee-row {
+  display: flex;
+  align-items: center;
+  gap: 3rem;
+  padding-right: 3rem;
+}
+@keyframes partner-marquee-scroll {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .partner-marquee-track { animation: none; flex-wrap: wrap; justify-content: center; width: 100%; }
+  .partner-marquee-row[aria-hidden='true'] { display: none; }
+}

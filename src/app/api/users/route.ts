@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireActiveSession } from '@/lib/auth';
 import bcrypt from 'bcryptjs';
+import { ACCOUNT_ROLE_LABEL, getAccountLimits, isQuotaFull } from '@/lib/system-limits';
 
 export async function GET(request: Request) {
   try {
@@ -50,7 +51,21 @@ export async function GET(request: Request) {
         returnsHandled: u._count.returns,
       }));
 
-    return NextResponse.json({ data: filtered });
+    const limits = getAccountLimits();
+    const activeCounts = await prisma.user.groupBy({
+      by: ['role'],
+      where: { status: 'AKTIF' },
+      _count: { _all: true },
+    });
+    const countOf = (r: string) => activeCounts.find((c) => c.role === r)?._count._all ?? 0;
+    const quota = (['SUPER_ADMIN', 'ADMIN', 'OPERATOR'] as const).map((r) => ({
+      role: r,
+      label: ACCOUNT_ROLE_LABEL[r],
+      active: countOf(r),
+      limit: limits[r],
+    }));
+
+    return NextResponse.json({ data: filtered, quota });
   } catch (err) {
     console.error('[api/users GET]', err);
     return NextResponse.json(
@@ -109,6 +124,19 @@ export async function POST(request: Request) {
     const validRoles = ['SUPER_ADMIN', 'ADMIN'];
     const targetRole = validRoles.includes(role) ? role : 'ADMIN';
     const targetStatus = status === 'NONAKTIF' ? 'NONAKTIF' : 'AKTIF';
+
+    if (targetStatus === 'AKTIF') {
+      const limit = getAccountLimits()[targetRole as 'SUPER_ADMIN' | 'ADMIN'];
+      const activeCount = await prisma.user.count({ where: { role: targetRole, status: 'AKTIF' } });
+      if (isQuotaFull(limit, activeCount)) {
+        return NextResponse.json(
+          {
+            error: `Kuota akun ${ACCOUNT_ROLE_LABEL[targetRole as 'SUPER_ADMIN' | 'ADMIN']} aktif sudah penuh (${activeCount}/${limit}). Nonaktifkan akun lain atau buat akun berstatus NONAKTIF.`,
+          },
+          { status: 400 }
+        );
+      }
+    }
 
     const salt = await bcrypt.genSalt(10);
     const passwordHash = await bcrypt.hash(password, salt);
