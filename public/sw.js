@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ypti-erp-shell-v3';
+const CACHE_NAME = 'ypti-erp-shell-v4';
 const SHELL_ASSETS = [
   '/icon-192.png',
   '/icon-512.png',

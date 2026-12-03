@@ -351,75 +351,77 @@ export function StorageLocationPicker({
         </div>
       )}
 
-      {slots.length > 0 ? (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-              1. Ruang
-            </label>
-            <select
-              value={effectiveRoom}
-              disabled={loading}
-              onChange={(e) => handleRoomChange(e.target.value)}
-              className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 text-xs text-slate-900 focus:outline-none focus:border-[#1E40AF]"
-            >
-              <option value="">-- Pilih Ruang --</option>
-              {rooms.map((rm) => (
-                <option key={rm} value={rm}>
-                  {rm}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-              2. Lokasi Induk / Lemari
-            </label>
-            <select
-              value={effectiveCabinet}
-              disabled={loading || !effectiveRoom}
-              onChange={(e) => handleCabinetChange(e.target.value)}
-              className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 text-xs text-slate-900 disabled:bg-slate-100 focus:outline-none focus:border-[#1E40AF]"
-            >
-              <option value="">
-                {effectiveRoom ? '-- Pilih Induk / Lemari --' : 'Pilih Ruang dulu'}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <div>
+          <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+            1. Ruang
+          </label>
+          <select
+            value={effectiveRoom}
+            disabled={loading}
+            onChange={(e) => handleRoomChange(e.target.value)}
+            className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 text-xs text-slate-900 focus:outline-none focus:border-[#1E40AF]"
+          >
+            <option value="">
+              {loading ? 'Memuat ruang...' : rooms.length > 0 ? '-- Pilih Ruang --' : '-- Belum ada ruang --'}
+            </option>
+            {rooms.map((rm) => (
+              <option key={rm} value={rm}>
+                {rm}
               </option>
-              {cabinets.map((cab) => (
-                <option key={cab} value={cab}>
-                  {cab}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-              3. Rak / Laci Kosong
-            </label>
-            <select
-              value={storageSlotId || ''}
-              disabled={loading || !effectiveCabinet || cabinetFull}
-              onChange={(e) => handleRackSlotSelect(e.target.value)}
-              className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 text-xs text-slate-900 disabled:bg-slate-100 focus:outline-none focus:border-[#1E40AF]"
-            >
-              <option value="">
-                {cabinetFull
-                  ? 'Semua slot di lemari ini penuh'
-                  : effectiveCabinet
-                  ? `-- Pilih Rak Kosong (${racks.length}) --`
-                  : 'Pilih Lemari dulu'}
-              </option>
-              {racks.map((sl) => (
-                <option key={sl.id} value={sl.id}>
-                  {sl.rack}
-                  {sl.slotZone === 'REGRIND' ? ' [Regrind/Koin]' : ''}
-                </option>
-              ))}
-            </select>
-          </div>
+            ))}
+          </select>
         </div>
-      ) : !loading ? (
+
+        <div>
+          <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+            2. Lokasi Induk / Lemari
+          </label>
+          <select
+            value={effectiveCabinet}
+            disabled={loading || !effectiveRoom}
+            onChange={(e) => handleCabinetChange(e.target.value)}
+            className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 text-xs text-slate-900 disabled:bg-slate-100 focus:outline-none focus:border-[#1E40AF]"
+          >
+            <option value="">
+              {effectiveRoom ? '-- Pilih Induk / Lemari --' : 'Pilih Ruang dulu'}
+            </option>
+            {cabinets.map((cab) => (
+              <option key={cab} value={cab}>
+                {cab}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+            3. Rak / Laci Kosong
+          </label>
+          <select
+            value={storageSlotId || ''}
+            disabled={loading || !effectiveCabinet || cabinetFull}
+            onChange={(e) => handleRackSlotSelect(e.target.value)}
+            className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 text-xs text-slate-900 disabled:bg-slate-100 focus:outline-none focus:border-[#1E40AF]"
+          >
+            <option value="">
+              {cabinetFull
+                ? 'Semua slot di lemari ini penuh'
+                : effectiveCabinet
+                ? `-- Pilih Rak Kosong (${racks.length}) --`
+                : 'Pilih Lemari dulu'}
+            </option>
+            {racks.map((sl) => (
+              <option key={sl.id} value={sl.id}>
+                {sl.rack}
+                {sl.slotZone === 'REGRIND' ? ' [Regrind/Koin]' : ''}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {!loading && slots.length === 0 && (
         <div className="p-2.5 bg-slate-50 border border-slate-200 rounded text-[11px] text-slate-600">
           Belum ada folder lokasi terdaftar. Klik <strong>+ Slot Rak Baru</strong> atau buka menu{' '}
           <Link href="/locations" className="text-[#1E40AF] font-semibold underline">
@@ -427,7 +429,7 @@ export function StorageLocationPicker({
           </Link>{' '}
           untuk membuat Ruang, Lemari, dan Rak.
         </div>
-      ) : null}
+      )}
 
       {occupiedCount > 0 && (
         <div className="text-[11px] text-slate-600 flex items-center gap-1.5">
