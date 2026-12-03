@@ -1,9 +1,10 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useMemo, useRef, Suspense } from 'react';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
-import { ScanBarcode } from 'lucide-react';
+import { Nfc, ScanBarcode } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
 import { useToast } from '@/components/ui/Toast';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
@@ -15,6 +16,8 @@ import { ResponsiveSelect } from '@/components/ui/ResponsiveSelect';
 import { ModalDialog } from '@/components/ui/ModalDialog';
 import { UsageTimeWindowInput } from '@/components/ui/UsageTimeWindowInput';
 import { useBarcodeScanner } from '@/hooks/useBarcodeScanner';
+import { useRfidStation } from '@/hooks/useRfidStation';
+import { normalizeRfidUid, type RfidDeviceMessage } from '@/lib/rfid';
 import { invalidateDashboardSummaryCache } from '@/lib/dashboard-client';
 import { isUserBarcode, parseUserBarcodeNik } from '@/lib/user-barcode';
 
@@ -51,6 +54,7 @@ interface ActiveLoanItem {
     id: string;
     unitCode: string;
     supplierCode?: string | null;
+    rfidUid?: string | null;
     remainingLifeMinutes: number;
     stockStage?: string;
     currentLocationLabel?: string | null;
@@ -437,53 +441,98 @@ function ReturnsContent() {
     };
   }, [initialTab, loadAllData, showToast]);
 
-  const handleScanReturnCode = (rawCode: string) => {
-    const code = rawCode.trim().toUpperCase();
-    if (!code) return;
+  const rfidStationSendRef = useRef<((msg: RfidDeviceMessage) => Promise<boolean>) | null>(null);
 
-    const matchedTx = activeLoans.find((l) => l.transactionNumber.toUpperCase() === code);
-    if (matchedTx) {
-      handleOpenReturnModal(matchedTx);
-      setSearch('');
-      showToast(`Transaksi ${matchedTx.transactionNumber} ditemukan.`, 'success');
-      return;
-    }
+  const handleScanReturnCode = useCallback(
+    (rawCode: string, fromStationUid?: string) => {
+      const code = rawCode.trim().toUpperCase();
+      const normalizedUid = normalizeRfidUid(rawCode);
+      if (!code) return;
 
-    const matchedUnitTx = activeLoans.find((l) =>
-      (l.items || []).some(
-        (it) =>
-          it.quantity - it.returnedQuantity > 0 &&
-          (it.toolUnit?.unitCode?.toUpperCase() === code ||
-            it.toolUnit?.supplierCode?.toUpperCase() === code)
-      )
-    );
-    if (matchedUnitTx) {
-      handleOpenReturnModal(matchedUnitTx);
-      setSearch('');
-      showToast(`Unit barcode ${code} ditemukan pada transaksi ${matchedUnitTx.transactionNumber}.`, 'success');
-      return;
-    }
+      const matchedTx = activeLoans.find((l) => l.transactionNumber.toUpperCase() === code);
+      if (matchedTx) {
+        handleOpenReturnModal(matchedTx);
+        setSearch('');
+        showToast(`Transaksi ${matchedTx.transactionNumber} ditemukan.`, 'success');
+        return;
+      }
 
-    const matchedEmp = activeLoans.find(
-      (l) =>
-        l.employee?.nik?.toUpperCase() === code ||
-        l.employee?.employeeCode?.toUpperCase() === code ||
+      const matchedUnitTx = activeLoans.find((l) =>
         (l.items || []).some(
           (it) =>
             it.quantity - it.returnedQuantity > 0 &&
-            (it.currentHolder?.nik?.toUpperCase() === code ||
-              it.currentHolder?.employeeCode?.toUpperCase() === code)
+            (it.toolUnit?.unitCode?.toUpperCase() === code ||
+              it.toolUnit?.supplierCode?.toUpperCase() === code ||
+              (normalizedUid && it.toolUnit?.rfidUid === normalizedUid))
         )
-    );
-    if (matchedEmp) {
-      handleOpenReturnModal(matchedEmp);
-      setSearch('');
-      showToast(`Transaksi untuk NIK ${code} ditemukan.`, 'success');
-      return;
-    }
+      );
+      if (matchedUnitTx) {
+        handleOpenReturnModal(matchedUnitTx);
+        setSearch('');
+        const matchedItem = (matchedUnitTx.items || []).find(
+          (it) =>
+            it.toolUnit?.unitCode?.toUpperCase() === code ||
+            (normalizedUid && it.toolUnit?.rfidUid === normalizedUid)
+        );
+        const unitLabel = matchedItem?.toolUnit?.unitCode || code;
+        showToast(
+          `Unit ${unitLabel} ditemukan pada transaksi ${matchedUnitTx.transactionNumber}.`,
+          'success'
+        );
+        if (fromStationUid && rfidStationSendRef.current) {
+          void rfidStationSendRef.current({
+            uid: fromStationUid,
+            ok: true,
+            tool: unitLabel,
+            msg: 'Buka Form Kembali',
+          });
+        }
+        return;
+      }
 
-    showToast(`Tidak ada pinjaman aktif untuk kode "${code}".`, 'error');
-  };
+      const matchedEmp = activeLoans.find(
+        (l) =>
+          l.employee?.nik?.toUpperCase() === code ||
+          l.employee?.employeeCode?.toUpperCase() === code ||
+          (l.items || []).some(
+            (it) =>
+              it.quantity - it.returnedQuantity > 0 &&
+              (it.currentHolder?.nik?.toUpperCase() === code ||
+                it.currentHolder?.employeeCode?.toUpperCase() === code)
+          )
+      );
+      if (matchedEmp) {
+        handleOpenReturnModal(matchedEmp);
+        setSearch('');
+        showToast(`Transaksi untuk NIK ${code} ditemukan.`, 'success');
+        return;
+      }
+
+      showToast(`Tidak ada pinjaman aktif untuk tag/kode "${code}".`, 'error');
+      if (fromStationUid && rfidStationSendRef.current) {
+        void rfidStationSendRef.current({
+          uid: fromStationUid,
+          ok: false,
+          tool: code,
+          msg: 'Tdk ada pinjaman',
+        });
+      }
+    },
+    [activeLoans, handleOpenReturnModal, showToast]
+  );
+
+  const handleScanReturnRef = useRef(handleScanReturnCode);
+  useEffect(() => {
+    handleScanReturnRef.current = handleScanReturnCode;
+  }, [handleScanReturnCode]);
+
+  const rfidStation = useRfidStation((ev) => {
+    handleScanReturnRef.current(ev.uid, ev.uid);
+  });
+
+  useEffect(() => {
+    rfidStationSendRef.current = rfidStation.send;
+  }, [rfidStation.send]);
 
   useBarcodeScanner({
     enabled:
@@ -745,7 +794,7 @@ function ReturnsContent() {
   const handleCancelActiveLoan = async (loan: ActiveLoan) => {
     const ok = await confirm({
       title: `Batalkan Peminjaman ${loan.transactionNumber}`,
-      message: `Batalkan seluruh transaksi peminjaman milik ${loan.employee?.name}? Stok dan barcode unit akan dikembalikan ke status TERSEDIA.`,
+      message: `Batalkan seluruh transaksi peminjaman milik ${loan.employee?.name}? Stok dan status RFID/kode unit akan dikembalikan ke status TERSEDIA.`,
       confirmText: 'Ya, Batalkan Pinjaman',
       cancelText: 'Tutup',
       type: 'danger',
@@ -864,6 +913,7 @@ function ReturnsContent() {
 
   const filteredLoans = useMemo(() => {
     const q = search.toLowerCase();
+    const normalizedUid = normalizeRfidUid(search);
     return activeLoans.filter((l) => (
       l.transactionNumber.toLowerCase().includes(q) ||
       l.employee?.name.toLowerCase().includes(q) ||
@@ -873,6 +923,7 @@ function ReturnsContent() {
         (it) =>
           it.toolUnit?.unitCode?.toLowerCase().includes(q) ||
           it.toolUnit?.supplierCode?.toLowerCase().includes(q) ||
+          (normalizedUid && it.toolUnit?.rfidUid === normalizedUid) ||
           it.currentHolder?.name?.toLowerCase().includes(q) ||
           it.currentHolder?.nik?.toLowerCase().includes(q) ||
           it.currentHolder?.employeeCode?.toLowerCase().includes(q)
@@ -908,15 +959,26 @@ function ReturnsContent() {
               Pengembalian, Verifikasi Fisik &amp; Koreksi Admin
             </h1>
             <span className="text-xs font-semibold text-[#1E40AF]">
-              Scanner USB Otomatis Aktif
+              {rfidStation.device?.online
+                ? `Stasiun RFID Online (${rfidStation.device.deviceId})`
+                : 'Tap RFID & Pembaca USB Aktif'}
             </span>
           </div>
           <p className="text-xs text-slate-600">
-            Verifikasi pengembalian operator, catat jam pakai riil, serta koreksi kesalahan input pinjaman, pengembalian, atau oper shift.
+            Tap tag RFID unit di ESP32, verifikasi pengembalian operator, catat durasi pakai, tujuan rak asal vs area regrind, serta koreksi admin.
           </p>
         </div>
 
-        <RefreshButton onRefresh={fetchAllData} loading={loading} />
+        <div className="flex items-center gap-2 shrink-0">
+          <Link
+            href="/rfid"
+            className="min-h-[36px] px-3 py-1.5 text-xs font-semibold text-[#1E40AF] bg-white border border-slate-300 hover:bg-slate-50 rounded-md inline-flex items-center gap-1.5"
+          >
+            <Nfc className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Stasiun RFID</span>
+          </Link>
+          <RefreshButton onRefresh={fetchAllData} loading={loading} />
+        </div>
       </div>
 
       {/* Tabs Operasional & Koreksi Admin */}
@@ -1063,7 +1125,7 @@ function ReturnsContent() {
                     setSearch(e.target.value);
                     setReturnPage(1);
                   }}
-                  placeholder="Scan barcode unit, no. transaksi, nama peminjam, atau NIK..."
+                  placeholder="Tap tag RFID, kode unit, no. transaksi, nama peminjam, atau NIK..."
                   className="w-full bg-white border border-slate-300 rounded px-3 py-1.5 text-xs text-slate-800 placeholder:text-slate-500 focus:outline-none focus:border-[#1E40AF]"
                 />
                 {filteredLoans.length === 1 && search.trim() !== '' && (
@@ -1079,10 +1141,10 @@ function ReturnsContent() {
               <button
                 type="button"
                 onClick={() => setIsScannerOpen(true)}
-                className="px-3 py-1.5 text-xs font-semibold text-[#1E40AF] bg-white border border-[#1E40AF] hover:bg-blue-50 rounded transition-colors flex items-center justify-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap"
+                className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded transition-colors flex items-center justify-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap"
               >
                 <ScanBarcode className="w-3.5 h-3.5" />
-                <span>Kamera Barcode</span>
+                <span>Cadangan Kamera</span>
               </button>
             </div>
             <span className="text-xs text-slate-600 font-medium tabular-nums">
@@ -2192,7 +2254,7 @@ function ReturnsContent() {
                   required
                   value={editLoanReason}
                   onChange={(e) => setEditLoanReason(e.target.value)}
-                  placeholder="Contoh: Salah pilih peminjam atau tukar barcode unit"
+                  placeholder="Contoh: Salah pilih peminjam atau tukar unit tool"
                   className="w-full bg-white border border-slate-300 rounded px-3 py-2"
                 />
               </div>
@@ -2318,7 +2380,7 @@ function ReturnsContent() {
             setIsScannerOpen(false);
             handleScanReturnCode(code);
           }}
-          title="Pindai Barcode Unit Pengembalian"
+          title="Pindai Kode Unit Pengembalian (Cadangan Kamera)"
           defaultMode="CAMERA"
         />
       )}

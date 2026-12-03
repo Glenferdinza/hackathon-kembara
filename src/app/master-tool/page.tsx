@@ -1081,7 +1081,7 @@ export default function MasterToolPage() {
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className={`grid grid-cols-1 ${editingTool ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-3`}>
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
                     Satuan *
@@ -1108,20 +1108,22 @@ export default function MasterToolPage() {
                   />
                 </div>
 
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Kondisi
-                  </label>
-                  <select
-                    value={formCondition}
-                    onChange={(e) => setFormCondition(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5 focus:outline-none focus:border-[#1E40AF]"
-                  >
-                    <option value="BAIK">BAIK</option>
-                    <option value="PERAWATAN">PERAWATAN</option>
-                    <option value="RUSAK">RUSAK</option>
-                  </select>
-                </div>
+                {editingTool && (
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      Kondisi Saat Ini
+                    </label>
+                    <select
+                      value={formCondition}
+                      onChange={(e) => setFormCondition(e.target.value)}
+                      className="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5 focus:outline-none focus:border-[#1E40AF]"
+                    >
+                      <option value="BAIK">BAIK</option>
+                      <option value="PERAWATAN">PERAWATAN</option>
+                      <option value="RUSAK">RUSAK</option>
+                    </select>
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -1803,7 +1805,7 @@ export default function MasterToolPage() {
           <form onSubmit={handleSaveUnitEdit} className="p-4 sm:p-5 space-y-3.5 text-xs">
             <div>
               <label className="block font-semibold text-slate-700 mb-1">
-                Kode Barcode Unit *
+                Kode Unit (RFID / Label) *
               </label>
               <input
                 type="text"

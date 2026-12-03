@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
 import { nextSequentialDocNumberTx } from '@/lib/doc-number';
 import { recordStockMovementTx } from '@/lib/stock-ledger';
+import { normalizeRfidUid } from '@/lib/rfid';
 
 export async function GET(request: Request) {
   try {
@@ -30,6 +31,7 @@ export async function GET(request: Request) {
     const where: Record<string, unknown> = {};
 
     if (search) {
+      const normalizedUid = normalizeRfidUid(search);
       where.OR = [
         { transactionNumber: { contains: search, mode: 'insensitive' } },
         { employee: { name: { contains: search, mode: 'insensitive' } } },
@@ -37,6 +39,9 @@ export async function GET(request: Request) {
         { employee: { employeeCode: { contains: search, mode: 'insensitive' } } },
         { purpose: { contains: search, mode: 'insensitive' } },
         { items: { some: { toolUnit: { unitCode: { contains: search.toUpperCase(), mode: 'insensitive' } } } } },
+        ...(normalizedUid
+          ? [{ items: { some: { toolUnit: { rfidUid: normalizedUid } } } }]
+          : []),
         { items: { some: { currentHolder: { name: { contains: search, mode: 'insensitive' } } } } },
         { items: { some: { currentHolder: { employeeCode: { contains: search, mode: 'insensitive' } } } } },
       ];

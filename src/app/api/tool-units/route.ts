@@ -4,6 +4,7 @@ import { requireActiveSession } from '@/lib/auth';
 import { recordStockMovementTx } from '@/lib/stock-ledger';
 import { backfillToolUnitsIfEmptyTx, generateToolUnitsTx } from '@/lib/tool-units';
 import { getReservedUserBarcodeError } from '@/lib/user-barcode';
+import { normalizeRfidUid } from '@/lib/rfid';
 
 const INT4_MAX = 2_147_483_647;
 
@@ -33,9 +34,14 @@ export async function GET(request: Request) {
 
     if (code) {
       const cleanCode = code.trim().toUpperCase();
+      const normalizedUid = normalizeRfidUid(code);
       const unit = await prisma.toolUnit.findFirst({
         where: {
-          OR: [{ unitCode: cleanCode }, { supplierCode: cleanCode }],
+          OR: [
+            { unitCode: cleanCode },
+            { supplierCode: cleanCode },
+            ...(normalizedUid ? [{ rfidUid: normalizedUid }] : []),
+          ],
         },
         include: {
           tool: { include: { category: true } },
@@ -97,7 +103,7 @@ export async function GET(request: Request) {
 
       if (!unit) {
         return NextResponse.json(
-          { error: `Kode unit barcode "${cleanCode}" tidak ditemukan di database.` },
+          { error: `Tag RFID atau kode unit "${cleanCode}" tidak ditemukan di database.` },
           { status: 404 }
         );
       }

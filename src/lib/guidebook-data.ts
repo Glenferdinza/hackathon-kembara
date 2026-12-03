@@ -431,16 +431,16 @@ export const GUIDEBOOK_CHAPTERS: GuideChapter[] = [
       {
         id: 'sec-3-7',
         code: '3.7',
-        title: 'Cek Barcode dan Umur Tool',
+        title: 'Cek RFID dan Umur Tool',
         actionLink: '/scan-tool',
-        actionLabel: 'Buka Cek Barcode',
+        actionLabel: 'Buka Cek RFID',
         blocks: [
           {
             type: 'list',
             ordered: true,
             items: [
-              'Buka menu Cek Barcode & Umur Tool lalu tembak stiker unit dengan scanner USB, pindai dengan kamera, atau ketik kode unit.',
-              'Layar menampilkan sisa umur pakai (atau akumulasi minus jika default 0), harga, lokasi rak, pemegang aktif saat ini, dan log pemakaian.',
+              'Buka menu Cek RFID & Umur Tool lalu tap tag RFID unit di pembaca ESP32, input UID RFID (mis. A3 4F 2B 11), atau ketik kode unit.',
+              'Layar menampilkan sisa umur pakai (atau akumulasi minus jika default 0), status stok (Baru/Bekas/Regrind), harga, lokasi rak, pemegang aktif saat ini, dan log pemakaian.',
               'Untuk unit berstatus PERLU_ASAH atau RUSAK, klik Selesai Asah & Reset Umur Pakai setelah servis selesai agar unit kembali berstatus TERSEDIA.',
             ],
           },
@@ -458,7 +458,7 @@ export const GUIDEBOOK_CHAPTERS: GuideChapter[] = [
             ordered: true,
             items: [
               'Periksa request masuk berstatus MENUNGGU_ADMIN dari Portal Operator.',
-              'Klik Scan Barcode & Siapkan, lalu pindai kode barcode setiap unit tool sesuai jumlah diminta. (Untuk item Habis Pakai / Inventaris tanpa unit barcode, cukup verifikasi stok tersedia.)',
+              'Klik Tap RFID & Siapkan, lalu tap tag RFID atau pilih unit tool sesuai jumlah diminta. (Untuk item Habis Pakai / Inventaris tanpa tag unit, cukup verifikasi stok tersedia.)',
               'Konfirmasi penyiapan agar status berubah menjadi Siap Diambil. Operator wajib mengecek fisik dan menekan Terima Barang di HP-nya sebelum pinjaman aktif.',
             ],
           },
@@ -467,7 +467,7 @@ export const GUIDEBOOK_CHAPTERS: GuideChapter[] = [
       {
         id: 'sec-3-9',
         code: '3.9',
-        title: 'Peminjaman Langsung di Loket',
+        title: 'Peminjaman Langsung di Loket (RFID)',
         actionLink: '/loans',
         actionLabel: 'Buka Peminjaman Loket',
         blocks: [
@@ -475,8 +475,8 @@ export const GUIDEBOOK_CHAPTERS: GuideChapter[] = [
             type: 'list',
             ordered: true,
             items: [
-              'Pilih peminjam dengan mencari nama/NIK atau menembak Barcode Kartu Karyawan (USR-). Sistem tidak pernah memilih peminjam secara otomatis untuk mencegah salah catat.',
-              'Klik Lanjut Pilih Alat, pilih Tool (berumur pakai atau habis pakai) maupun Inventaris, tentukan jumlah dan unit spesifik bila diperlukan.',
+              'Pilih peminjam dengan mencari nama/NIK atau memindai Kartu Karyawan (USR-). Sistem tidak pernah memilih peminjam secara otomatis untuk mencegah salah catat.',
+              'Klik Lanjut Pilih Alat, lalu langsung tap tag RFID unit alat pada pembaca ESP32 / kolom Tap Tag RFID (atau pilih manual dari katalog) untuk memasukkan unit spesifik ke daftar pinjaman.',
               'Tentukan batas tenggat waktu pengembalian dan catatan keperluan, lalu klik Simpan Transaksi.',
               'Untuk item berjenis Habis Pakai, stok otomatis terpotong dan item langsung tercatat selesai tanpa menunggu pengembalian.',
             ],
@@ -486,7 +486,7 @@ export const GUIDEBOOK_CHAPTERS: GuideChapter[] = [
       {
         id: 'sec-3-10',
         code: '3.10',
-        title: 'Pengembalian dan Koreksi',
+        title: 'Pengembalian (RFID) dan Koreksi',
         actionLink: '/returns',
         actionLabel: 'Buka Pengembalian',
         blocks: [
@@ -498,7 +498,7 @@ export const GUIDEBOOK_CHAPTERS: GuideChapter[] = [
             type: 'list',
             ordered: true,
             items: [
-              'Pada tab Verifikasi Pengembalian, klik Verifikasi Pengembalian dari antrean Operator atau pindai unit/NIK pada transaksi aktif.',
+              'Pada tab Verifikasi Pengembalian, langsung tap tag RFID unit di ESP32 (atau ketik UID RFID / kode unit / NIK / pilih dari antrean Operator) untuk membuka modal Verifikasi Pengembalian Fisik.',
               'Periksa fisik barang lalu isi Durasi Pemakaian dalam satuan MENIT (tanpa jam mulai/selesai dan tanpa detik) atau centang Belum sempat dipakai (0 menit). Form tidak dapat disimpan jika durasi kosong.',
               'Pilih kondisi fisik: Baik, Perlu Asah, Rusak, atau Hilang. Hanya barang berkondisi Baik yang langsung kembali ke stok tersedia.',
               'Pilih Tujuan Lokasi Pengembalian untuk memisahkan stok saat Stock Opname: kembali ke Rak Asal Tool Room (status Stok Baru jika belum dipakai, atau Bekas Pakai di rak asal) atau dipindahkan ke Area Bekas / Regrind (Sistem Koin).',

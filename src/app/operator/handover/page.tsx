@@ -546,7 +546,7 @@ export default function OperatorHandoverPage() {
                   <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-heading font-bold">
                     <tr>
                       <th className="py-2.5 px-3">NO. SERAH TERIMA</th>
-                      <th className="py-2.5 px-3">BARANG / BARCODE UNIT</th>
+                      <th className="py-2.5 px-3">BARANG / UNIT TOOL</th>
                       <th className="py-2.5 px-3">DARI &rarr; KEPADA</th>
                       <th className="py-2.5 px-3">WAKTU PEMAKAIAN</th>
                       <th className="py-2.5 px-3 text-center">STATUS</th>

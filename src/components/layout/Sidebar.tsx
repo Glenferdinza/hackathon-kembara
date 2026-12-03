@@ -17,7 +17,6 @@ import {
   Package,
   PackageCheck,
   RotateCcw,
-  ScanBarcode,
   ShieldAlert,
   UserCog,
   Users,
@@ -93,9 +92,9 @@ export function Sidebar({
           allowedRoles: ['SUPER_ADMIN', 'ADMIN'],
         },
         {
-          label: 'Cek Barcode & Umur Tool',
+          label: 'Cek RFID & Umur Tool',
           href: '/scan-tool',
-          icon: ScanBarcode,
+          icon: Nfc,
           allowedRoles: ['SUPER_ADMIN', 'ADMIN'],
         },
         {

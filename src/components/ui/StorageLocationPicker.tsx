@@ -2,7 +2,8 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { ExternalLink, Folder, FolderOpen, MapPin, Plus, Unlink } from 'lucide-react';
+import { Check, ChevronRight, Folder, FolderOpen, MoreHorizontal, Plus, Search, Unlink } from 'lucide-react';
+import { ModalDialog } from '@/components/ui/ModalDialog';
 
 export interface StorageSlotOption {
   id: string;
@@ -70,7 +71,11 @@ export function StorageLocationPicker({
   const [loading, setLoading] = useState(true);
   const [selectedRoom, setSelectedRoom] = useState('');
   const [selectedCabinet, setSelectedCabinet] = useState('');
-  const [showManualInput, setShowManualInput] = useState(false);
+  const [isBrowseOpen, setIsBrowseOpen] = useState(false);
+  const [browseSearch, setBrowseSearch] = useState('');
+  const [browseRoom, setBrowseRoom] = useState('');
+  const [browseCabinet, setBrowseCabinet] = useState('');
+  const [showOccupiedInBrowse, setShowOccupiedInBrowse] = useState(false);
 
   // Inline create slot state
   const [showCreateSlot, setShowCreateSlot] = useState(false);
@@ -253,14 +258,168 @@ export function StorageLocationPicker({
   const occupiedCount = slots.filter((s) => s.isOccupied && s.id !== storageSlotId).length;
   const cabinetFull = Boolean(effectiveRoom && effectiveCabinet && totalRacksInCabinet > 0 && racks.length === 0);
 
+  const openBrowseModal = () => {
+    const startRoom = effectiveRoom || rooms[0] || '';
+    const cabsForStartRoom = Array.from(
+      new Set(slots.filter((s) => s.room === startRoom).map((s) => s.cabinet))
+    ).sort((a, b) => a.localeCompare(b));
+    const startCab =
+      effectiveCabinet && cabsForStartRoom.includes(effectiveCabinet)
+        ? effectiveCabinet
+        : cabsForStartRoom[0] || '';
+    setBrowseRoom(startRoom);
+    setBrowseCabinet(startCab);
+    setBrowseSearch('');
+    setIsBrowseOpen(true);
+  };
+
+  const handleSelectSlotFromBrowse = (slot: StorageSlotOption) => {
+    if (slot.isOccupied && slot.id !== storageSlotId) return;
+    setSelectedRoom(slot.room);
+    setSelectedCabinet(slot.cabinet);
+    onChange({
+      storageSlotId: slot.id,
+      location: `${slot.room} / ${slot.cabinet}`,
+      rack: slot.rack,
+    });
+    setIsBrowseOpen(false);
+  };
+
+  const roomStatsMap = useMemo(() => {
+    const map = new Map<string, { total: number; empty: number }>();
+    for (const s of slots) {
+      const prev = map.get(s.room) || { total: 0, empty: 0 };
+      prev.total += 1;
+      if (!s.isOccupied || s.id === storageSlotId) prev.empty += 1;
+      map.set(s.room, prev);
+    }
+    return map;
+  }, [slots, storageSlotId]);
+
+  const browseCabinets = useMemo(() => {
+    if (!browseRoom) return [];
+    const map = new Map<string, { total: number; empty: number }>();
+    for (const s of slots) {
+      if (s.room !== browseRoom) continue;
+      const prev = map.get(s.cabinet) || { total: 0, empty: 0 };
+      prev.total += 1;
+      if (!s.isOccupied || s.id === storageSlotId) prev.empty += 1;
+      map.set(s.cabinet, prev);
+    }
+    return Array.from(map.entries())
+      .map(([cabinet, stats]) => ({ cabinet, ...stats }))
+      .sort((a, b) => a.cabinet.localeCompare(b.cabinet));
+  }, [slots, browseRoom, storageSlotId]);
+
+  const browseRacks = useMemo(() => {
+    if (!browseRoom || !browseCabinet) return [];
+    return slots
+      .filter((s) => {
+        if (s.room !== browseRoom || s.cabinet !== browseCabinet) return false;
+        if (!showOccupiedInBrowse && s.isOccupied && s.id !== storageSlotId) return false;
+        return true;
+      })
+      .sort((a, b) => a.rack.localeCompare(b.rack));
+  }, [slots, browseRoom, browseCabinet, showOccupiedInBrowse, storageSlotId]);
+
+  const browseSearchMatches = useMemo(() => {
+    const q = browseSearch.trim().toLowerCase();
+    if (!q) return [];
+    return slots
+      .filter((s) => {
+        if (!showOccupiedInBrowse && s.isOccupied && s.id !== storageSlotId) return false;
+        return (
+          s.room.toLowerCase().includes(q) ||
+          s.cabinet.toLowerCase().includes(q) ||
+          s.rack.toLowerCase().includes(q) ||
+          (s.notes || '').toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) =>
+        `${a.room}/${a.cabinet}/${a.rack}`.localeCompare(`${b.room}/${b.cabinet}/${b.rack}`)
+      )
+      .slice(0, 40);
+  }, [slots, browseSearch, showOccupiedInBrowse, storageSlotId]);
+
   return (
     <div className="space-y-2.5 pt-2 border-t border-slate-100">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
-          <FolderOpen className="w-3.5 h-3.5 text-[#1E40AF]" aria-hidden="true" />
-          <span>Browse Lokasi Penyimpanan (Ruang &rarr; Lemari &rarr; Rak Kosong)</span>
+      {/* Baris Utama Lokasi + Tombol Titik 3 Horizontal (...) Browse Folder */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label className="block font-semibold text-slate-700 mb-1">
+            Lokasi / Area Penyimpanan *
+          </label>
+          <div className="flex items-stretch border border-slate-300 rounded bg-white focus-within:border-[#1E40AF] overflow-hidden">
+            <input
+              type="text"
+              required
+              value={location}
+              onChange={(e) =>
+                onChange({
+                  storageSlotId: null,
+                  location: e.target.value,
+                  rack,
+                })
+              }
+              placeholder="Pilih folder / ketik area (klik tombol ...)"
+              className="flex-1 min-w-0 px-2.5 py-1.5 text-xs text-slate-900 placeholder-slate-500 bg-transparent focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={openBrowseModal}
+              title="Browse Folder Lokasi (Ruang -> Lemari -> Rak Kosong)"
+              aria-label="Browse Folder Lokasi"
+              className="px-2.5 bg-slate-50 hover:bg-slate-100 border-l border-slate-300 text-slate-700 hover:text-[#1E40AF] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+            >
+              <MoreHorizontal className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2.5">
+
+        <div>
+          <label className="block font-semibold text-slate-700 mb-1">
+            Informasi Rak / Nomor Laci
+          </label>
+          <div className="flex items-stretch border border-slate-300 rounded bg-white focus-within:border-[#1E40AF] overflow-hidden">
+            <input
+              type="text"
+              maxLength={120}
+              value={rack}
+              onChange={(e) =>
+                onChange({
+                  storageSlotId: null,
+                  location,
+                  rack: e.target.value,
+                })
+              }
+              placeholder="Nomor rak kosong (klik ... untuk browse)"
+              className="flex-1 min-w-0 px-2.5 py-1.5 text-xs text-slate-900 placeholder-slate-500 bg-transparent focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={openBrowseModal}
+              title="Browse Slot Rak Kosong"
+              aria-label="Browse Slot Rak Kosong"
+              className="px-2.5 bg-slate-50 hover:bg-slate-100 border-l border-slate-300 text-slate-700 hover:text-[#1E40AF] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+            >
+              <MoreHorizontal className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Pilihan Cepat Dropdown Berjenjang (Ruang -> Lemari -> Rak Kosong) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+        <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700">
+          <FolderOpen className="w-3.5 h-3.5 text-[#1E40AF]" aria-hidden="true" />
+          <span>Pilih Cepat Berjenjang (Ruang &rarr; Lemari &rarr; Rak Kosong)</span>
+          {currentBoundSlot?.slotZone === 'REGRIND' && (
+            <span className="text-[11px] font-semibold text-[#92400E]">
+              (Zona Regrind / Koin)
+            </span>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
           {(storageSlotId || (location && location !== 'Belum Ditempatkan')) && (
             <button
               type="button"
@@ -290,19 +449,11 @@ export function StorageLocationPicker({
             <Plus className="w-3 h-3" aria-hidden="true" />
             <span>{showCreateSlot ? 'Tutup Form Slot' : 'Slot Rak Baru'}</span>
           </button>
-          <Link
-            href="/locations"
-            target="_blank"
-            className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600 hover:text-[#1E40AF] hover:underline"
-          >
-            <span>Browse Folder</span>
-            <ExternalLink className="w-3 h-3" aria-hidden="true" />
-          </Link>
         </div>
       </div>
 
       {showCreateSlot && (
-        <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2.5">
+        <div className="p-2.5 bg-slate-50 border border-slate-200 rounded space-y-2">
           <div className="text-[11px] font-semibold text-slate-700">
             Daftarkan Slot Rak / Laci Kosong Baru
           </div>
@@ -440,72 +591,235 @@ export function StorageLocationPicker({
         </div>
       )}
 
-      {/* Ringkasan lokasi terpilih + toggle manual opsional */}
-      <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded px-3 py-2 text-xs">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <MapPin className="w-3.5 h-3.5 text-[#1E40AF] shrink-0" aria-hidden="true" />
-          <span className="text-slate-600">Lokasi tersimpan:</span>
-          <span className="font-semibold text-slate-900 truncate">
-            {location || 'Belum Ditempatkan'}
-            {rack ? ` > ${rack}` : ''}
-          </span>
-          {currentBoundSlot?.slotZone === 'REGRIND' && (
-            <span className="text-[11px] font-semibold text-[#92400E]">
-              (Zona Regrind/Koin)
-            </span>
-          )}
-        </div>
-        <button
-          type="button"
-          onClick={() => setShowManualInput((prev) => !prev)}
-          className="text-[11px] font-semibold text-slate-600 hover:text-[#1E40AF] underline cursor-pointer shrink-0"
-        >
-          {showManualInput ? 'Tutup Input Manual' : 'Input Area Non-Rak'}
-        </button>
-      </div>
+      {/* Modal Browse Folder Lokasi Inline (Klik tombol ... tanpa pindah halaman) */}
+      <ModalDialog
+        isOpen={isBrowseOpen}
+        onClose={() => setIsBrowseOpen(false)}
+        title="Browse Folder Lokasi Penyimpanan"
+        subtitle="Klik Ruang -> Lemari -> Nomor Rak Kosong untuk mengisi form lokasi secara otomatis."
+        maxWidthClass="max-w-3xl"
+        zIndexClass="z-[60]"
+      >
+        <div className="space-y-3 text-xs">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="relative flex-1">
+              <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
+              <input
+                type="text"
+                value={browseSearch}
+                onChange={(e) => setBrowseSearch(e.target.value)}
+                placeholder="Cari nama ruang, kode lemari (1001), atau nomor rak (1156)..."
+                className="w-full bg-white border border-slate-300 rounded pl-8 pr-2.5 py-1.5 text-xs text-slate-900 placeholder-slate-500 focus:outline-none focus:border-[#1E40AF]"
+              />
+            </div>
+            <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-700 cursor-pointer shrink-0">
+              <input
+                type="checkbox"
+                checked={showOccupiedInBrowse}
+                onChange={(e) => setShowOccupiedInBrowse(e.target.checked)}
+                className="rounded border-slate-300 text-[#1E40AF] focus:ring-[#1E40AF]"
+              />
+              <span>Lihat juga slot terisi ({occupiedCount})</span>
+            </label>
+          </div>
 
-      {showManualInput && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 p-2.5 bg-slate-50 border border-slate-200 rounded">
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-              Lokasi / Area Manual *
-            </label>
-            <input
-              type="text"
-              required
-              value={location}
-              onChange={(e) =>
-                onChange({
-                  storageSlotId: null,
-                  location: e.target.value,
-                  rack,
+          {browseSearch.trim() ? (
+            <div className="border border-slate-200 rounded max-h-72 overflow-y-auto divide-y divide-slate-100">
+              {browseSearchMatches.length === 0 ? (
+                <div className="p-4 text-center text-slate-600">
+                  Tidak ada slot yang cocok dengan pencarian &quot;{browseSearch}&quot;.
+                </div>
+              ) : (
+                browseSearchMatches.map((sl) => {
+                  const locked = sl.isOccupied && sl.id !== storageSlotId;
+                  return (
+                    <button
+                      key={sl.id}
+                      type="button"
+                      disabled={locked}
+                      onClick={() => handleSelectSlotFromBrowse(sl)}
+                      className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 transition-colors ${
+                        locked
+                          ? 'bg-slate-50 text-slate-500 cursor-not-allowed'
+                          : sl.id === storageSlotId
+                          ? 'bg-blue-50 text-[#1E40AF] font-semibold cursor-pointer'
+                          : 'hover:bg-slate-50 text-slate-900 cursor-pointer'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold truncate">
+                          {sl.room} &rarr; {sl.cabinet} &rarr; <span className="font-mono">{sl.rack}</span>
+                        </div>
+                        {locked && sl.occupiedItems?.[0] && (
+                          <div className="text-[11px] text-[#991B1B] truncate">
+                            Sudah terisi: {sl.occupiedItems[0].code} - {sl.occupiedItems[0].name}
+                          </div>
+                        )}
+                      </div>
+                      <span className="text-[11px] shrink-0">
+                        {locked ? 'Terisi' : sl.id === storageSlotId ? 'Terpilih' : 'Pilih'}
+                      </span>
+                    </button>
+                  );
                 })
-              }
-              placeholder="Contoh: Tool Room A / 1001"
-              className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 text-xs focus:outline-none focus:border-[#1E40AF]"
-            />
-          </div>
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-              Nomor Rak / Laci Manual
-            </label>
-            <input
-              type="text"
-              maxLength={120}
-              value={rack}
-              onChange={(e) =>
-                onChange({
-                  storageSlotId: null,
-                  location,
-                  rack: e.target.value,
-                })
-              }
-              placeholder="Contoh: Laci 04"
-              className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 text-xs focus:outline-none focus:border-[#1E40AF]"
-            />
+              )}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-3 border border-slate-200 rounded divide-y md:divide-y-0 md:divide-x divide-slate-200">
+              {/* Kolom 1: Ruang */}
+              <div className="max-h-72 overflow-y-auto">
+                <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-700 uppercase tracking-wider">
+                  1. Ruang ({rooms.length})
+                </div>
+                <div className="divide-y divide-slate-100">
+                  {rooms.length === 0 ? (
+                    <div className="p-3 text-slate-500 text-[11px]">Belum ada ruang.</div>
+                  ) : (
+                    rooms.map((rm) => {
+                      const stats = roomStatsMap.get(rm) || { total: 0, empty: 0 };
+                      const active = browseRoom === rm;
+                      return (
+                        <button
+                          key={rm}
+                          type="button"
+                          onClick={() => {
+                            setBrowseRoom(rm);
+                            const nextCabs = Array.from(
+                              new Set(slots.filter((s) => s.room === rm).map((s) => s.cabinet))
+                            ).sort((a, b) => a.localeCompare(b));
+                            setBrowseCabinet(nextCabs[0] || '');
+                          }}
+                          className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                            active
+                              ? 'bg-blue-50 text-[#1E40AF] font-semibold'
+                              : 'hover:bg-slate-50 text-slate-800'
+                          }`}
+                        >
+                          <span className="flex items-center gap-1.5 min-w-0 truncate">
+                            <FolderOpen className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            <span className="truncate">{rm}</span>
+                          </span>
+                          <span className="flex items-center gap-1 text-[11px] text-slate-500 shrink-0 tabular-nums">
+                            <span>{stats.empty} kosong</span>
+                            <ChevronRight className="w-3 h-3" aria-hidden="true" />
+                          </span>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+
+              {/* Kolom 2: Lemari */}
+              <div className="max-h-72 overflow-y-auto">
+                <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-700 uppercase tracking-wider">
+                  2. Lemari ({browseCabinets.length})
+                </div>
+                <div className="divide-y divide-slate-100">
+                  {!browseRoom ? (
+                    <div className="p-3 text-slate-500 text-[11px]">Pilih Ruang di kolom kiri.</div>
+                  ) : browseCabinets.length === 0 ? (
+                    <div className="p-3 text-slate-500 text-[11px]">Tidak ada lemari.</div>
+                  ) : (
+                    browseCabinets.map((c) => {
+                      const active = browseCabinet === c.cabinet;
+                      return (
+                        <button
+                          key={c.cabinet}
+                          type="button"
+                          onClick={() => setBrowseCabinet(c.cabinet)}
+                          className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                            active
+                              ? 'bg-blue-50 text-[#1E40AF] font-semibold'
+                              : 'hover:bg-slate-50 text-slate-800'
+                          }`}
+                        >
+                          <span className="flex items-center gap-1.5 min-w-0 truncate">
+                            <Folder className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            <span className="truncate">{c.cabinet}</span>
+                          </span>
+                          <span className="flex items-center gap-1 text-[11px] text-slate-500 shrink-0 tabular-nums">
+                            <span>{c.empty}/{c.total}</span>
+                            <ChevronRight className="w-3 h-3" aria-hidden="true" />
+                          </span>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+
+              {/* Kolom 3: Slot Rak Kosong */}
+              <div className="max-h-72 overflow-y-auto">
+                <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-700 uppercase tracking-wider">
+                  3. Rak / Laci ({browseRacks.length})
+                </div>
+                <div className="divide-y divide-slate-100">
+                  {!browseCabinet ? (
+                    <div className="p-3 text-slate-500 text-[11px]">Pilih Lemari di kolom tengah.</div>
+                  ) : browseRacks.length === 0 ? (
+                    <div className="p-3 text-slate-600 text-[11px]">
+                      Semua slot di lemari {browseCabinet} sudah terisi. Pilih lemari lain atau tambah slot baru.
+                    </div>
+                  ) : (
+                    browseRacks.map((sl) => {
+                      const locked = sl.isOccupied && sl.id !== storageSlotId;
+                      const selected = sl.id === storageSlotId;
+                      return (
+                        <button
+                          key={sl.id}
+                          type="button"
+                          disabled={locked}
+                          onClick={() => handleSelectSlotFromBrowse(sl)}
+                          className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 transition-colors ${
+                            locked
+                              ? 'bg-slate-50 text-slate-500 cursor-not-allowed'
+                              : selected
+                              ? 'bg-blue-50 text-[#1E40AF] font-semibold cursor-pointer'
+                              : 'hover:bg-slate-50 text-slate-900 cursor-pointer'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="font-mono font-semibold truncate">
+                              {sl.rack}
+                              {sl.slotZone === 'REGRIND' ? ' [Regrind]' : ''}
+                            </div>
+                            {locked && sl.occupiedItems?.[0] && (
+                              <div className="text-[10px] text-[#991B1B] truncate">
+                                Terisi: {sl.occupiedItems[0].code}
+                              </div>
+                            )}
+                          </div>
+                          {selected ? (
+                            <Check className="w-3.5 h-3.5 text-[#1E40AF] shrink-0" aria-hidden="true" />
+                          ) : locked ? (
+                            <span className="text-[10px] text-[#991B1B] shrink-0">Penuh</span>
+                          ) : (
+                            <span className="text-[11px] text-[#1E40AF] font-semibold shrink-0">Pilih</span>
+                          )}
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div className="pt-2 border-t border-slate-200 flex items-center justify-between gap-2">
+            <span className="text-[11px] text-slate-600">
+              Menghapus atau melepas lokasi tidak menghapus master alat maupun riwayat pemakaian.
+            </span>
+            <button
+              type="button"
+              onClick={() => setIsBrowseOpen(false)}
+              className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded cursor-pointer"
+            >
+              Tutup
+            </button>
           </div>
         </div>
-      )}
+      </ModalDialog>
     </div>
   );
 }

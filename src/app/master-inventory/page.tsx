@@ -824,7 +824,7 @@ export default function MasterInventoryPage() {
                 )}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className={`grid grid-cols-1 ${editingInv ? 'sm:grid-cols-2' : ''} gap-3`}>
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
                     Satuan
@@ -837,20 +837,22 @@ export default function MasterInventoryPage() {
                   />
                 </div>
 
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Kondisi
-                  </label>
-                  <select
-                    value={formCondition}
-                    onChange={(e) => setFormCondition(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5 focus:outline-none focus:border-[#1E40AF]"
-                  >
-                    <option value="BAIK">BAIK</option>
-                    <option value="PERAWATAN">PERAWATAN</option>
-                    <option value="RUSAK">RUSAK</option>
-                  </select>
-                </div>
+                {editingInv && (
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      Kondisi Saat Ini
+                    </label>
+                    <select
+                      value={formCondition}
+                      onChange={(e) => setFormCondition(e.target.value)}
+                      className="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5 focus:outline-none focus:border-[#1E40AF]"
+                    >
+                      <option value="BAIK">BAIK</option>
+                      <option value="PERAWATAN">PERAWATAN</option>
+                      <option value="RUSAK">RUSAK</option>
+                    </select>
+                  </div>
+                )}
               </div>
 
               <StorageLocationPicker

@@ -295,7 +295,7 @@ export default function OperatorReturnPage() {
                       className="inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-[30px] px-2.5 py-1 text-xs sm:text-[11px] font-semibold text-[#1E40AF] bg-white border border-slate-200 hover:border-[#1E40AF] rounded-md cursor-pointer transition-colors"
                     >
                       <ScanBarcode className="w-3.5 h-3.5 shrink-0" />
-                      <span>Scan Barcode</span>
+                      <span>Scan / Input Unit</span>
                     </button>
                   </div>
                   <ResponsiveSelect
@@ -474,8 +474,8 @@ export default function OperatorReturnPage() {
             setIsScannerOpen(false);
             handleScanHeldUnit(code);
           }}
-          title="Scan Barcode Unit yang Dikembalikan"
-          subtitle="Arahkan kamera ke stiker barcode wadah tool atau masukkan kode unit secara manual."
+          title="Scan / Input Unit yang Dikembalikan"
+          subtitle="Arahkan kamera ke label unit wadah tool atau masukkan kode unit secara manual."
           defaultMode="CAMERA"
         />
       )}
