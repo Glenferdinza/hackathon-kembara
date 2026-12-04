@@ -37,13 +37,12 @@ export async function GET(request: Request) {
         { employee: { name: { contains: search, mode: 'insensitive' } } },
         { employee: { nik: { contains: search, mode: 'insensitive' } } },
         { employee: { employeeCode: { contains: search, mode: 'insensitive' } } },
+        ...(normalizedUid ? [{ employee: { rfidUid: normalizedUid } }] : []),
         { purpose: { contains: search, mode: 'insensitive' } },
         { items: { some: { toolUnit: { unitCode: { contains: search.toUpperCase(), mode: 'insensitive' } } } } },
-        ...(normalizedUid
-          ? [{ items: { some: { toolUnit: { rfidUid: normalizedUid } } } }]
-          : []),
         { items: { some: { currentHolder: { name: { contains: search, mode: 'insensitive' } } } } },
         { items: { some: { currentHolder: { employeeCode: { contains: search, mode: 'insensitive' } } } } },
+        ...(normalizedUid ? [{ items: { some: { currentHolder: { rfidUid: normalizedUid } } } }] : []),
       ];
     }
 

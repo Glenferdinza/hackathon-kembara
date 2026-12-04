@@ -431,15 +431,15 @@ export const GUIDEBOOK_CHAPTERS: GuideChapter[] = [
       {
         id: 'sec-3-7',
         code: '3.7',
-        title: 'Cek RFID dan Umur Tool',
+        title: 'Cek Barcode dan Umur Tool',
         actionLink: '/scan-tool',
-        actionLabel: 'Buka Cek RFID',
+        actionLabel: 'Buka Cek Barcode',
         blocks: [
           {
             type: 'list',
             ordered: true,
             items: [
-              'Buka menu Cek RFID & Umur Tool lalu tap tag RFID unit di pembaca ESP32, input UID RFID (mis. A3 4F 2B 11), atau ketik kode unit.',
+              'Buka menu Cek Barcode & Umur Tool lalu tembak barcode unit pada wadah tool atau ketik kode unit (mis. TOL-001-U01).',
               'Layar menampilkan sisa umur pakai (atau akumulasi minus jika default 0), status stok (Baru/Bekas/Regrind), harga, lokasi rak, pemegang aktif saat ini, dan log pemakaian.',
               'Untuk unit berstatus PERLU_ASAH atau RUSAK, klik Selesai Asah & Reset Umur Pakai setelah servis selesai agar unit kembali berstatus TERSEDIA.',
             ],
@@ -457,8 +457,8 @@ export const GUIDEBOOK_CHAPTERS: GuideChapter[] = [
             type: 'list',
             ordered: true,
             items: [
-              'Periksa request masuk berstatus MENUNGGU_ADMIN dari Portal Operator.',
-              'Klik Tap RFID & Siapkan, lalu tap tag RFID atau pilih unit tool sesuai jumlah diminta. (Untuk item Habis Pakai / Inventaris tanpa tag unit, cukup verifikasi stok tersedia.)',
+              'Periksa request masuk berstatus MENUNGGU_ADMIN dari Portal Operator (dapat juga tap kartu RFID operator untuk langsung membuka request-nya).',
+              'Klik Scan Barcode & Siapkan, lalu pindai barcode unit tool sesuai jumlah diminta. (Untuk item Habis Pakai / Inventaris tanpa unit barcode, cukup verifikasi stok tersedia.)',
               'Konfirmasi penyiapan agar status berubah menjadi Siap Diambil. Operator wajib mengecek fisik dan menekan Terima Barang di HP-nya sebelum pinjaman aktif.',
             ],
           },
@@ -467,7 +467,7 @@ export const GUIDEBOOK_CHAPTERS: GuideChapter[] = [
       {
         id: 'sec-3-9',
         code: '3.9',
-        title: 'Peminjaman Langsung di Loket (RFID)',
+        title: 'Peminjaman Langsung di Loket (RFID Operator + Barcode Tool)',
         actionLink: '/loans',
         actionLabel: 'Buka Peminjaman Loket',
         blocks: [
@@ -475,8 +475,8 @@ export const GUIDEBOOK_CHAPTERS: GuideChapter[] = [
             type: 'list',
             ordered: true,
             items: [
-              'Pilih peminjam dengan mencari nama/NIK atau memindai Kartu Karyawan (USR-). Sistem tidak pernah memilih peminjam secara otomatis untuk mencegah salah catat.',
-              'Klik Lanjut Pilih Alat, lalu langsung tap tag RFID unit alat pada pembaca ESP32 / kolom Tap Tag RFID (atau pilih manual dari katalog) untuk memasukkan unit spesifik ke daftar pinjaman.',
+              'Identifikasi peminjam dengan tap kartu RFID operator di pembaca ESP32, mencari nama/NIK, atau memindai Kartu Karyawan (USR-). Sistem tidak pernah memilih peminjam secara otomatis.',
+              'Klik Lanjut Pilih Alat, lalu pindai barcode unit tool pada scanner USB / kolom Scan Barcode Unit Alat (atau pilih manual dari katalog) untuk memasukkan unit spesifik ke daftar pinjaman.',
               'Tentukan batas tenggat waktu pengembalian dan catatan keperluan, lalu klik Simpan Transaksi.',
               'Untuk item berjenis Habis Pakai, stok otomatis terpotong dan item langsung tercatat selesai tanpa menunggu pengembalian.',
             ],
@@ -486,7 +486,7 @@ export const GUIDEBOOK_CHAPTERS: GuideChapter[] = [
       {
         id: 'sec-3-10',
         code: '3.10',
-        title: 'Pengembalian (RFID) dan Koreksi',
+        title: 'Pengembalian dan Koreksi',
         actionLink: '/returns',
         actionLabel: 'Buka Pengembalian',
         blocks: [
@@ -498,7 +498,7 @@ export const GUIDEBOOK_CHAPTERS: GuideChapter[] = [
             type: 'list',
             ordered: true,
             items: [
-              'Pada tab Verifikasi Pengembalian, langsung tap tag RFID unit di ESP32 (atau ketik UID RFID / kode unit / NIK / pilih dari antrean Operator) untuk membuka modal Verifikasi Pengembalian Fisik.',
+              'Pada tab Verifikasi Pengembalian, pindai barcode unit tool atau tap kartu RFID operator di ESP32 (atau ketik kode unit / NIK / pilih dari antrean Operator) untuk membuka modal Verifikasi Pengembalian Fisik.',
               'Periksa fisik barang lalu isi Durasi Pemakaian dalam satuan MENIT (tanpa jam mulai/selesai dan tanpa detik) atau centang Belum sempat dipakai (0 menit). Form tidak dapat disimpan jika durasi kosong.',
               'Pilih kondisi fisik: Baik, Perlu Asah, Rusak, atau Hilang. Hanya barang berkondisi Baik yang langsung kembali ke stok tersedia.',
               'Pilih Tujuan Lokasi Pengembalian untuk memisahkan stok saat Stock Opname: kembali ke Rak Asal Tool Room (status Stok Baru jika belum dipakai, atau Bekas Pakai di rak asal) atau dipindahkan ke Area Bekas / Regrind (Sistem Koin).',
@@ -768,15 +768,15 @@ export const GUIDEBOOK_CHAPTERS: GuideChapter[] = [
       {
         id: 'sec-5-3',
         code: '5.3',
-        title: 'Mendaftarkan Tag ke Unit Perkakas',
+        title: 'Mendaftarkan Kartu RFID ke NIK Operator',
         blocks: [
           {
             type: 'list',
             ordered: true,
             items: [
-              'Pilih mode Daftarkan Tag di web atau tekan Tombol Mode (GPIO 14) di alat.',
-              'Tempelkan tag RFID ke pembaca MFRC522 hingga UID tampil di web.',
-              'Isi atau tembak barcode kode unit perkakas (misalnya TOL-001-U01), lalu klik Pasangkan Tag. Barang habis pakai tidak diperbolehkan memakai tag RFID.',
+              'Pilih mode Daftarkan Kartu di web atau tekan Tombol Mode (GPIO 14) di alat ESP32.',
+              'Tempelkan kartu RFID operator ke pembaca MFRC522 hingga UID tampil di web.',
+              'Pilih operator (atau ketik/scan NIK 7 digit karyawan), lalu klik Pasangkan Kartu ke NIK.',
             ],
           },
         ],
@@ -784,15 +784,15 @@ export const GUIDEBOOK_CHAPTERS: GuideChapter[] = [
       {
         id: 'sec-5-4',
         code: '5.4',
-        title: 'Meminjamkan Alat dengan Tap RFID',
+        title: 'Meminjamkan Alat dengan Tap RFID Operator & Barcode Tool',
         blocks: [
           {
             type: 'list',
             ordered: true,
             items: [
-              'Pilih mode Pinjam lalu tap tag unit berstatus TERSEDIA ke MFRC522.',
-              'Pilih karyawan peminjam, tentukan tenggat waktu pengembalian dan catatan bila perlu.',
-              'Klik Catat Peminjaman. Layar LCD menampilkan Pinjam OK dan buzzer berbunyi konfirmasi.',
+              'Pilih mode Pinjam lalu tap kartu RFID operator ke pembaca MFRC522.',
+              'Pindai barcode unit tool yang dipinjam (misalnya TOL-001-U01) dengan scanner USB atau pilih dari daftar unit tersedia.',
+              'Tentukan tenggat waktu pengembalian lalu klik Catat Peminjaman. Layar LCD menampilkan Pinjam OK.',
             ],
           },
         ],
@@ -800,15 +800,15 @@ export const GUIDEBOOK_CHAPTERS: GuideChapter[] = [
       {
         id: 'sec-5-5',
         code: '5.5',
-        title: 'Menerima Pengembalian dengan Tap RFID',
+        title: 'Menerima Pengembalian dengan Tap RFID Operator & Barcode Tool',
         blocks: [
           {
             type: 'list',
             ordered: true,
             items: [
-              'Pilih mode Kembali lalu tap tag unit yang sedang dipinjam.',
-              'Isi Durasi Pemakaian (menit) atau centang Belum sempat dipakai (0 menit).',
-              'Pilih Kondisi Unit (Baik, Perlu Asah, Rusak, atau Hilang) lalu klik Catat Pengembalian. Layar alat menampilkan Kembali OK.',
+              'Pilih mode Kembali lalu tap kartu RFID operator ke MFRC522.',
+              'Pindai barcode unit tool yang dikembalikan (atau pilih dari daftar pinjaman aktif operator tersebut).',
+              'Isi Durasi Pemakaian (menit) atau centang Belum sempat dipakai (0 menit), pilih Kondisi Unit, lalu klik Catat Pengembalian. Layar alat menampilkan Kembali OK.',
             ],
           },
         ],
@@ -913,8 +913,8 @@ export const GUIDEBOOK_CHAPTERS: GuideChapter[] = [
                 'Pastikan memakai browser Chrome/Edge dan tutup Thonny IDE terlebih dahulu. Jika papan masih memakai firmware lama/MQTT, klik Pasang Firmware USB pada menu Stasiun RFID.',
               ],
               [
-                'Tag RFID tidak dikenal saat mode Pinjam / Kembali',
-                'Tag belum terdaftar ke unit mana pun. Pindah ke mode Daftarkan Tag lalu tempelkan tag dan pasangkan ke kode unit tool non-habis-pakai.',
+                'Kartu RFID tidak dikenal saat mode Pinjam / Kembali',
+                'Kartu belum terdaftar ke NIK operator mana pun. Pindah ke mode Daftarkan Kartu lalu tap kartu dan pasangkan ke NIK operator yang bersangkutan.',
               ],
               [
                 'Pengingat WhatsApp gagal dibuka (WA Kosong)',

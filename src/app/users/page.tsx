@@ -110,7 +110,7 @@ export default function UsersAccessPage() {
       return 'Admin: pengelola sirkulasi, persetujuan pengurangan stok, laporan, serta manajemen akun pengguna';
     }
     if (role === 'ADMIN' || role === 'TOOLMAN') {
-      return 'Toolman: petugas Tool Room yang menyiapkan fisik barang, tap RFID unit, serta memvalidasi transaksi peminjaman dan pengembalian';
+      return 'Toolman: petugas Tool Room yang menyiapkan fisik barang, scan barcode unit, verifikasi RFID operator, serta memvalidasi transaksi peminjaman dan pengembalian';
     }
     return 'Akses standar';
   };

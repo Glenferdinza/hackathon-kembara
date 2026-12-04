@@ -16,7 +16,7 @@ import { ResponsiveSelect } from '@/components/ui/ResponsiveSelect';
 import { ModalDialog } from '@/components/ui/ModalDialog';
 import { UsageTimeWindowInput } from '@/components/ui/UsageTimeWindowInput';
 import { useBarcodeScanner } from '@/hooks/useBarcodeScanner';
-import { useRfidStation } from '@/hooks/useRfidStation';
+import { useRfidMqtt } from '@/hooks/useRfidMqtt';
 import { normalizeRfidUid, type RfidDeviceMessage } from '@/lib/rfid';
 import { invalidateDashboardSummaryCache } from '@/lib/dashboard-client';
 import { isUserBarcode, parseUserBarcodeNik } from '@/lib/user-barcode';
@@ -37,6 +37,7 @@ interface ReturnEmployeeRef {
   id: string;
   nik: string;
   employeeCode?: string | null;
+  rfidUid?: string | null;
   name: string;
   department?: string;
   shift?: string | null;
@@ -54,7 +55,6 @@ interface ActiveLoanItem {
     id: string;
     unitCode: string;
     supplierCode?: string | null;
-    rfidUid?: string | null;
     remainingLifeMinutes: number;
     stockStage?: string;
     currentLocationLabel?: string | null;
@@ -441,10 +441,10 @@ function ReturnsContent() {
     };
   }, [initialTab, loadAllData, showToast]);
 
-  const rfidStationSendRef = useRef<((msg: RfidDeviceMessage) => Promise<boolean>) | null>(null);
+  const rfidMqttSendRef = useRef<((msg: RfidDeviceMessage) => Promise<boolean>) | null>(null);
 
   const handleScanReturnCode = useCallback(
-    (rawCode: string, fromStationUid?: string) => {
+    (rawCode: string) => {
       const code = rawCode.trim().toUpperCase();
       const normalizedUid = normalizeRfidUid(rawCode);
       if (!code) return;
@@ -462,8 +462,7 @@ function ReturnsContent() {
           (it) =>
             it.quantity - it.returnedQuantity > 0 &&
             (it.toolUnit?.unitCode?.toUpperCase() === code ||
-              it.toolUnit?.supplierCode?.toUpperCase() === code ||
-              (normalizedUid && it.toolUnit?.rfidUid === normalizedUid))
+              it.toolUnit?.supplierCode?.toUpperCase() === code)
         )
       );
       if (matchedUnitTx) {
@@ -472,67 +471,125 @@ function ReturnsContent() {
         const matchedItem = (matchedUnitTx.items || []).find(
           (it) =>
             it.toolUnit?.unitCode?.toUpperCase() === code ||
-            (normalizedUid && it.toolUnit?.rfidUid === normalizedUid)
+            it.toolUnit?.supplierCode?.toUpperCase() === code
         );
         const unitLabel = matchedItem?.toolUnit?.unitCode || code;
         showToast(
           `Unit ${unitLabel} ditemukan pada transaksi ${matchedUnitTx.transactionNumber}.`,
           'success'
         );
-        if (fromStationUid && rfidStationSendRef.current) {
-          void rfidStationSendRef.current({
-            uid: fromStationUid,
-            ok: true,
-            tool: unitLabel,
-            msg: 'Buka Form Kembali',
-          });
-        }
         return;
       }
 
-      const matchedEmp = activeLoans.find(
+      const matchedEmpLoans = activeLoans.filter(
         (l) =>
           l.employee?.nik?.toUpperCase() === code ||
           l.employee?.employeeCode?.toUpperCase() === code ||
+          (normalizedUid && l.employee?.rfidUid === normalizedUid) ||
           (l.items || []).some(
             (it) =>
               it.quantity - it.returnedQuantity > 0 &&
               (it.currentHolder?.nik?.toUpperCase() === code ||
-                it.currentHolder?.employeeCode?.toUpperCase() === code)
+                it.currentHolder?.employeeCode?.toUpperCase() === code ||
+                (normalizedUid && it.currentHolder?.rfidUid === normalizedUid))
           )
       );
-      if (matchedEmp) {
-        handleOpenReturnModal(matchedEmp);
+      if (matchedEmpLoans.length === 1) {
+        handleOpenReturnModal(matchedEmpLoans[0]);
         setSearch('');
-        showToast(`Transaksi untuk NIK ${code} ditemukan.`, 'success');
+        showToast(`Transaksi untuk ${matchedEmpLoans[0].employee?.name || code} ditemukan.`, 'success');
+        return;
+      }
+      if (matchedEmpLoans.length > 1) {
+        const nikStr = matchedEmpLoans[0].employee?.nik || code;
+        setSearch(nikStr);
+        setReturnPage(1);
+        showToast(`Ditemukan ${matchedEmpLoans.length} pinjaman aktif untuk NIK ${nikStr}.`, 'info');
         return;
       }
 
-      showToast(`Tidak ada pinjaman aktif untuk tag/kode "${code}".`, 'error');
-      if (fromStationUid && rfidStationSendRef.current) {
-        void rfidStationSendRef.current({
-          uid: fromStationUid,
-          ok: false,
-          tool: code,
-          msg: 'Tdk ada pinjaman',
-        });
+      showToast(`Tidak ada pinjaman aktif untuk kode "${code}".`, 'error');
+    },
+    [activeLoans, handleOpenReturnModal, showToast]
+  );
+
+  const handleOperatorRfidTap = useCallback(
+    async (rawUid: string) => {
+      const uid = normalizeRfidUid(rawUid);
+      if (!uid) return;
+      try {
+        const res = await fetch(`/api/rfid?uid=${encodeURIComponent(uid)}`);
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || !json.data) {
+          showToast(json.error || `Kartu RFID ${uid} belum terdaftar ke NIK operator.`, 'error');
+          if (rfidMqttSendRef.current) {
+            void rfidMqttSendRef.current({ uid, ok: false, tool: 'UNKNOWN', msg: 'Blm Terdaftar' });
+          }
+          return;
+        }
+        const emp = json.data as { id: string; nik: string; name: string };
+        const matchedEmpLoans = activeLoans.filter(
+          (l) =>
+            l.employee?.id === emp.id ||
+            l.employee?.nik === emp.nik ||
+            (l.items || []).some(
+              (it) =>
+                it.quantity - it.returnedQuantity > 0 &&
+                (it.currentHolder?.id === emp.id || it.currentHolder?.nik === emp.nik)
+            )
+        );
+        if (matchedEmpLoans.length === 0) {
+          showToast(`Operator ${emp.name} (NIK ${emp.nik}) tidak memiliki pinjaman aktif.`, 'info');
+          if (rfidMqttSendRef.current) {
+            void rfidMqttSendRef.current({ uid, ok: false, tool: emp.nik, msg: 'Tdk Ada Pinjaman' });
+          }
+          return;
+        }
+        if (matchedEmpLoans.length === 1) {
+          handleOpenReturnModal(matchedEmpLoans[0]);
+          setSearch('');
+          showToast(
+            `Pinjaman ${matchedEmpLoans[0].transactionNumber} milik ${emp.name} (${emp.nik}) dibuka.`,
+            'success'
+          );
+          if (rfidMqttSendRef.current) {
+            void rfidMqttSendRef.current({ uid, ok: true, tool: emp.nik, msg: 'Buka Form Kembali' });
+          }
+          return;
+        }
+        setSearch(emp.nik);
+        setReturnPage(1);
+        showToast(
+          `Ditemukan ${matchedEmpLoans.length} pinjaman aktif milik ${emp.name} (NIK ${emp.nik}).`,
+          'success'
+        );
+        if (rfidMqttSendRef.current) {
+          void rfidMqttSendRef.current({
+            uid,
+            ok: true,
+            tool: emp.nik,
+            msg: `${matchedEmpLoans.length} Pinjaman`,
+          });
+        }
+      } catch {
+        showToast('Gagal memeriksa kartu RFID operator.', 'error');
       }
     },
     [activeLoans, handleOpenReturnModal, showToast]
   );
 
-  const handleScanReturnRef = useRef(handleScanReturnCode);
+  const handleOperatorRfidTapRef = useRef(handleOperatorRfidTap);
   useEffect(() => {
-    handleScanReturnRef.current = handleScanReturnCode;
-  }, [handleScanReturnCode]);
+    handleOperatorRfidTapRef.current = handleOperatorRfidTap;
+  }, [handleOperatorRfidTap]);
 
-  const rfidStation = useRfidStation((ev) => {
-    handleScanReturnRef.current(ev.uid, ev.uid);
+  const rfidMqtt = useRfidMqtt((ev) => {
+    void handleOperatorRfidTapRef.current(ev.uid);
   });
 
   useEffect(() => {
-    rfidStationSendRef.current = rfidStation.send;
-  }, [rfidStation.send]);
+    rfidMqttSendRef.current = rfidMqtt.send;
+  }, [rfidMqtt.send]);
 
   useBarcodeScanner({
     enabled:
@@ -919,14 +976,15 @@ function ReturnsContent() {
       l.employee?.name.toLowerCase().includes(q) ||
       l.employee?.nik.toLowerCase().includes(q) ||
       l.employee?.employeeCode?.toLowerCase().includes(q) ||
+      Boolean(normalizedUid && l.employee?.rfidUid === normalizedUid) ||
       (l.items || []).some(
         (it) =>
           it.toolUnit?.unitCode?.toLowerCase().includes(q) ||
           it.toolUnit?.supplierCode?.toLowerCase().includes(q) ||
-          (normalizedUid && it.toolUnit?.rfidUid === normalizedUid) ||
           it.currentHolder?.name?.toLowerCase().includes(q) ||
           it.currentHolder?.nik?.toLowerCase().includes(q) ||
-          it.currentHolder?.employeeCode?.toLowerCase().includes(q)
+          it.currentHolder?.employeeCode?.toLowerCase().includes(q) ||
+          Boolean(normalizedUid && it.currentHolder?.rfidUid === normalizedUid)
       )
     ));
   }, [activeLoans, search]);
@@ -959,13 +1017,13 @@ function ReturnsContent() {
               Pengembalian, Verifikasi Fisik &amp; Koreksi Admin
             </h1>
             <span className="text-xs font-semibold text-[#1E40AF]">
-              {rfidStation.device?.online
-                ? `Stasiun RFID Online (${rfidStation.device.deviceId})`
-                : 'Tap RFID & Pembaca USB Aktif'}
+              {rfidMqtt.status === 'connected'
+                ? 'RFID Operator (MQTT) & Barcode Tool Siap'
+                : 'Scanner Barcode USB Aktif'}
             </span>
           </div>
           <p className="text-xs text-slate-600">
-            Tap tag RFID unit di ESP32, verifikasi pengembalian operator, catat durasi pakai, tujuan rak asal vs area regrind, serta koreksi admin.
+            Scan barcode unit tool atau tap kartu RFID operator di ESP32, verifikasi pengembalian, catat durasi pakai, tujuan rak asal vs area regrind, serta koreksi admin.
           </p>
         </div>
 
@@ -1125,7 +1183,7 @@ function ReturnsContent() {
                     setSearch(e.target.value);
                     setReturnPage(1);
                   }}
-                  placeholder="Tap tag RFID, kode unit, no. transaksi, nama peminjam, atau NIK..."
+                  placeholder="Scan barcode unit, no. transaksi, nama/NIK peminjam, atau tap RFID operator..."
                   className="w-full bg-white border border-slate-300 rounded px-3 py-1.5 text-xs text-slate-800 placeholder:text-slate-500 focus:outline-none focus:border-[#1E40AF]"
                 />
                 {filteredLoans.length === 1 && search.trim() !== '' && (
@@ -1144,7 +1202,7 @@ function ReturnsContent() {
                 className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded transition-colors flex items-center justify-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap"
               >
                 <ScanBarcode className="w-3.5 h-3.5" />
-                <span>Cadangan Kamera</span>
+                <span>Kamera Barcode</span>
               </button>
             </div>
             <span className="text-xs text-slate-600 font-medium tabular-nums">
@@ -2380,7 +2438,7 @@ function ReturnsContent() {
             setIsScannerOpen(false);
             handleScanReturnCode(code);
           }}
-          title="Pindai Kode Unit Pengembalian (Cadangan Kamera)"
+          title="Pindai Barcode Unit Pengembalian"
           defaultMode="CAMERA"
         />
       )}

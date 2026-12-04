@@ -16,7 +16,7 @@ export type RfidMode = (typeof RFID_MODES)[number];
 export const RFID_MODE_LABELS: Record<RfidMode, string> = {
   checkout: 'Pinjam',
   checkin: 'Kembali',
-  register: 'Daftarkan Tag',
+  register: 'Daftarkan Kartu',
 };
 
 /** Satu stasiun RFID per instalasi. */

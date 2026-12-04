@@ -34,8 +34,8 @@ async function stopScannerInstance(instance: ScannerHandle | null) {
 function BarcodeScannerModalContent({
   onClose,
   onScan,
-  title = 'Pemindai Cadangan Kode Unit Tool',
-  subtitle = 'Gunakan input reader/kode unit atau aktifkan kamera cadangan untuk memindai label/QR bawaan supplier.',
+  title = 'Pemindai Barcode Unit Tool',
+  subtitle = 'Gunakan scanner USB (auto-fokus & otomatis submit) atau aktifkan kamera untuk memindai Barcode 1D dan QR bawaan supplier.',
   defaultMode = 'USB',
 }: Omit<BarcodeScannerModalProps, 'isOpen'>) {
   const [mode, setMode] = useState<'USB' | 'CAMERA'>(defaultMode);
@@ -277,7 +277,7 @@ function BarcodeScannerModalContent({
             <form onSubmit={handleManualSubmit} className="space-y-3">
               <div className="space-y-1.5">
                 <label className="block font-semibold text-slate-700">
-                  Kode Unit / Tag RFID (contoh TOL-001-U01)
+                  Kode Barcode Unit (contoh TOL-001-U01)
                 </label>
                 <input
                   ref={usbInputRef}
@@ -285,7 +285,7 @@ function BarcodeScannerModalContent({
                   autoFocus
                   value={manualCode}
                   onChange={(e) => setManualCode(e.target.value.toUpperCase())}
-                  placeholder="Tap RFID USB reader atau ketik kode unit..."
+                  placeholder="Tembak scanner barcode USB atau ketik kode unit..."
                   className="w-full bg-slate-50 border border-slate-300 rounded px-3 py-2.5 font-mono text-sm font-bold text-slate-900 focus:outline-none focus:bg-white focus:border-[#1E40AF]"
                 />
                 <p className="text-[11px] text-slate-500">

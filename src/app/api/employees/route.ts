@@ -9,6 +9,7 @@ import {
   resolveEmployeeBarcode,
 } from '@/lib/user-barcode';
 import { parseItemImageInput } from '@/lib/item-image';
+import { normalizeRfidUid } from '@/lib/rfid';
 import bcrypt from 'bcryptjs';
 
 export async function GET(request: Request) {
@@ -20,14 +21,16 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const nik = searchParams.get('nik');
     const barcode = searchParams.get('barcode');
+    const rfid = searchParams.get('rfid');
     const search = searchParams.get('search');
     const compact = searchParams.get('compact') === '1';
 
-    const lookupParam = barcode || nik;
+    const lookupParam = rfid || barcode || nik;
     if (lookupParam) {
       const cleanLookup = lookupParam.trim();
       const upperLookup = cleanLookup.toUpperCase();
       const parsedUserBarcode = parseUserBarcodeNik(upperLookup);
+      const normalizedRfid = !isOperator ? normalizeRfidUid(cleanLookup) : null;
 
       const employee = isOperator
         ? await prisma.employee.findFirst({
@@ -58,6 +61,7 @@ export async function GET(request: Request) {
                 { userBarcode: upperLookup },
                 { nik: cleanLookup },
                 { employeeCode: upperLookup },
+                ...(normalizedRfid ? [{ rfidUid: normalizedRfid }] : []),
                 ...(parsedUserBarcode && parsedUserBarcode.version === 1
                   ? [{ nik: parsedUserBarcode.nik, cardVersion: 1 }]
                   : []),
@@ -135,6 +139,7 @@ export async function GET(request: Request) {
 
     const where: Record<string, unknown> = {};
     if (search) {
+      const normalizedSearchRfid = !isOperator ? normalizeRfidUid(search) : null;
       where.OR = isOperator
         ? [
             { employeeCode: { contains: search, mode: 'insensitive' } },
@@ -145,6 +150,8 @@ export async function GET(request: Request) {
             { nik: { contains: search, mode: 'insensitive' } },
             { userBarcode: { contains: search, mode: 'insensitive' } },
             { employeeCode: { contains: search, mode: 'insensitive' } },
+            { rfidUid: { contains: search, mode: 'insensitive' } },
+            ...(normalizedSearchRfid ? [{ rfidUid: normalizedSearchRfid }] : []),
             { name: { contains: search, mode: 'insensitive' } },
             { department: { contains: search, mode: 'insensitive' } },
           ];
@@ -155,7 +162,7 @@ export async function GET(request: Request) {
           where,
           select: {
             id: true,
-            ...(isOperator ? {} : { nik: true, phone: true, email: true }),
+            ...(isOperator ? {} : { nik: true, phone: true, email: true, rfidUid: true }),
             employeeCode: true,
             userBarcode: true,
             cardVersion: true,
@@ -203,6 +210,7 @@ export async function POST(request: Request) {
       id,
       nik,
       employeeCode,
+      rfidUid,
       name,
       role,
       department,
@@ -424,6 +432,29 @@ export async function POST(request: Request) {
 
     const generatedUserBarcode = buildUserBarcode(cleanNik, 1);
 
+    let normalizedRfidUid: string | null = null;
+    if (typeof rfidUid === 'string' && rfidUid.trim()) {
+      normalizedRfidUid = normalizeRfidUid(rfidUid);
+      if (!normalizedRfidUid) {
+        return NextResponse.json(
+          { error: 'Format UID kartu RFID tidak valid. Contoh: A3 4F 2B 11.' },
+          { status: 400 }
+        );
+      }
+      const rfidCollision = await prisma.employee.findUnique({
+        where: { rfidUid: normalizedRfidUid },
+        select: { nik: true, name: true },
+      });
+      if (rfidCollision) {
+        return NextResponse.json(
+          {
+            error: `Kartu RFID "${normalizedRfidUid}" sudah terdaftar pada ${rfidCollision.name} (${rfidCollision.nik}).`,
+          },
+          { status: 409 }
+        );
+      }
+    }
+
     const userCollision = await prisma.user.findUnique({ where: { email: cleanNik } });
     if (userCollision) {
       return NextResponse.json(
@@ -476,6 +507,7 @@ export async function POST(request: Request) {
           nik: cleanNik,
           employeeCode: cleanEmployeeCode,
           userBarcode: generatedUserBarcode,
+          rfidUid: normalizedRfidUid,
           name: name.trim(),
           role: typeof role === 'string' && role.trim() ? role.trim() : 'Operator CNC',
           department: department.trim(),
@@ -535,7 +567,7 @@ export async function PUT(request: Request) {
     const session = auth.session;
 
     const body = await request.json();
-    const { id, employeeCode, name, role, department, shift, phone, email, status, imageData } = body;
+    const { id, employeeCode, rfidUid, name, role, department, shift, phone, email, status, imageData } = body;
 
     const imageInput = parseItemImageInput(imageData);
     if (imageInput.kind === 'invalid') {
@@ -624,6 +656,35 @@ export async function PUT(request: Request) {
         }
       }
 
+      let nextRfidUid: string | null | undefined = undefined;
+      if (rfidUid !== undefined) {
+        if (rfidUid === null || (typeof rfidUid === 'string' && !rfidUid.trim())) {
+          nextRfidUid = null;
+        } else {
+          const parsedRfid = normalizeRfidUid(rfidUid);
+          if (!parsedRfid) {
+            return {
+              status: 400 as const,
+              error: 'Format UID kartu RFID tidak valid. Contoh: A3 4F 2B 11.',
+            };
+          }
+          const rfidCollision = await tx.employee.findFirst({
+            where: {
+              rfidUid: parsedRfid,
+              id: { not: cleanId },
+            },
+            select: { nik: true, name: true },
+          });
+          if (rfidCollision) {
+            return {
+              status: 409 as const,
+              error: `Kartu RFID "${parsedRfid}" sudah terdaftar pada ${rfidCollision.name} (${rfidCollision.nik}).`,
+            };
+          }
+          nextRfidUid = parsedRfid;
+        }
+      }
+
       const imagePatch =
         imageInput.kind === 'set'
           ? { imageData: imageInput.dataUrl, imageUpdatedAt: new Date() }
@@ -636,6 +697,7 @@ export async function PUT(request: Request) {
         omit: { imageData: true },
         data: {
           ...(nextEmployeeCode !== undefined ? { employeeCode: nextEmployeeCode } : {}),
+          ...(nextRfidUid !== undefined ? { rfidUid: nextRfidUid } : {}),
           ...(typeof name === 'string' ? { name: name.trim() } : {}),
           ...(typeof role === 'string' && role.trim() ? { role: role.trim() } : {}),
           ...(typeof department === 'string' ? { department: department.trim() } : {}),

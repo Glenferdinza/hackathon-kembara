@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { AppShell } from '@/components/layout/AppShell';
 import { useToast } from '@/components/ui/Toast';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
@@ -16,9 +17,11 @@ import {
 } from '@/lib/usage-time';
 import { useRfidMqtt, type RfidMqttStatus } from '@/hooks/useRfidMqtt';
 import { invalidateDashboardSummaryCache } from '@/lib/dashboard-client';
+import { isUserBarcode, parseUserBarcodeNik } from '@/lib/user-barcode';
 import {
   RFID_MODES,
   RFID_MODE_LABELS,
+  isRfidMode,
   type RfidDeviceMessage,
   type RfidMode,
   type RfidScanEvent,
@@ -39,43 +42,114 @@ interface HolderInfo {
   shift?: string | null;
 }
 
-interface RfidUnitDetail {
+interface RfidLoanItemRecord {
   id: string;
-  unitCode: string;
-  rfidUid: string | null;
+  quantity: number;
+  returnedQuantity: number;
   status: string;
-  remainingLifeMinutes: number;
-  maxLifeMinutes: number;
-  tool: { id: string; code: string; name: string; status: string; location: string };
-  loanItems: Array<{
+  tool?: { id: string; code: string; name: string; location: string; unit: string; isConsumable: boolean } | null;
+  inventory?: { id: string; code: string; name: string; location: string; unit: string } | null;
+  toolUnit?: {
     id: string;
-    quantity: number;
-    returnedQuantity: number;
-    currentHolder: HolderInfo | null;
-    loanTransaction: {
-      id: string;
-      transactionNumber: string;
-      expectedReturnDate: string;
-      employee: HolderInfo;
-    };
+    unitCode: string;
+    status: string;
+    remainingLifeMinutes: number;
+    maxLifeMinutes: number;
+  } | null;
+  currentHolder?: HolderInfo | null;
+}
+
+interface RfidEmployeeDetail {
+  id: string;
+  nik: string;
+  employeeCode?: string | null;
+  userBarcode?: string | null;
+  rfidUid: string | null;
+  name: string;
+  role?: string | null;
+  department: string;
+  shift?: string | null;
+  phone?: string | null;
+  status: string;
+  loans: Array<{
+    id: string;
+    transactionNumber: string;
+    loanDate: string;
+    expectedReturnDate: string;
+    status: string;
+    items: RfidLoanItemRecord[];
+  }>;
+  heldItems: Array<
+    RfidLoanItemRecord & {
+      loanTransaction: {
+        id: string;
+        transactionNumber: string;
+        loanDate: string;
+        expectedReturnDate: string;
+        status: string;
+        employeeId: string;
+        employee: HolderInfo;
+      };
+    }
+  >;
+  loanRequests?: Array<{
+    id: string;
+    requestNumber: string;
+    status: string;
   }>;
 }
 
-interface RegisteredTag {
+interface BorrowedReturnChoice {
+  loanTransactionId: string;
+  transactionNumber: string;
+  loanItemId: string;
+  itemCode: string;
+  itemName: string;
+  unitCode: string | null;
+  remainingQty: number;
+  remainingLifeMinutes: number | null;
+  maxLifeMinutes: number | null;
+  sourceLabel: string;
+}
+
+interface ScannedToolUnitChoice {
   id: string;
   unitCode: string;
-  rfidUid: string;
   status: string;
   remainingLifeMinutes: number;
   maxLifeMinutes: number;
-  tool: { code: string; name: string };
+  tool: {
+    id: string;
+    code: string;
+    name: string;
+    location: string;
+    unit: string;
+    status: string;
+    availableStock: number;
+  };
+}
+
+interface RegisteredOperatorCard {
+  id: string;
+  nik: string;
+  employeeCode?: string | null;
+  name: string;
+  department: string;
+  shift?: string | null;
+  status: string;
+  rfidUid: string;
+  _count?: { loans: number };
 }
 
 interface EmployeeOption {
   id: string;
   nik?: string;
+  employeeCode?: string | null;
+  userBarcode?: string | null;
+  rfidUid?: string | null;
   name: string;
   department: string;
+  shift?: string | null;
   status: string;
 }
 
@@ -87,7 +161,7 @@ interface PendingTap {
 
 type LookupState =
   | { kind: 'loading' }
-  | { kind: 'found'; unit: RfidUnitDetail }
+  | { kind: 'found'; employee: RfidEmployeeDetail }
   | { kind: 'unregistered' }
   | { kind: 'error'; message: string };
 
@@ -127,11 +201,50 @@ function toLocalDateTimeInput(date: Date): string {
   )}`;
 }
 
-function unitStatusClass(status: string): string {
-  if (status === 'TERSEDIA') return 'text-[#1E40AF]';
-  if (status === 'PERLU_ASAH') return 'text-[#92400E]';
-  if (status === 'RUSAK' || status === 'HILANG') return 'text-[#991B1B]';
-  return 'text-slate-700';
+function collectOperatorReturnChoices(emp: RfidEmployeeDetail): BorrowedReturnChoice[] {
+  const seenItemIds = new Set<string>();
+  const choices: BorrowedReturnChoice[] = [];
+
+  for (const loan of emp.loans || []) {
+    for (const item of loan.items || []) {
+      const remainingQty = item.quantity - item.returnedQuantity;
+      if (remainingQty <= 0 || item.status === 'SELESAI') continue;
+      if (item.currentHolder && item.currentHolder.id !== emp.id) continue;
+      seenItemIds.add(item.id);
+      choices.push({
+        loanTransactionId: loan.id,
+        transactionNumber: loan.transactionNumber,
+        loanItemId: item.id,
+        itemCode: item.tool?.code || item.inventory?.code || '-',
+        itemName: item.tool?.name || item.inventory?.name || '-',
+        unitCode: item.toolUnit?.unitCode ?? null,
+        remainingQty,
+        remainingLifeMinutes: item.toolUnit?.remainingLifeMinutes ?? null,
+        maxLifeMinutes: item.toolUnit?.maxLifeMinutes ?? null,
+        sourceLabel: 'Pinjaman Langsung',
+      });
+    }
+  }
+
+  for (const held of emp.heldItems || []) {
+    if (seenItemIds.has(held.id)) continue;
+    const remainingQty = held.quantity - held.returnedQuantity;
+    if (remainingQty <= 0 || held.status === 'SELESAI') continue;
+    choices.push({
+      loanTransactionId: held.loanTransaction.id,
+      transactionNumber: held.loanTransaction.transactionNumber,
+      loanItemId: held.id,
+      itemCode: held.tool?.code || held.inventory?.code || '-',
+      itemName: held.tool?.name || held.inventory?.name || '-',
+      unitCode: held.toolUnit?.unitCode ?? null,
+      remainingQty,
+      remainingLifeMinutes: held.toolUnit?.remainingLifeMinutes ?? null,
+      maxLifeMinutes: held.toolUnit?.maxLifeMinutes ?? null,
+      sourceLabel: `Oper Shift dari ${held.loanTransaction.employee.name}`,
+    });
+  }
+
+  return choices;
 }
 
 const inputClass =
@@ -145,32 +258,45 @@ const secondaryBtn =
 function RfidStation() {
   const { showToast } = useToast();
   const { confirm } = useConfirm();
+  const searchParams = useSearchParams();
 
-  const [mode, setMode] = useState<RfidMode>('checkout');
-  const modeRef = useRef<RfidMode>('checkout');
+  const initialModeParam = searchParams.get('mode');
+  const initialNikParam = searchParams.get('nik') || '';
+  const initialMode: RfidMode = isRfidMode(initialModeParam) ? initialModeParam : 'checkout';
+
+  const [mode, setMode] = useState<RfidMode>(initialMode);
+  const modeRef = useRef<RfidMode>(initialMode);
 
   const [pending, setPending] = useState<PendingTap | null>(null);
   const [lookup, setLookup] = useState<LookupState | null>(null);
   const lookupSeqRef = useRef(0);
   const [submitting, setSubmitting] = useState(false);
 
-  const [registerUnitCode, setRegisterUnitCode] = useState('');
-  const [borrowerId, setBorrowerId] = useState('');
+  // Register mode: pasangkan UID kartu RFID ke NIK operator
+  const [registerNik, setRegisterNik] = useState(initialNikParam);
+
+  // Checkout mode: kartu RFID = operator, barcode = tool unit(s)
+  const [toolBarcodeInput, setToolBarcodeInput] = useState('');
+  const [toolLookupBusy, setToolLookupBusy] = useState(false);
+  const [checkoutUnits, setCheckoutUnits] = useState<ScannedToolUnitChoice[]>([]);
   const [expectedReturn, setExpectedReturn] = useState('');
   const [loanNotes, setLoanNotes] = useState('');
+
+  // Checkin mode: kartu RFID = operator, barcode = tool yang dikembalikan
+  const [selectedReturnItemId, setSelectedReturnItemId] = useState('');
+  const [returnBarcodeInput, setReturnBarcodeInput] = useState('');
   const [usedMinutes, setUsedMinutes] = useState('');
   const [isUnused, setIsUnused] = useState(false);
   const [returnCondition, setReturnCondition] = useState<string>('BAIK');
   const [returnNotes, setReturnNotes] = useState('');
 
   const [employees, setEmployees] = useState<EmployeeOption[]>([]);
-  const [tags, setTags] = useState<RegisteredTag[] | null>(null);
+  const [availableToolUnits, setAvailableToolUnits] = useState<ScannedToolUnitChoice[]>([]);
+  const [registeredCards, setRegisteredCards] = useState<RegisteredOperatorCard[] | null>(null);
   const [tapLog, setTapLog] = useState<TapLogEntry[]>([]);
   const logKeyRef = useRef(0);
 
   const sendRef = useRef<(message: RfidDeviceMessage) => Promise<boolean>>(async () => false);
-  // Tap yang sedang ditangani + balasan terakhir ke alat. Tap ulang tag yang sama (mode sama)
-  // tidak boleh mereset form yang sedang diisi admin; cukup kirim ulang balasan terakhir.
   const activeTapRef = useRef<{ uid: string; mode: RfidMode } | null>(null);
   const lastReplyRef = useRef<{ uid: string; message: RfidDeviceMessage } | null>(null);
 
@@ -189,31 +315,43 @@ function RfidStation() {
     []
   );
 
-  const loadTags = useCallback(async () => {
+  const loadRegisteredCards = useCallback(async () => {
     try {
       const res = await fetch('/api/rfid');
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        showToast(json.error || 'Gagal memuat daftar tag RFID.', 'error');
-        setTags([]);
+        showToast(json.error || 'Gagal memuat daftar kartu RFID operator.', 'error');
+        setRegisteredCards([]);
         return;
       }
-      setTags(Array.isArray(json.data) ? json.data : []);
+      setRegisteredCards(Array.isArray(json.data) ? json.data : []);
     } catch {
-      showToast('Gagal memuat daftar tag RFID.', 'error');
-      setTags([]);
+      showToast('Gagal memuat daftar kartu RFID operator.', 'error');
+      setRegisteredCards([]);
     }
   }, [showToast]);
+
+  const loadAvailableToolUnits = useCallback(async () => {
+    try {
+      const res = await fetch('/api/tool-units?status=TERSEDIA');
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && Array.isArray(json.data)) {
+        setAvailableToolUnits(json.data as ScannedToolUnitChoice[]);
+      }
+    } catch {
+      // abaikan
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
     fetch('/api/rfid')
       .then((res) => res.json().then((json) => ({ ok: res.ok, json })))
       .then(({ ok, json }) => {
-        if (active) setTags(ok && Array.isArray(json.data) ? json.data : []);
+        if (active) setRegisteredCards(ok && Array.isArray(json.data) ? json.data : []);
       })
       .catch(() => {
-        if (active) setTags([]);
+        if (active) setRegisteredCards([]);
       });
     fetch('/api/employees?compact=1')
       .then((res) => res.json())
@@ -223,15 +361,28 @@ function RfidStation() {
         }
       })
       .catch(() => undefined);
+    fetch('/api/tool-units?status=TERSEDIA')
+      .then((res) => res.json())
+      .then((json) => {
+        if (active && Array.isArray(json.data)) {
+          setAvailableToolUnits(json.data as ScannedToolUnitChoice[]);
+        }
+      })
+      .catch(() => undefined);
     return () => {
       active = false;
     };
   }, []);
 
-  const resetForms = useCallback(() => {
-    setRegisterUnitCode('');
-    setBorrowerId('');
+  const resetForms = useCallback((preservePresetNik = false) => {
+    if (!preservePresetNik) {
+      setRegisterNik('');
+    }
+    setToolBarcodeInput('');
+    setCheckoutUnits([]);
     setLoanNotes('');
+    setSelectedReturnItemId('');
+    setReturnBarcodeInput('');
     setUsedMinutes('');
     setIsUnused(false);
     setReturnCondition('BAIK');
@@ -257,7 +408,7 @@ function RfidStation() {
       activeTapRef.current = { uid: event.uid, mode: effectiveMode };
       lastReplyRef.current = null;
       const seq = ++lookupSeqRef.current;
-      resetForms();
+      resetForms(effectiveMode === 'register' && Boolean(initialNikParam));
       setPending({ uid: event.uid, mode: effectiveMode, deviceId: event.deviceId });
       setLookup({ kind: 'loading' });
 
@@ -266,8 +417,8 @@ function RfidStation() {
         const res = await fetch(`/api/rfid?uid=${encodeURIComponent(event.uid)}`);
         const json = await res.json().catch(() => ({}));
         if (res.status === 404) state = { kind: 'unregistered' };
-        else if (!res.ok) state = { kind: 'error', message: json.error || 'Gagal memeriksa tag RFID.' };
-        else state = { kind: 'found', unit: json.data as RfidUnitDetail };
+        else if (!res.ok) state = { kind: 'error', message: json.error || 'Gagal memeriksa kartu RFID.' };
+        else state = { kind: 'found', employee: json.data as RfidEmployeeDetail };
       } catch {
         state = { kind: 'error', message: 'Gagal menghubungi server.' };
       }
@@ -275,51 +426,70 @@ function RfidStation() {
       setLookup(state);
 
       if (state.kind === 'error') {
-        // Galat server boleh dicoba ulang dengan tap berikutnya
         activeTapRef.current = null;
         replyToDevice(event.uid, false, 'SERVER', 'Gagal Cek Data');
         appendLog({ uid: event.uid, mode: effectiveMode, result: state.message, ok: false });
         return;
       }
+
       if (effectiveMode === 'register') {
-        if (state.kind === 'found') setRegisterUnitCode(state.unit.unitCode);
+        if (state.kind === 'found') {
+          setRegisterNik(state.employee.nik);
+        }
         replyToDevice(
           event.uid,
           true,
-          state.kind === 'found' ? state.unit.unitCode : 'TAG BARU',
-          'Isi kode di Web',
+          state.kind === 'found' ? state.employee.nik : 'KARTU BARU',
+          'Pilih NIK di Web',
           true
         );
         return;
       }
+
       if (state.kind === 'unregistered') {
-        replyToDevice(event.uid, false, 'UNKNOWN', 'Belum Terdaftar');
-        appendLog({ uid: event.uid, mode: effectiveMode, result: 'Tag belum terdaftar', ok: false });
+        replyToDevice(event.uid, false, 'UNKNOWN', 'Blm Terdaftar');
+        appendLog({ uid: event.uid, mode: effectiveMode, result: 'Kartu RFID belum tertaut NIK', ok: false });
         return;
       }
 
-      const unit = state.unit;
-      if (effectiveMode === 'checkout' && unit.status !== 'TERSEDIA') {
-        const msg = unit.status === 'DIPINJAM' ? 'Masih Dipinjam' : `Status ${unit.status}`;
-        replyToDevice(event.uid, false, unit.unitCode, msg);
-        appendLog({ uid: event.uid, mode: effectiveMode, result: `${unit.unitCode}: ${msg}`, ok: false });
-        return;
-      }
-      if (effectiveMode === 'checkin' && unit.loanItems.length === 0) {
-        replyToDevice(event.uid, false, unit.unitCode, 'Tidak Dipinjam');
+      const emp = state.employee;
+      if (emp.status === 'NONAKTIF') {
+        replyToDevice(event.uid, false, emp.nik, 'Akun Nonaktif');
         appendLog({
           uid: event.uid,
           mode: effectiveMode,
-          result: `${unit.unitCode}: tidak sedang dipinjam`,
+          result: `${emp.name} (${emp.nik}): status NONAKTIF`,
           ok: false,
         });
         return;
       }
 
-      // Tap valid: beri tahu alat bahwa web sudah menerima dan admin melanjutkan di form
-      replyToDevice(event.uid, true, unit.unitCode, 'Lanjut di Web', true);
+      if (effectiveMode === 'checkin') {
+        const choices = collectOperatorReturnChoices(emp);
+        if (choices.length === 0) {
+          replyToDevice(event.uid, false, emp.nik, 'Tdk Ada Pinjaman');
+          appendLog({
+            uid: event.uid,
+            mode: effectiveMode,
+            result: `${emp.name} (${emp.nik}): tidak sedang meminjam barang`,
+            ok: false,
+          });
+          return;
+        }
+        if (choices.length === 1) {
+          setSelectedReturnItemId(choices[0].loanItemId);
+        }
+      }
+
+      replyToDevice(
+        event.uid,
+        true,
+        emp.nik,
+        effectiveMode === 'checkout' ? 'Scan Tool Web' : 'Lanjut di Web',
+        true
+      );
     },
-    [appendLog, replyToDevice, resetForms]
+    [appendLog, initialNikParam, replyToDevice, resetForms]
   );
 
   const {
@@ -338,10 +508,102 @@ function RfidStation() {
     sendRef.current = send;
   }, [send]);
 
-  // Scanner USB dipakai saat mode Daftarkan Tag: tembak barcode stiker unit untuk mengisi kode unit
+  const handleAddToolBarcode = useCallback(
+    async (rawCode: string) => {
+      const clean = rawCode.trim().toUpperCase();
+      if (!clean) return;
+      if (isUserBarcode(clean)) {
+        showToast('Barcode USR- adalah kartu user, bukan barcode tool.', 'error');
+        return;
+      }
+      setToolLookupBusy(true);
+      try {
+        const res = await fetch(`/api/tool-units?code=${encodeURIComponent(clean)}`);
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || !json.data) {
+          showToast(json.error || `Barcode unit "${clean}" tidak ditemukan.`, 'error');
+          return;
+        }
+        const unit = json.data as ScannedToolUnitChoice;
+        if (!unit.tool || unit.tool.status !== 'AKTIF') {
+          showToast(`Master tool untuk ${unit.unitCode} tidak aktif.`, 'error');
+          return;
+        }
+        if (unit.status !== 'TERSEDIA') {
+          showToast(`Unit ${unit.unitCode} berstatus ${unit.status} (tidak tersedia).`, 'error');
+          return;
+        }
+        setCheckoutUnits((prev) => {
+          if (prev.some((u) => u.id === unit.id)) {
+            showToast(`Unit ${unit.unitCode} sudah ada dalam daftar pinjam.`, 'info');
+            return prev;
+          }
+          const sameToolCount = prev.filter((u) => u.tool.id === unit.tool.id).length;
+          if (sameToolCount + 1 > unit.tool.availableStock) {
+            showToast(
+              `Stok tersedia untuk ${unit.tool.name} hanya ${unit.tool.availableStock} ${unit.tool.unit}.`,
+              'error'
+            );
+            return prev;
+          }
+          showToast(`Tool ${unit.unitCode} (${unit.tool.name}) ditambahkan.`, 'success');
+          return [...prev, unit];
+        });
+        setToolBarcodeInput('');
+      } catch {
+        showToast('Gagal memeriksa barcode unit tool.', 'error');
+      } finally {
+        setToolLookupBusy(false);
+      }
+    },
+    [showToast]
+  );
+
+  const handleSelectReturnByBarcode = useCallback(
+    (rawCode: string, emp: RfidEmployeeDetail) => {
+      const clean = rawCode.trim().toUpperCase();
+      if (!clean) return;
+      const choices = collectOperatorReturnChoices(emp);
+      const matched = choices.find(
+        (c) =>
+          c.unitCode?.toUpperCase() === clean ||
+          c.itemCode.toUpperCase() === clean ||
+          c.transactionNumber.toUpperCase() === clean
+      );
+      if (!matched) {
+        showToast(`Barcode "${clean}" tidak ditemukan di daftar pinjaman aktif ${emp.name}.`, 'error');
+        return;
+      }
+      setSelectedReturnItemId(matched.loanItemId);
+      setReturnBarcodeInput('');
+      showToast(
+        `Unit ${matched.unitCode || matched.itemCode} dipilih untuk dikembalikan.`,
+        'success'
+      );
+    },
+    [showToast]
+  );
+
+  // Scanner barcode USB:
+  // - Mode Daftarkan Kartu -> scan USR- barcode mengisi NIK operator
+  // - Mode Pinjam (setelah tap RFID operator) -> scan barcode unit tool (TOL-001-U01)
+  // - Mode Kembali (setelah tap RFID operator) -> scan barcode unit tool untuk memilih item kembali
   useBarcodeScanner({
-    enabled: pending?.mode === 'register',
-    onScan: (code) => setRegisterUnitCode(code),
+    enabled: Boolean(pending && lookup && lookup.kind !== 'loading' && lookup.kind !== 'error'),
+    onScan: (code) => {
+      if (pending?.mode === 'register') {
+        const parsed = parseUserBarcodeNik(code);
+        setRegisterNik(parsed ? parsed.nik : code.replace(/\D/g, '') || code);
+        return;
+      }
+      if (pending?.mode === 'checkout' && lookup?.kind === 'found') {
+        void handleAddToolBarcode(code);
+        return;
+      }
+      if (pending?.mode === 'checkin' && lookup?.kind === 'found') {
+        handleSelectReturnByBarcode(code, lookup.employee);
+      }
+    },
   });
 
   const changeMode = (next: RfidMode) => {
@@ -372,9 +634,9 @@ function RfidStation() {
 
   const submitRegister = async () => {
     if (!pending) return;
-    const unitCode = registerUnitCode.trim().toUpperCase();
-    if (!unitCode) {
-      showToast('Isi atau pindai kode unit tool yang akan dipasangi tag.', 'error');
+    const nikClean = registerNik.trim();
+    if (!nikClean) {
+      showToast('Pilih operator atau masukkan NIK 7 digit.', 'error');
       return;
     }
     setSubmitting(true);
@@ -382,26 +644,32 @@ function RfidStation() {
       const res = await fetch('/api/rfid', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'REGISTER', uid: pending.uid, unitCode }),
+        body: JSON.stringify({ action: 'REGISTER', uid: pending.uid, nik: nikClean }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        replyToDevice(pending.uid, false, unitCode, 'Gagal Daftar');
-        appendLog({ uid: pending.uid, mode: 'register', result: json.error || 'Gagal mendaftarkan tag', ok: false });
-        showToast(json.error || 'Gagal mendaftarkan tag RFID.', 'error');
+        replyToDevice(pending.uid, false, nikClean, 'Gagal Daftar');
+        appendLog({ uid: pending.uid, mode: 'register', result: json.error || 'Gagal mendaftarkan kartu', ok: false });
+        showToast(json.error || 'Gagal mendaftarkan kartu RFID operator.', 'error');
         return;
       }
-      const savedCode: string = json.data?.unitCode || unitCode;
-      replyToDevice(pending.uid, true, savedCode, 'Tag Terdaftar');
-      appendLog({ uid: pending.uid, mode: 'register', result: `Dipasangkan ke ${savedCode}`, ok: true });
+      const savedNik: string = json.data?.nik || nikClean;
+      const savedName: string = json.data?.name || savedNik;
+      replyToDevice(pending.uid, true, savedNik, 'NIK Terdaftar');
+      appendLog({
+        uid: pending.uid,
+        mode: 'register',
+        result: `Kartu tertaut ke ${savedName} (NIK ${savedNik})`,
+        ok: true,
+      });
       showToast(
-        json.data?.previousUnitCode
-          ? `Tag ${pending.uid} dipindahkan dari ${json.data.previousUnitCode} ke ${savedCode}.`
-          : `Tag ${pending.uid} terpasang ke unit ${savedCode}.`,
+        json.data?.previousNik
+          ? `Kartu ${pending.uid} dipindahkan dari NIK ${json.data.previousNik} ke ${savedName} (${savedNik}).`
+          : `Kartu ${pending.uid} terpasang ke ${savedName} (NIK ${savedNik}).`,
         'success'
       );
       clearPending();
-      void loadTags();
+      void loadRegisteredCards();
     } catch {
       showToast('Terjadi kesalahan jaringan.', 'error');
     } finally {
@@ -409,10 +677,10 @@ function RfidStation() {
     }
   };
 
-  const submitCheckout = async (unit: RfidUnitDetail) => {
+  const submitCheckout = async (emp: RfidEmployeeDetail) => {
     if (!pending) return;
-    if (!borrowerId) {
-      showToast('Pilih karyawan peminjam terlebih dahulu.', 'error');
+    if (checkoutUnits.length === 0) {
+      showToast('Scan barcode minimal 1 unit tool yang akan dipinjam.', 'error');
       return;
     }
     const due = new Date(expectedReturn);
@@ -420,46 +688,58 @@ function RfidStation() {
       showToast('Tenggat pengembalian harus setelah waktu sekarang.', 'error');
       return;
     }
+
+    // Kelompokkan unit berdasarkan tool.id sesuai kontrak POST /api/loans
+    const unitsByTool = new Map<string, string[]>();
+    for (const u of checkoutUnits) {
+      const arr = unitsByTool.get(u.tool.id) || [];
+      arr.push(u.id);
+      unitsByTool.set(u.tool.id, arr);
+    }
+    const items = Array.from(unitsByTool.entries()).map(([toolId, unitIds]) => ({
+      id: toolId,
+      itemType: 'TOOL',
+      quantity: unitIds.length,
+      toolUnitId: unitIds[0],
+      toolUnitIds: unitIds,
+    }));
+
     setSubmitting(true);
     try {
       const res = await fetch('/api/loans', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          employeeId: borrowerId,
+          employeeId: emp.id,
           expectedReturnDate: due.toISOString(),
-          purpose: 'Peminjaman via Stasiun RFID',
+          purpose: 'Peminjaman via Stasiun RFID Operator + Barcode Tool',
           notes: loanNotes.trim() || undefined,
-          items: [
-            {
-              id: unit.tool.id,
-              itemType: 'TOOL',
-              quantity: 1,
-              toolUnitId: unit.id,
-              toolUnitIds: [unit.id],
-            },
-          ],
+          items,
         }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        replyToDevice(pending.uid, false, unit.unitCode, 'Pinjam Gagal');
+        replyToDevice(pending.uid, false, emp.nik, 'Pinjam Gagal');
         appendLog({ uid: pending.uid, mode: 'checkout', result: json.error || 'Pinjam gagal', ok: false });
         showToast(json.error || 'Gagal mencatat peminjaman.', 'error');
         return;
       }
-      const borrower = employees.find((e) => e.id === borrowerId);
-      replyToDevice(pending.uid, true, unit.unitCode, 'Pinjam OK');
+      const unitCodes = checkoutUnits.map((u) => u.unitCode).join(', ');
+      replyToDevice(pending.uid, true, emp.nik, 'Pinjam OK');
       appendLog({
         uid: pending.uid,
         mode: 'checkout',
-        result: `${unit.unitCode} dipinjam ${borrower?.name || ''} (${json.data?.transactionNumber || 'tercatat'})`,
+        result: `${emp.name} (${emp.nik}) meminjam ${unitCodes} (${json.data?.transactionNumber || 'LOAN'})`,
         ok: true,
       });
-      showToast(`Peminjaman ${unit.unitCode} tercatat (${json.data?.transactionNumber || 'LOAN'}).`, 'success');
+      showToast(
+        `Peminjaman ${checkoutUnits.length} unit oleh ${emp.name} tercatat (${json.data?.transactionNumber || 'LOAN'}).`,
+        'success'
+      );
       invalidateDashboardSummaryCache();
       clearPending();
-      void loadTags();
+      void loadRegisteredCards();
+      void loadAvailableToolUnits();
     } catch {
       showToast('Terjadi kesalahan jaringan.', 'error');
     } finally {
@@ -467,10 +747,14 @@ function RfidStation() {
     }
   };
 
-  const submitCheckin = async (unit: RfidUnitDetail) => {
+  const submitCheckin = async (emp: RfidEmployeeDetail) => {
     if (!pending) return;
-    const activeLoan = unit.loanItems[0];
-    if (!activeLoan) return;
+    const choices = collectOperatorReturnChoices(emp);
+    const chosen = choices.find((c) => c.loanItemId === selectedReturnItemId);
+    if (!chosen) {
+      showToast('Pilih atau scan barcode alat yang akan dikembalikan.', 'error');
+      return;
+    }
     const minutes = parseDurationMinutesInput(usedMinutes, isUnused);
     if (minutes === null) {
       showToast('Isi durasi pemakaian (minimal 1 menit), atau centang Belum sempat dipakai.', 'error');
@@ -483,13 +767,13 @@ function RfidStation() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          loanTransactionId: activeLoan.loanTransaction.id,
+          loanTransactionId: chosen.loanTransactionId,
           condition: returnCondition,
-          notes: returnNotes.trim() || 'Pengembalian via Stasiun RFID',
+          notes: returnNotes.trim() || 'Pengembalian via Stasiun RFID Operator + Barcode Tool',
           returnItems: [
             {
-              loanItemId: activeLoan.id,
-              quantity: 1,
+              loanItemId: chosen.loanItemId,
+              quantity: chosen.remainingQty,
               condition: returnCondition,
               ...usagePayload,
             },
@@ -498,22 +782,23 @@ function RfidStation() {
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        replyToDevice(pending.uid, false, unit.unitCode, 'Kembali Gagal');
+        replyToDevice(pending.uid, false, emp.nik, 'Kembali Gagal');
         appendLog({ uid: pending.uid, mode: 'checkin', result: json.error || 'Pengembalian gagal', ok: false });
         showToast(json.error || 'Gagal mencatat pengembalian.', 'error');
         return;
       }
-      replyToDevice(pending.uid, true, unit.unitCode, 'Kembali OK');
+      replyToDevice(pending.uid, true, emp.nik, 'Kembali OK');
       appendLog({
         uid: pending.uid,
         mode: 'checkin',
-        result: `${unit.unitCode} kembali (${returnCondition}, ${minutes} mnt)`,
+        result: `${emp.name} (${emp.nik}) mengembalikan ${chosen.unitCode || chosen.itemCode} (${returnCondition}, ${minutes} mnt)`,
         ok: true,
       });
-      showToast(`Pengembalian ${unit.unitCode} tercatat.`, 'success');
+      showToast(`Pengembalian ${chosen.unitCode || chosen.itemCode} tercatat.`, 'success');
       invalidateDashboardSummaryCache();
       clearPending();
-      void loadTags();
+      void loadRegisteredCards();
+      void loadAvailableToolUnits();
     } catch {
       showToast('Terjadi kesalahan jaringan.', 'error');
     } finally {
@@ -521,11 +806,11 @@ function RfidStation() {
     }
   };
 
-  const handleUnregister = async (tag: RegisteredTag) => {
+  const handleUnregister = async (card: RegisteredOperatorCard) => {
     const ok = await confirm({
-      title: 'Lepas Tag RFID',
-      message: `Lepas tag ${tag.rfidUid} dari unit ${tag.unitCode}? Tag dapat didaftarkan ulang ke unit lain.`,
-      confirmText: 'Lepas Tag',
+      title: 'Lepas Kartu RFID Operator',
+      message: `Lepas kartu RFID ${card.rfidUid} dari operator ${card.name} (NIK ${card.nik})? Kartu dapat didaftarkan ulang ke operator lain.`,
+      confirmText: 'Lepas Kartu',
       cancelText: 'Batal',
       type: 'danger',
     });
@@ -534,15 +819,15 @@ function RfidStation() {
       const res = await fetch('/api/rfid', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'UNREGISTER', unitId: tag.id }),
+        body: JSON.stringify({ action: 'UNREGISTER', employeeId: card.id }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        showToast(json.error || 'Gagal melepas tag RFID.', 'error');
+        showToast(json.error || 'Gagal melepas kartu RFID.', 'error');
         return;
       }
-      showToast(`Tag dilepas dari unit ${tag.unitCode}.`, 'success');
-      void loadTags();
+      showToast(`Kartu dilepas dari operator ${card.name} (${card.nik}).`, 'success');
+      void loadRegisteredCards();
     } catch {
       showToast('Terjadi kesalahan jaringan.', 'error');
     }
@@ -550,13 +835,28 @@ function RfidStation() {
 
   const employeeOptions: ResponsiveSelectOption[] = useMemo(
     () =>
-      employees.map((e) => ({
-        value: e.id,
-        label: e.name,
-        subLabel: `${e.nik || '-'} · ${e.department}`,
-        searchText: `${e.name} ${e.nik || ''} ${e.department}`,
-      })),
+      employees
+        .filter((e): e is EmployeeOption & { nik: string } => Boolean(e.nik))
+        .map((e) => ({
+          value: e.nik,
+          label: e.name,
+          subLabel: `NIK ${e.nik} · ${e.department}${e.rfidUid ? ` · RFID ${e.rfidUid}` : ''}`,
+          searchText: `${e.name} ${e.nik} ${e.employeeCode || ''} ${e.department} ${e.rfidUid || ''}`,
+        })),
     [employees]
+  );
+
+  const availableToolUnitOptions: ResponsiveSelectOption[] = useMemo(
+    () =>
+      availableToolUnits
+        .filter((u) => !checkoutUnits.some((picked) => picked.id === u.id))
+        .map((u) => ({
+          value: u.unitCode,
+          label: `${u.unitCode} — ${u.tool.name}`,
+          subLabel: `${u.tool.code} · Rak ${u.tool.location} · Sisa umur ${u.remainingLifeMinutes} mnt`,
+          searchText: `${u.unitCode} ${u.tool.code} ${u.tool.name} ${u.tool.location}`,
+        })),
+    [availableToolUnits, checkoutUnits]
   );
 
   const mqttInfo = describeMqttStatus(mqttStatus, espActive, lastDeviceId);
@@ -566,9 +866,9 @@ function RfidStation() {
     <div className="max-w-7xl mx-auto space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
         <div>
-          <h1 className="text-lg sm:text-xl font-bold text-slate-900 font-heading">Stasiun RFID</h1>
+          <h1 className="text-lg sm:text-xl font-bold text-slate-900 font-heading">Stasiun RFID Operator</h1>
           <p className="text-xs text-slate-600 mt-0.5">
-            Hubungkan alat ESP32 (Lolin32 Lite + MFRC522) via WiFi MQTT untuk daftar tag, pinjam, dan kembali.
+            Tap kartu RFID operator (sinkron NIK karyawan) lewat ESP32 untuk identifikasi peminjam, lalu scan barcode unit tool untuk transaksi pinjam/kembali.
           </p>
         </div>
         <div className="text-xs text-slate-600 sm:text-right">
@@ -577,7 +877,7 @@ function RfidStation() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {/* Kolom kiri: mode + hasil tap */}
+        {/* Kolom kiri: mode + hasil tap kartu operator */}
         <section className="lg:col-span-2 bg-white border border-slate-200 rounded-lg">
           <div className="px-4 sm:px-5 py-3 bg-slate-50 border-b border-slate-200 rounded-t-lg">
             <div role="tablist" aria-label="Mode alat RFID" className="flex flex-wrap gap-2">
@@ -603,10 +903,10 @@ function RfidStation() {
           <div className="p-4 sm:p-5">
             {!pending || !lookup ? (
               <EmptyState
-                title="Menunggu Tap Tag RFID"
+                title="Menunggu Tap Kartu RFID Operator"
                 description={
                   isMqttConnected
-                    ? `Mode ${RFID_MODE_LABELS[mode]}. Dekatkan tag pada pembaca MFRC522.`
+                    ? `Mode ${RFID_MODE_LABELS[mode]}. Dekatkan kartu RFID karyawan/operator ke pembaca MFRC522.`
                     : 'MQTT belum terhubung. Klik Connect MQTT di panel Koneksi WiFi / MQTT ESP32.'
                 }
               />
@@ -615,7 +915,7 @@ function RfidStation() {
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
                   <div>
                     <div className="text-[11px] font-medium text-slate-600">
-                      UID Tag {pending.deviceId ? `· ${pending.deviceId}` : ''}
+                      UID Kartu RFID {pending.deviceId ? `· ${pending.deviceId}` : ''}
                     </div>
                     <div className="font-mono text-xl font-bold tracking-widest text-slate-900 tabular-nums">
                       {pending.uid}
@@ -636,9 +936,11 @@ function RfidStation() {
 
                   {lookup.kind === 'unregistered' && pending.mode !== 'register' && (
                     <div className="space-y-2 text-xs">
-                      <p className="font-semibold text-[#991B1B]">Tag ini belum dipasangkan ke unit tool.</p>
+                      <p className="font-semibold text-[#991B1B]">
+                        Kartu RFID ini belum didaftarkan ke NIK operator mana pun.
+                      </p>
                       <button type="button" onClick={() => changeMode('register')} className={secondaryBtn}>
-                        Pindah ke Mode Daftarkan Tag
+                        Pindah ke Mode Daftarkan Kartu
                       </button>
                     </div>
                   )}
@@ -653,45 +955,70 @@ function RfidStation() {
                     >
                       {lookup.kind === 'found' && (
                         <p className="text-xs text-slate-700">
-                          Saat ini terpasang di unit{' '}
-                          <span className="font-mono font-semibold text-slate-900">{lookup.unit.unitCode}</span>.
-                          Isi kode unit lain untuk memindahkan tag.
+                          Kartu saat ini terdaftar atas nama{' '}
+                          <span className="font-semibold text-slate-900">{lookup.employee.name}</span>{' '}
+                          (<span className="font-mono font-semibold text-slate-900">NIK {lookup.employee.nik}</span>).
+                          Pilih operator lain bila ingin memindahkan kartu.
                         </p>
                       )}
                       <div>
-                        <label htmlFor="rfid-unit-code" className={labelClass}>
-                          Kode Unit Tool
+                        <span className={labelClass}>Pilih Operator (NIK Karyawan)</span>
+                        <ResponsiveSelect
+                          value={registerNik}
+                          onChange={setRegisterNik}
+                          options={employeeOptions}
+                          placeholder="Pilih operator berdasarkan nama atau NIK..."
+                          searchable
+                          searchPlaceholder="Cari nama, NIK 7 digit, atau departemen..."
+                          ariaLabel="Pilih Operator NIK"
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="rfid-register-nik" className={labelClass}>
+                          Atau Ketik / Scan NIK Operator Langsung
                         </label>
                         <input
-                          id="rfid-unit-code"
+                          id="rfid-register-nik"
                           type="text"
-                          value={registerUnitCode}
-                          onChange={(e) => setRegisterUnitCode(e.target.value.toUpperCase())}
-                          placeholder="Contoh: TOL-001-U01, atau tembak barcode stiker unit"
+                          value={registerNik}
+                          onChange={(e) => setRegisterNik(e.target.value.toUpperCase())}
+                          placeholder="Contoh: 2600101 atau scan kartu USR-..."
                           className={`${inputClass} font-mono`}
                           autoComplete="off"
                         />
                       </div>
                       <div className="flex justify-end">
                         <button type="submit" disabled={submitting} className={primaryBtn}>
-                          {submitting ? 'Menyimpan...' : 'Pasangkan Tag'}
+                          {submitting ? 'Menyimpan...' : 'Pasangkan Kartu ke NIK'}
                         </button>
                       </div>
                     </form>
                   )}
 
                   {pending.mode !== 'register' && lookup.kind === 'found' && (
-                    <UnitActionPanel
-                      unit={lookup.unit}
+                    <OperatorActionPanel
+                      employee={lookup.employee}
                       mode={pending.mode}
                       submitting={submitting}
-                      employeeOptions={employeeOptions}
-                      borrowerId={borrowerId}
-                      onBorrowerChange={setBorrowerId}
+                      toolBarcodeInput={toolBarcodeInput}
+                      onToolBarcodeInputChange={setToolBarcodeInput}
+                      onAddToolBarcode={() => void handleAddToolBarcode(toolBarcodeInput)}
+                      onPickToolUnitFromList={(code) => void handleAddToolBarcode(code)}
+                      toolLookupBusy={toolLookupBusy}
+                      availableToolUnitOptions={availableToolUnitOptions}
+                      checkoutUnits={checkoutUnits}
+                      onRemoveCheckoutUnit={(unitId) =>
+                        setCheckoutUnits((prev) => prev.filter((u) => u.id !== unitId))
+                      }
                       expectedReturn={expectedReturn}
                       onExpectedReturnChange={setExpectedReturn}
                       loanNotes={loanNotes}
                       onLoanNotesChange={setLoanNotes}
+                      selectedReturnItemId={selectedReturnItemId}
+                      onSelectReturnItemId={setSelectedReturnItemId}
+                      returnBarcodeInput={returnBarcodeInput}
+                      onReturnBarcodeInputChange={setReturnBarcodeInput}
+                      onSearchReturnBarcode={() => handleSelectReturnByBarcode(returnBarcodeInput, lookup.employee)}
                       usedMinutes={usedMinutes}
                       isUnused={isUnused}
                       onUsedMinutesChange={setUsedMinutes}
@@ -703,8 +1030,8 @@ function RfidStation() {
                       onReturnConditionChange={setReturnCondition}
                       returnNotes={returnNotes}
                       onReturnNotesChange={setReturnNotes}
-                      onCheckout={() => void submitCheckout(lookup.unit)}
-                      onCheckin={() => void submitCheckin(lookup.unit)}
+                      onCheckout={() => void submitCheckout(lookup.employee)}
+                      onCheckin={() => void submitCheckin(lookup.employee)}
                     />
                   )}
                 </div>
@@ -855,32 +1182,31 @@ function RfidStation() {
             </div>
 
             <p className="text-[11px] text-slate-600 leading-relaxed">
-              * ESP32 (`thonny_esp32`) terhubung otomatis ke broker MQTT yang sama (default{' '}
-              <span className="font-mono font-semibold text-slate-800">broker.emqx.io</span>). Untuk akses HTTPS
-              production gunakan <strong>WSS port 8084</strong>; untuk HTTP lokal gunakan <strong>WS port 8083</strong>{' '}
-              atau Mosquitto lokal port <strong>9001</strong>.
+              * Kartu RFID terhubung langsung ke <strong>NIK tiap Operator</strong>, sedangkan alat/perkakas tetap dipindai menggunakan <strong>Barcode Unit Tool</strong>.
             </p>
           </div>
         </section>
       </div>
 
-      {/* Daftar tag terdaftar */}
+      {/* Daftar operator pemilik kartu RFID */}
       <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
         <div className="px-4 sm:px-5 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
           <h2 className="text-sm font-bold text-slate-900 font-heading">
-            Unit Bertag RFID{' '}
-            {tags && <span className="font-normal text-slate-600 tabular-nums">({tags.length})</span>}
+            Kartu RFID Operator Terdaftar{' '}
+            {registeredCards && (
+              <span className="font-normal text-slate-600 tabular-nums">({registeredCards.length})</span>
+            )}
           </h2>
-          <button type="button" onClick={() => void loadTags()} className={secondaryBtn}>
+          <button type="button" onClick={() => void loadRegisteredCards()} className={secondaryBtn}>
             Muat Ulang
           </button>
         </div>
-        {tags === null ? (
+        {registeredCards === null ? (
           <SkeletonTable rows={4} cols={5} />
-        ) : tags.length === 0 ? (
+        ) : registeredCards.length === 0 ? (
           <EmptyState
-            title="Belum Ada Tag Terpasang"
-            description="Pilih mode Daftarkan Tag, tap tag pada alat, lalu isi kode unit tool."
+            title="Belum Ada Kartu RFID Operator Terdaftar"
+            description="Pilih mode Daftarkan Kartu, tap kartu RFID pada ESP32, lalu pilih NIK operator."
           />
         ) : (
           <>
@@ -888,39 +1214,37 @@ function RfidStation() {
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-heading font-bold">
                   <tr>
-                    <th className="py-2 px-4">UID TAG</th>
-                    <th className="py-2 px-4">KODE UNIT</th>
-                    <th className="py-2 px-4">TOOL</th>
-                    <th className="py-2 px-4">STATUS</th>
-                    <th className="py-2 px-4 text-right">SISA UMUR</th>
+                    <th className="py-2 px-4">UID KARTU</th>
+                    <th className="py-2 px-4">NIK</th>
+                    <th className="py-2 px-4">NAMA OPERATOR</th>
+                    <th className="py-2 px-4">DEPARTEMEN / SHIFT</th>
+                    <th className="py-2 px-4 text-right">PINJAMAN AKTIF</th>
                     <th className="py-2 px-4 text-right">AKSI</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {tags.map((t) => (
-                    <tr key={t.id} className="hover:bg-slate-50">
-                      <td className="py-2 px-4 font-mono text-slate-900">{t.rfidUid}</td>
-                      <td className="py-2 px-4 font-mono font-semibold">
-                        <Link href={`/scan-tool?code=${encodeURIComponent(t.unitCode)}`} className="text-[#1E40AF] hover:underline">
-                          {t.unitCode}
+                  {registeredCards.map((c) => (
+                    <tr key={c.id} className="hover:bg-slate-50">
+                      <td className="py-2 px-4 font-mono text-slate-900">{c.rfidUid}</td>
+                      <td className="py-2 px-4 font-mono font-semibold text-slate-900 tabular-nums">
+                        <Link href={`/loans?emp=${encodeURIComponent(c.nik)}`} className="text-[#1E40AF] hover:underline">
+                          {c.nik}
                         </Link>
                       </td>
-                      <td className="py-2 px-4 text-slate-800">
-                        {t.tool.name} <span className="text-slate-600">({t.tool.code})</span>
+                      <td className="py-2 px-4 font-medium text-slate-900">{c.name}</td>
+                      <td className="py-2 px-4 text-slate-700">
+                        {c.department} {c.shift ? `· ${c.shift}` : ''}
                       </td>
-                      <td className={`py-2 px-4 font-semibold ${unitStatusClass(t.status)}`}>{t.status}</td>
                       <td className="py-2 px-4 text-right tabular-nums text-slate-800">
-                        {t.maxLifeMinutes > 0
-                          ? `${t.remainingLifeMinutes.toLocaleString('id-ID')} / ${t.maxLifeMinutes.toLocaleString('id-ID')} mnt`
-                          : `${t.remainingLifeMinutes.toLocaleString('id-ID')} mnt (Default 0)`}
+                        {c._count?.loans ?? 0}
                       </td>
                       <td className="py-2 px-4 text-right">
                         <button
                           type="button"
-                          onClick={() => void handleUnregister(t)}
+                          onClick={() => void handleUnregister(c)}
                           className="px-3 py-1.5 text-xs font-semibold text-[#991B1B] bg-white border border-slate-300 hover:bg-[#FEF2F2] rounded-md cursor-pointer"
                         >
-                          Lepas Tag
+                          Lepas Kartu
                         </button>
                       </td>
                     </tr>
@@ -929,24 +1253,28 @@ function RfidStation() {
               </table>
             </div>
             <ul className="md:hidden divide-y divide-slate-100">
-              {tags.map((t) => (
-                <li key={t.id} className="px-4 py-3 space-y-1 text-[13px]">
+              {registeredCards.map((c) => (
+                <li key={c.id} className="px-4 py-3 space-y-1 text-[13px]">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono font-semibold text-slate-900">{t.unitCode}</span>
-                    <span className={`text-xs font-semibold ${unitStatusClass(t.status)}`}>{t.status}</span>
+                    <span className="font-semibold text-slate-900">{c.name}</span>
+                    <span className="font-mono text-xs font-semibold text-[#1E40AF] tabular-nums">
+                      NIK {c.nik}
+                    </span>
                   </div>
-                  <div className="text-slate-700">{t.tool.name}</div>
-                  <div className="font-mono text-xs text-slate-600">UID {t.rfidUid}</div>
+                  <div className="text-xs text-slate-700">
+                    {c.department} {c.shift ? `· ${c.shift}` : ''}
+                  </div>
+                  <div className="font-mono text-xs text-slate-600">UID {c.rfidUid}</div>
                   <div className="flex items-center justify-between gap-2 pt-1">
                     <span className="text-xs tabular-nums text-slate-700">
-                      {t.remainingLifeMinutes.toLocaleString('id-ID')} mnt tersisa
+                      {c._count?.loans ?? 0} pinjaman aktif
                     </span>
                     <button
                       type="button"
-                      onClick={() => void handleUnregister(t)}
+                      onClick={() => void handleUnregister(c)}
                       className="min-h-[44px] px-3 text-xs font-semibold text-[#991B1B] bg-white border border-slate-300 rounded-md cursor-pointer"
                     >
-                      Lepas Tag
+                      Lepas Kartu
                     </button>
                   </div>
                 </li>
@@ -963,8 +1291,7 @@ function RfidStation() {
         </div>
         {tapLog.length === 0 ? (
           <p className="px-4 sm:px-5 py-4 text-xs text-slate-600">
-            Belum ada transaksi atau penolakan dari tap RFID pada sesi ini. Riwayat permanen tersedia di menu Riwayat
-            &amp; Laporan.
+            Belum ada transaksi atau penolakan dari tap kartu RFID operator pada sesi ini. Riwayat permanen tersedia di menu Riwayat &amp; Laporan.
           </p>
         ) : (
           <ul className="divide-y divide-slate-100">
@@ -974,7 +1301,7 @@ function RfidStation() {
                   {entry.at.toLocaleTimeString('id-ID')}
                 </span>
                 <span className="font-mono text-slate-900 w-32 shrink-0">{entry.uid}</span>
-                <span className="text-slate-700 w-28 shrink-0">{RFID_MODE_LABELS[entry.mode]}</span>
+                <span className="text-slate-700 w-32 shrink-0">{RFID_MODE_LABELS[entry.mode]}</span>
                 <span className={entry.ok ? 'text-slate-900' : 'text-[#991B1B] font-semibold'}>{entry.result}</span>
               </li>
             ))}
@@ -985,17 +1312,27 @@ function RfidStation() {
   );
 }
 
-interface UnitActionPanelProps {
-  unit: RfidUnitDetail;
+interface OperatorActionPanelProps {
+  employee: RfidEmployeeDetail;
   mode: RfidMode;
   submitting: boolean;
-  employeeOptions: ResponsiveSelectOption[];
-  borrowerId: string;
-  onBorrowerChange: (v: string) => void;
+  toolBarcodeInput: string;
+  onToolBarcodeInputChange: (v: string) => void;
+  onAddToolBarcode: () => void;
+  onPickToolUnitFromList: (code: string) => void;
+  toolLookupBusy: boolean;
+  availableToolUnitOptions: ResponsiveSelectOption[];
+  checkoutUnits: ScannedToolUnitChoice[];
+  onRemoveCheckoutUnit: (id: string) => void;
   expectedReturn: string;
   onExpectedReturnChange: (v: string) => void;
   loanNotes: string;
   onLoanNotesChange: (v: string) => void;
+  selectedReturnItemId: string;
+  onSelectReturnItemId: (id: string) => void;
+  returnBarcodeInput: string;
+  onReturnBarcodeInputChange: (v: string) => void;
+  onSearchReturnBarcode: () => void;
   usedMinutes: string;
   isUnused: boolean;
   onUsedMinutesChange: (v: string) => void;
@@ -1008,54 +1345,53 @@ interface UnitActionPanelProps {
   onCheckin: () => void;
 }
 
-function UnitActionPanel(props: UnitActionPanelProps) {
-  const { unit, mode, submitting } = props;
-  const activeLoan = unit.loanItems[0];
-  const holder = activeLoan?.currentHolder || activeLoan?.loanTransaction.employee || null;
-  const lifePct = unit.maxLifeMinutes > 0 ? Math.round((unit.remainingLifeMinutes / unit.maxLifeMinutes) * 100) : 0;
+function OperatorActionPanel(props: OperatorActionPanelProps) {
+  const { employee, mode, submitting } = props;
+  const returnChoices = useMemo(() => collectOperatorReturnChoices(employee), [employee]);
 
-  const canCheckout = mode === 'checkout' && unit.status === 'TERSEDIA';
-  const canCheckin = mode === 'checkin' && Boolean(activeLoan);
+  const canCheckout = mode === 'checkout' && employee.status !== 'NONAKTIF';
+  const canCheckin = mode === 'checkin' && returnChoices.length > 0;
 
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
         <div className="space-y-0.5">
-          <div className="text-[11px] text-slate-600">Unit Tool</div>
-          <div className="font-mono font-bold text-slate-900">
-            {unit.unitCode} <span className={`font-sans font-semibold ${unitStatusClass(unit.status)}`}>{unit.status}</span>
+          <div className="text-[11px] text-slate-600">Operator Teridentifikasi</div>
+          <div className="font-bold text-slate-900 text-sm">
+            {employee.name}{' '}
+            <span className="font-mono text-xs font-semibold text-[#1E40AF] tabular-nums">
+              (NIK {employee.nik})
+            </span>
           </div>
-          <div className="text-slate-800">
-            {unit.tool.name} ({unit.tool.code}) · Rak {unit.tool.location}
+          <div className="text-slate-700">
+            {employee.department} {employee.shift ? `· ${employee.shift}` : ''}
           </div>
-          <div className="tabular-nums text-slate-700">
-            {unit.maxLifeMinutes > 0
-              ? `Sisa umur ${unit.remainingLifeMinutes.toLocaleString('id-ID')} / ${unit.maxLifeMinutes.toLocaleString('id-ID')} mnt (${lifePct}%)`
-              : `Akumulasi pemakaian ${unit.remainingLifeMinutes.toLocaleString('id-ID')} mnt (Default 0)`}
+          <div className="text-slate-600">
+            Status: <span className={employee.status === 'NONAKTIF' ? 'font-semibold text-[#991B1B]' : 'font-semibold text-[#1E40AF]'}>{employee.status}</span>
           </div>
         </div>
         <div className="space-y-0.5">
-          <div className="text-[11px] text-slate-600">Pemegang Saat Ini</div>
-          {holder ? (
-            <>
-              <div className="font-semibold text-slate-900">{holder.name}</div>
-              <div className="font-mono text-slate-700">{holder.nik}</div>
-              <div className="text-slate-700">{activeLoan?.loanTransaction.transactionNumber}</div>
-            </>
-          ) : (
-            <div className="text-slate-800">Tersimpan di Tool Room</div>
+          <div className="text-[11px] text-slate-600">Pinjaman Aktif Saat Ini</div>
+          <div className="font-semibold text-slate-900 tabular-nums">
+            {returnChoices.length} unit/item belum kembali
+          </div>
+          {employee.loans.length > 0 && (
+            <div className="text-slate-700 truncate">
+              {employee.loans.map((l) => l.transactionNumber).join(', ')}
+            </div>
           )}
         </div>
       </div>
 
-      {mode === 'checkout' && !canCheckout && (
+      {employee.status === 'NONAKTIF' && (
         <p className="pt-3 border-t border-slate-100 text-xs font-semibold text-[#991B1B]">
-          Unit berstatus {unit.status} dan tidak dapat dipinjam.
+          Operator berstatus NONAKTIF dan tidak diizinkan melakukan peminjaman.
         </p>
       )}
-      {mode === 'checkin' && !canCheckin && (
+
+      {mode === 'checkin' && returnChoices.length === 0 && (
         <p className="pt-3 border-t border-slate-100 text-xs font-semibold text-[#991B1B]">
-          Unit ini tidak sedang dipinjam.
+          Operator ini tidak memiliki pinjaman alat aktif untuk dikembalikan.
         </p>
       )}
 
@@ -1068,17 +1404,82 @@ function UnitActionPanel(props: UnitActionPanelProps) {
           }}
         >
           <div>
-            <span className={labelClass}>Karyawan Peminjam</span>
-            <ResponsiveSelect
-              value={props.borrowerId}
-              onChange={props.onBorrowerChange}
-              options={props.employeeOptions}
-              placeholder="Pilih karyawan peminjam..."
-              searchable
-              searchPlaceholder="Cari nama, NIK, atau departemen..."
-              ariaLabel="Karyawan peminjam"
-            />
+            <label htmlFor="rfid-tool-barcode" className={labelClass}>
+              Scan Barcode Unit Tool (Khusus Tool)
+            </label>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                id="rfid-tool-barcode"
+                type="text"
+                value={props.toolBarcodeInput}
+                onChange={(e) => props.onToolBarcodeInputChange(e.target.value.toUpperCase())}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    props.onAddToolBarcode();
+                  }
+                }}
+                placeholder="Tembak scanner barcode atau ketik kode unit (TOL-001-U01)..."
+                className={`${inputClass} font-mono`}
+                autoComplete="off"
+                autoFocus
+              />
+              <button
+                type="button"
+                disabled={props.toolLookupBusy || !props.toolBarcodeInput.trim()}
+                onClick={props.onAddToolBarcode}
+                className={secondaryBtn}
+              >
+                {props.toolLookupBusy ? 'Mencari...' : '+ Tambah Tool'}
+              </button>
+            </div>
           </div>
+
+          {props.availableToolUnitOptions.length > 0 && (
+            <div>
+              <span className={labelClass}>Atau Pilih Unit Tool Tersedia</span>
+              <ResponsiveSelect
+                value=""
+                onChange={(val) => {
+                  if (val) props.onPickToolUnitFromList(val);
+                }}
+                options={props.availableToolUnitOptions}
+                placeholder="Pilih unit tool tersedia dari daftar..."
+                searchable
+                searchPlaceholder="Cari kode unit, nama tool, atau rak..."
+                ariaLabel="Pilih unit tool tersedia"
+              />
+            </div>
+          )}
+
+          {props.checkoutUnits.length > 0 && (
+            <div className="border-t border-slate-100 pt-2">
+              <div className="text-[11px] font-semibold text-slate-700 mb-1.5">
+                Daftar Tool yang Akan Dipinjam ({props.checkoutUnits.length} unit)
+              </div>
+              <ul className="divide-y divide-slate-100 border border-slate-200 rounded-md">
+                {props.checkoutUnits.map((u) => (
+                  <li key={u.id} className="px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                    <div className="min-w-0">
+                      <span className="font-mono font-bold text-slate-900">{u.unitCode}</span>{' '}
+                      <span className="text-slate-800">{u.tool.name}</span>
+                      <div className="text-[11px] text-slate-600 tabular-nums">
+                        Rak {u.tool.location} · Sisa umur {u.remainingLifeMinutes.toLocaleString('id-ID')} mnt
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => props.onRemoveCheckoutUnit(u.id)}
+                      className="px-2.5 py-1 text-xs font-semibold text-[#991B1B] hover:bg-[#FEF2F2] rounded cursor-pointer"
+                    >
+                      Hapus
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label htmlFor="rfid-due" className={labelClass}>
@@ -1094,7 +1495,7 @@ function UnitActionPanel(props: UnitActionPanelProps) {
             </div>
             <div>
               <label htmlFor="rfid-loan-notes" className={labelClass}>
-                Catatan (opsional)
+                Catatan / Mesin (opsional)
               </label>
               <input
                 id="rfid-loan-notes"
@@ -1106,8 +1507,9 @@ function UnitActionPanel(props: UnitActionPanelProps) {
               />
             </div>
           </div>
+
           <div className="flex justify-end">
-            <button type="submit" disabled={submitting} className={primaryBtn}>
+            <button type="submit" disabled={submitting || props.checkoutUnits.length === 0} className={primaryBtn}>
               {submitting ? 'Mencatat...' : 'Catat Peminjaman'}
             </button>
           </div>
@@ -1122,6 +1524,69 @@ function UnitActionPanel(props: UnitActionPanelProps) {
             props.onCheckin();
           }}
         >
+          <div>
+            <label htmlFor="rfid-return-barcode" className={labelClass}>
+              Scan Barcode Tool yang Dikembalikan (atau klik dari daftar di bawah)
+            </label>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                id="rfid-return-barcode"
+                type="text"
+                value={props.returnBarcodeInput}
+                onChange={(e) => props.onReturnBarcodeInputChange(e.target.value.toUpperCase())}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    props.onSearchReturnBarcode();
+                  }
+                }}
+                placeholder="Scan barcode unit (TOL-001-U01)..."
+                className={`${inputClass} font-mono`}
+                autoComplete="off"
+                autoFocus
+              />
+              <button
+                type="button"
+                disabled={!props.returnBarcodeInput.trim()}
+                onClick={props.onSearchReturnBarcode}
+                className={secondaryBtn}
+              >
+                Pilih Tool
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <span className={labelClass}>Pinjaman Aktif Operator ({returnChoices.length})</span>
+            <div className="divide-y divide-slate-100 border border-slate-200 rounded-md">
+              {returnChoices.map((c) => {
+                const selected = props.selectedReturnItemId === c.loanItemId;
+                return (
+                  <button
+                    key={c.loanItemId}
+                    type="button"
+                    onClick={() => props.onSelectReturnItemId(c.loanItemId)}
+                    className={`w-full text-left px-3 py-2.5 text-xs flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                      selected ? 'bg-blue-50 text-slate-900' : 'bg-white hover:bg-slate-50 text-slate-800'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="font-semibold">
+                        <span className="font-mono text-[#1E40AF]">{c.unitCode || c.itemCode}</span> · {c.itemName}
+                      </div>
+                      <div className="text-[11px] text-slate-600 tabular-nums">
+                        {c.transactionNumber} · {c.sourceLabel} · Qty {c.remainingQty}
+                      </div>
+                    </div>
+                    <span className={`text-xs font-semibold shrink-0 ${selected ? 'text-[#1E40AF]' : 'text-slate-500'}`}>
+                      {selected ? 'Dipilih' : 'Pilih'}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <UsageTimeWindowInput
@@ -1154,6 +1619,7 @@ function UnitActionPanel(props: UnitActionPanelProps) {
               </div>
             </div>
           </div>
+
           <div>
             <label htmlFor="rfid-return-notes" className={labelClass}>
               Catatan Kondisi (opsional)
@@ -1166,8 +1632,9 @@ function UnitActionPanel(props: UnitActionPanelProps) {
               className={inputClass}
             />
           </div>
+
           <div className="flex justify-end">
-            <button type="submit" disabled={submitting} className={primaryBtn}>
+            <button type="submit" disabled={submitting || !props.selectedReturnItemId} className={primaryBtn}>
               {submitting ? 'Mencatat...' : 'Catat Pengembalian'}
             </button>
           </div>
@@ -1180,7 +1647,9 @@ function UnitActionPanel(props: UnitActionPanelProps) {
 export default function RfidPage() {
   return (
     <AppShell>
-      <RfidStation />
+      <Suspense fallback={<SkeletonTable rows={4} cols={4} />}>
+        <RfidStation />
+      </Suspense>
     </AppShell>
   );
 }

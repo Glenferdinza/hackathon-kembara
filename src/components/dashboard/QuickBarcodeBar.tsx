@@ -188,7 +188,7 @@ export function QuickBarcodeBar() {
                 handleScan();
               }
             }}
-            placeholder="Scan barcode user (USR-...), NIK, unit, atau kode..."
+            placeholder="Scan barcode tool, kartu user (USR-...), NIK, atau UID RFID operator..."
             className="flex-1 min-w-0 bg-transparent py-1.5 sm:py-1 text-xs text-slate-900 placeholder:text-slate-500 focus:outline-none tabular-nums font-medium"
           />
           {result && (

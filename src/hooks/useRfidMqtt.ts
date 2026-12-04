@@ -84,7 +84,16 @@ function loadPahoScript(): Promise<void> {
   });
 }
 
-function getDefaultConfig(): RfidMqttConfig {
+const DETERMINISTIC_DEFAULT_CONFIG: RfidMqttConfig = {
+  host: 'broker.emqx.io',
+  port: 8083,
+  topicSub: 'ypti/rfid/scan',
+  topicPub: 'ypti/rfid/response',
+  clientId: 'ypti-web',
+  useSsl: false,
+};
+
+function getClientDefaultConfig(): RfidMqttConfig {
   const isHttps = typeof window !== 'undefined' && window.location.protocol === 'https:';
   return {
     host: 'broker.emqx.io',
@@ -97,8 +106,8 @@ function getDefaultConfig(): RfidMqttConfig {
 }
 
 function readStoredConfig(): RfidMqttConfig {
-  const defaults = getDefaultConfig();
-  if (typeof window === 'undefined') return defaults;
+  const defaults = getClientDefaultConfig();
+  if (typeof window === 'undefined') return DETERMINISTIC_DEFAULT_CONFIG;
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return defaults;
@@ -133,26 +142,32 @@ function readStoredConfig(): RfidMqttConfig {
   }
 }
 
+export interface UseRfidMqttOptions {
+  autoConnect?: boolean;
+}
+
 /**
- * Menghubungkan halaman Stasiun RFID dengan ESP32 (thonny_esp32/main.py)
- * lewat broker MQTT WebSocket menggunakan Paho MQTT CDN, persis seperti web/index.html.
+ * Menghubungkan halaman web dengan alat pembaca RFID ESP32 (thonny_esp32/main.py)
+ * lewat broker MQTT WebSocket menggunakan Paho MQTT CDN.
  */
-export function useRfidMqtt(onScan: (event: RfidScanEvent) => void) {
-  const [config, setConfig] = useState<RfidMqttConfig>(() => readStoredConfig());
+export function useRfidMqtt(
+  onScan: (event: RfidScanEvent) => void,
+  options?: UseRfidMqttOptions
+) {
+  const autoConnect = options?.autoConnect ?? true;
+  const [config, setConfig] = useState<RfidMqttConfig>(DETERMINISTIC_DEFAULT_CONFIG);
   const [status, setStatus] = useState<RfidMqttStatus>('disconnected');
   const [statusText, setStatusText] = useState('Status MQTT: Belum terhubung.');
   const [espActive, setEspActive] = useState(false);
   const [lastDeviceId, setLastDeviceId] = useState<string | null>(null);
 
   const clientRef = useRef<PahoClientInstance | null>(null);
-  const configRef = useRef(config);
+  const configRef = useRef<RfidMqttConfig>(DETERMINISTIC_DEFAULT_CONFIG);
   const onScanRef = useRef(onScan);
   const espTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const unmountedRef = useRef(false);
-
-  useEffect(() => {
-    configRef.current = config;
-  }, [config]);
+  // Suffix unik per instance halaman agar tab lain (/loans, /returns, /rfid) tidak saling memutus di broker MQTT.
+  const instanceSuffixRef = useRef('');
 
   useEffect(() => {
     onScanRef.current = onScan;
@@ -161,6 +176,7 @@ export function useRfidMqtt(onScan: (event: RfidScanEvent) => void) {
   const updateConfig = useCallback((patch: Partial<RfidMqttConfig>) => {
     setConfig((prev) => {
       const next = { ...prev, ...patch };
+      configRef.current = next;
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
       } catch {
@@ -188,7 +204,11 @@ export function useRfidMqtt(onScan: (event: RfidScanEvent) => void) {
     const cfg = override ?? configRef.current;
     const host = cfg.host.trim();
     const port = Number(cfg.port) || (cfg.useSsl ? 8084 : 8083);
-    const clientId = cfg.clientId.trim() || `ypti-web-${Date.now()}`;
+    const baseClientId = cfg.clientId.trim() || `ypti-web-${Date.now()}`;
+    if (!instanceSuffixRef.current) {
+      instanceSuffixRef.current = Math.random().toString(36).slice(2, 6);
+    }
+    const wireClientId = `${baseClientId}-${instanceSuffixRef.current}`;
     const topicSub = cfg.topicSub.trim();
 
     if (!host || !topicSub) {
@@ -198,7 +218,10 @@ export function useRfidMqtt(onScan: (event: RfidScanEvent) => void) {
     }
 
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...cfg, host, port, clientId, topicSub }));
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ ...cfg, host, port, clientId: baseClientId, topicSub })
+      );
     } catch {
       // abaikan
     }
@@ -226,7 +249,7 @@ export function useRfidMqtt(onScan: (event: RfidScanEvent) => void) {
         return;
       }
 
-      const client = new paho.Client(host, port, clientId);
+      const client = new paho.Client(host, port, wireClientId);
       clientRef.current = client;
 
       client.onConnectionLost = (resp) => {
@@ -298,8 +321,13 @@ export function useRfidMqtt(onScan: (event: RfidScanEvent) => void) {
 
   useEffect(() => {
     unmountedRef.current = false;
+    const initial = readStoredConfig();
+    configRef.current = initial;
     const timer = setTimeout(() => {
-      void connect();
+      setConfig(initial);
+      if (autoConnect) {
+        void connect(initial);
+      }
     }, 0);
     return () => {
       unmountedRef.current = true;
@@ -315,7 +343,7 @@ export function useRfidMqtt(onScan: (event: RfidScanEvent) => void) {
         }
       }
     };
-  }, [connect]);
+  }, [autoConnect, connect]);
 
   return {
     config,

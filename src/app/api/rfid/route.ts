@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { requireActiveSession } from '@/lib/auth';
 import { normalizeRfidUid } from '@/lib/rfid';
+import { parseUserBarcodeNik } from '@/lib/user-barcode';
 
 const ADMIN_ROLES = ['SUPER_ADMIN', 'ADMIN'] as const;
 
@@ -16,8 +17,8 @@ const holderSelect = {
 } as const;
 
 /**
- * GET /api/rfid?uid=A3 4F 2B 11  -> detail unit yang terpasang tag tersebut + pinjaman aktif
- * GET /api/rfid                  -> daftar seluruh unit yang sudah memiliki tag RFID
+ * GET /api/rfid?uid=A3 4F 2B 11  -> detail operator/karyawan pemilik kartu RFID + pinjaman & request aktif
+ * GET /api/rfid                  -> daftar seluruh operator/karyawan yang sudah memiliki kartu RFID
  */
 export async function GET(request: Request) {
   try {
@@ -36,66 +37,132 @@ export async function GET(request: Request) {
         );
       }
 
-      const unit = await prisma.toolUnit.findUnique({
+      const employee = await prisma.employee.findUnique({
         where: { rfidUid: uid },
-        include: {
-          tool: { select: { id: true, code: true, name: true, status: true, location: true, lifeAlertPercent: true } },
-          loanItems: {
-            where: { status: 'DIPINJAM' },
+        select: {
+          id: true,
+          nik: true,
+          employeeCode: true,
+          userBarcode: true,
+          rfidUid: true,
+          name: true,
+          role: true,
+          department: true,
+          shift: true,
+          phone: true,
+          status: true,
+          imageUpdatedAt: true,
+          loans: {
+            where: { status: { not: 'SELESAI' } },
             include: {
+              items: {
+                include: {
+                  tool: { select: { id: true, code: true, name: true, location: true, unit: true, isConsumable: true } },
+                  inventory: { select: { id: true, code: true, name: true, location: true, unit: true } },
+                  toolUnit: {
+                    select: {
+                      id: true,
+                      unitCode: true,
+                      status: true,
+                      remainingLifeMinutes: true,
+                      maxLifeMinutes: true,
+                    },
+                  },
+                  currentHolder: { select: holderSelect },
+                },
+              },
+            },
+            orderBy: { expectedReturnDate: 'asc' },
+          },
+          heldItems: {
+            where: {
+              status: 'DIPINJAM',
+            },
+            include: {
+              tool: { select: { id: true, code: true, name: true, location: true, unit: true, isConsumable: true } },
+              inventory: { select: { id: true, code: true, name: true, location: true, unit: true } },
+              toolUnit: {
+                select: {
+                  id: true,
+                  unitCode: true,
+                  status: true,
+                  remainingLifeMinutes: true,
+                  maxLifeMinutes: true,
+                },
+              },
               currentHolder: { select: holderSelect },
               loanTransaction: {
                 select: {
                   id: true,
                   transactionNumber: true,
+                  loanDate: true,
                   expectedReturnDate: true,
+                  status: true,
+                  employeeId: true,
                   employee: { select: holderSelect },
                 },
               },
             },
             orderBy: { createdAt: 'desc' },
-            take: 1,
+          },
+          loanRequests: {
+            where: { status: { in: ['MENUNGGU_ADMIN', 'SIAP_DIAMBIL'] } },
+            include: {
+              items: {
+                include: {
+                  tool: { select: { id: true, code: true, name: true, unit: true, isConsumable: true } },
+                  inventory: { select: { id: true, code: true, name: true, unit: true } },
+                },
+              },
+            },
+            orderBy: { createdAt: 'desc' },
           },
         },
       });
 
-      if (!unit) {
+      if (!employee) {
         return NextResponse.json(
-          { error: `Tag RFID ${uid} belum dipasangkan ke unit tool mana pun.`, uid },
+          { error: `Kartu RFID ${uid} belum didaftarkan ke NIK operator mana pun.`, uid },
           { status: 404 }
         );
       }
 
-      return NextResponse.json({ data: unit });
+      return NextResponse.json({ data: employee });
     }
 
-    const units = await prisma.toolUnit.findMany({
+    const employees = await prisma.employee.findMany({
       where: { rfidUid: { not: null } },
       select: {
         id: true,
-        unitCode: true,
-        rfidUid: true,
+        nik: true,
+        employeeCode: true,
+        name: true,
+        department: true,
+        shift: true,
         status: true,
-        remainingLifeMinutes: true,
-        maxLifeMinutes: true,
+        rfidUid: true,
         updatedAt: true,
-        tool: { select: { code: true, name: true } },
+        _count: {
+          select: {
+            loans: { where: { status: { not: 'SELESAI' } } },
+          },
+        },
       },
-      orderBy: { unitCode: 'asc' },
+      orderBy: { nik: 'asc' },
       take: 500,
     });
 
-    return NextResponse.json({ data: units });
+    return NextResponse.json({ data: employees });
   } catch (err) {
     console.error('[api/rfid GET]', err);
-    return NextResponse.json({ error: 'Gagal memuat data tag RFID.' }, { status: 500 });
+    return NextResponse.json({ error: 'Gagal memuat data kartu RFID operator.' }, { status: 500 });
   }
 }
 
 /**
  * POST /api/rfid
- * { action: 'REGISTER', uid, unitCode }  -> pasangkan tag ke unit (tag lama pada unit lain dilepas otomatis)
- * { action: 'UNREGISTER', unitId }       -> lepas tag dari unit
+ * { action: 'REGISTER', uid, nik }        -> pasangkan kartu RFID ke NIK operator (kartu lama pada operator lain dilepas otomatis)
+ * { action: 'UNREGISTER', employeeId }   -> lepas kartu RFID dari operator (mendukung employeeId atau nik)
  */
 export async function POST(request: Request) {
   try {
@@ -108,51 +175,82 @@ export async function POST(request: Request) {
 
     if (action === 'REGISTER') {
       const uid = normalizeRfidUid(body?.uid);
-      const unitCode = typeof body?.unitCode === 'string' ? body.unitCode.trim().toUpperCase() : '';
+      const rawIdentifier =
+        typeof body?.nik === 'string' && body.nik.trim()
+          ? body.nik.trim()
+          : typeof body?.employeeId === 'string' && body.employeeId.trim()
+            ? body.employeeId.trim()
+            : '';
+
       if (!uid) {
         return NextResponse.json(
           { error: 'Format UID RFID tidak valid. Contoh: A3 4F 2B 11.' },
           { status: 400 }
         );
       }
-      if (!unitCode) {
-        return NextResponse.json({ error: 'Kode unit tool wajib diisi.' }, { status: 400 });
+      if (!rawIdentifier) {
+        return NextResponse.json({ error: 'NIK atau karyawan operator wajib dipilih.' }, { status: 400 });
       }
+
+      const upperIdent = rawIdentifier.toUpperCase();
+      const parsedBarcode = parseUserBarcodeNik(upperIdent);
+      const digitsOnlyNik = rawIdentifier.replace(/\D/g, '');
 
       const result = await prisma.$transaction(async (tx) => {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'rfid:' + uid}))`;
 
-        const target = await tx.toolUnit.findFirst({
-          where: { OR: [{ unitCode }, { supplierCode: unitCode }] },
+        const target = await tx.employee.findFirst({
+          where: {
+            OR: [
+              { id: rawIdentifier },
+              { nik: rawIdentifier },
+              ...(digitsOnlyNik ? [{ nik: digitsOnlyNik }] : []),
+              { employeeCode: upperIdent },
+              { userBarcode: upperIdent },
+              ...(parsedBarcode ? [{ nik: parsedBarcode.nik }] : []),
+            ],
+          },
           select: {
             id: true,
-            unitCode: true,
+            nik: true,
+            name: true,
+            department: true,
+            status: true,
             rfidUid: true,
-            tool: { select: { isConsumable: true } },
           },
         });
+
         if (!target) {
-          return { status: 404 as const, error: `Unit tool "${unitCode}" tidak ditemukan.` };
+          return { status: 404 as const, error: `Operator dengan NIK / kode "${rawIdentifier}" tidak ditemukan.` };
         }
-        if (target.tool.isConsumable) {
+        if (target.status === 'NONAKTIF') {
           return {
             status: 400 as const,
-            error: `Unit "${target.unitCode}" tergolong barang habis pakai dan tidak memakai tag RFID.`,
+            error: `Operator ${target.name} (${target.nik}) berstatus NONAKTIF.`,
           };
         }
         if (target.rfidUid === uid) {
-          return { status: 200 as const, unitCode: target.unitCode, previousUnitCode: null, unchanged: true };
+          return {
+            status: 200 as const,
+            employeeId: target.id,
+            nik: target.nik,
+            name: target.name,
+            department: target.department,
+            previousNik: null,
+            previousName: null,
+            unchanged: true,
+          };
         }
 
-        const previous = await tx.toolUnit.findUnique({
+        const previous = await tx.employee.findUnique({
           where: { rfidUid: uid },
-          select: { id: true, unitCode: true },
+          select: { id: true, nik: true, name: true },
         });
         if (previous) {
-          await tx.toolUnit.update({ where: { id: previous.id }, data: { rfidUid: null } });
+          await tx.employee.update({ where: { id: previous.id }, data: { rfidUid: null } });
         }
 
-        await tx.toolUnit.update({ where: { id: target.id }, data: { rfidUid: uid } });
+        await tx.employee.update({ where: { id: target.id }, data: { rfidUid: uid } });
 
         await tx.auditLog.create({
           data: {
@@ -160,16 +258,20 @@ export async function POST(request: Request) {
             adminId: session.id,
             adminName: session.name,
             details:
-              `Tag RFID ${uid} dipasangkan ke unit ${target.unitCode}` +
-              (target.rfidUid ? ` (menggantikan tag ${target.rfidUid})` : '') +
-              (previous ? `; dilepas dari unit ${previous.unitCode}` : ''),
+              `Kartu RFID ${uid} dipasangkan ke operator NIK ${target.nik} (${target.name})` +
+              (target.rfidUid ? ` (menggantikan kartu ${target.rfidUid})` : '') +
+              (previous ? `; dilepas dari ${previous.nik} (${previous.name})` : ''),
           },
         });
 
         return {
           status: 200 as const,
-          unitCode: target.unitCode,
-          previousUnitCode: previous?.unitCode ?? null,
+          employeeId: target.id,
+          nik: target.nik,
+          name: target.name,
+          department: target.department,
+          previousNik: previous?.nik ?? null,
+          previousName: previous?.name ?? null,
           unchanged: false,
         };
       });
@@ -181,29 +283,30 @@ export async function POST(request: Request) {
     }
 
     if (action === 'UNREGISTER') {
-      const unitId = typeof body?.unitId === 'string' ? body.unitId : '';
-      if (!unitId) {
-        return NextResponse.json({ error: 'ID unit wajib diisi.' }, { status: 400 });
+      const employeeId = typeof body?.employeeId === 'string' ? body.employeeId.trim() : '';
+      const nik = typeof body?.nik === 'string' ? body.nik.trim() : '';
+      if (!employeeId && !nik) {
+        return NextResponse.json({ error: 'ID karyawan atau NIK operator wajib diisi.' }, { status: 400 });
       }
 
       const result = await prisma.$transaction(async (tx) => {
-        const unit = await tx.toolUnit.findUnique({
-          where: { id: unitId },
-          select: { id: true, unitCode: true, rfidUid: true },
+        const emp = await tx.employee.findFirst({
+          where: employeeId ? { id: employeeId } : { nik },
+          select: { id: true, nik: true, name: true, rfidUid: true },
         });
-        if (!unit) return { status: 404 as const, error: 'Unit tool tidak ditemukan.' };
-        if (!unit.rfidUid) return { status: 400 as const, error: 'Unit ini belum memiliki tag RFID.' };
+        if (!emp) return { status: 404 as const, error: 'Data operator tidak ditemukan.' };
+        if (!emp.rfidUid) return { status: 400 as const, error: 'Operator ini belum memiliki kartu RFID.' };
 
-        await tx.toolUnit.update({ where: { id: unit.id }, data: { rfidUid: null } });
+        await tx.employee.update({ where: { id: emp.id }, data: { rfidUid: null } });
         await tx.auditLog.create({
           data: {
             action: 'RFID_UNREGISTER',
             adminId: session.id,
             adminName: session.name,
-            details: `Tag RFID ${unit.rfidUid} dilepas dari unit ${unit.unitCode}`,
+            details: `Kartu RFID ${emp.rfidUid} dilepas dari operator NIK ${emp.nik} (${emp.name})`,
           },
         });
-        return { status: 200 as const, unitCode: unit.unitCode };
+        return { status: 200 as const, nik: emp.nik, name: emp.name };
       });
 
       if (result.status !== 200) {
@@ -216,11 +319,11 @@ export async function POST(request: Request) {
   } catch (err) {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
       return NextResponse.json(
-        { error: 'Tag RFID sedang dipasangkan oleh permintaan lain. Silakan coba lagi.' },
+        { error: 'Kartu RFID sedang dipasangkan oleh permintaan lain. Silakan coba lagi.' },
         { status: 409 }
       );
     }
     console.error('[api/rfid POST]', err);
-    return NextResponse.json({ error: 'Gagal menyimpan data tag RFID.' }, { status: 500 });
+    return NextResponse.json({ error: 'Gagal menyimpan data kartu RFID operator.' }, { status: 500 });
   }
 }

@@ -113,7 +113,7 @@ export async function GET(request: Request) {
           type: 'DANGER',
           urgent: true,
           title: 'Antrean Request Pinjam Baru',
-          description: `${counts.pendingRequestsCount} pengajuan pinjaman operator menunggu disiapkan (tap RFID unit).`,
+          description: `${counts.pendingRequestsCount} pengajuan pinjaman operator menunggu disiapkan dan scan barcode unit.`,
           link: '/requests',
         });
       }

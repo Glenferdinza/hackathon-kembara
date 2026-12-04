@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { Barcode, Download, FileSpreadsheet, Printer } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
@@ -41,6 +42,7 @@ interface Employee {
   nik: string;
   employeeCode?: string | null;
   userBarcode?: string | null;
+  rfidUid?: string | null;
   name: string;
   role?: string;
   department: string;
@@ -100,6 +102,7 @@ export default function EmployeesPage() {
   // Form State
   const [nik, setNik] = useState('');
   const [employeeCode, setEmployeeCode] = useState('');
+  const [rfidUidInput, setRfidUidInput] = useState('');
   const [name, setName] = useState('');
   const [role, setRole] = useState('Operator CNC');
   const [department, setDepartment] = useState('Machining CNC');
@@ -183,6 +186,7 @@ export default function EmployeesPage() {
   const handleOpenAdd = () => {
     setNik('');
     setEmployeeCode('');
+    setRfidUidInput('');
     setName('');
     setRole('Operator CNC');
     setDepartment('Machining CNC');
@@ -196,6 +200,7 @@ export default function EmployeesPage() {
   const handleOpenEdit = (emp: Employee) => {
     setSelectedEmp(emp);
     setEmployeeCode(emp.employeeCode || '');
+    setRfidUidInput(emp.rfidUid || '');
     setName(emp.name);
     setRole(emp.role || 'Operator CNC');
     setDepartment(emp.department);
@@ -237,6 +242,7 @@ export default function EmployeesPage() {
         body: JSON.stringify({
           nik: digitsOnlyNik,
           employeeCode: employeeCode.trim() || undefined,
+          rfidUid: rfidUidInput.trim() || undefined,
           name,
           role,
           department,
@@ -320,6 +326,7 @@ export default function EmployeesPage() {
         body: JSON.stringify({
           id: selectedEmp.id,
           employeeCode: employeeCode.trim() || null,
+          rfidUid: rfidUidInput.trim() || null,
           name,
           role,
           department,
@@ -561,6 +568,11 @@ export default function EmployeesPage() {
                         <div className="font-mono text-[11px] font-semibold text-[#1E40AF] tabular-nums mt-0.5">
                           {resolveEmployeeBarcode(emp)}
                         </div>
+                        {emp.rfidUid && (
+                          <div className="font-mono text-[11px] font-semibold text-slate-700 tabular-nums mt-0.5">
+                            RFID: {emp.rfidUid}
+                          </div>
+                        )}
                         <div className="text-[13px] font-bold text-slate-900 mt-0.5">{emp.name}</div>
                         <div className="text-xs text-slate-600 mt-0.5">
                           {emp.role || 'Operator CNC'} | {emp.department}
@@ -660,6 +672,11 @@ export default function EmployeesPage() {
                         <div className="text-[11px] font-mono font-semibold text-[#1E40AF]">
                           {resolveEmployeeBarcode(emp)}
                         </div>
+                        {emp.rfidUid && (
+                          <div className="text-[11px] font-mono font-semibold text-slate-700">
+                            RFID: {emp.rfidUid}
+                          </div>
+                        )}
                         {emp.employeeCode && (
                           <div className="text-[11px] font-medium text-slate-500">{emp.employeeCode}</div>
                         )}
@@ -825,6 +842,19 @@ export default function EmployeesPage() {
                 <span className="font-mono font-bold text-[#1E40AF] tabular-nums">
                   {nik.length === 7 ? `USR-${nik}` : 'USR-<7 digit NIK>'}
                 </span>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  UID Kartu RFID Operator (Opsional)
+                </label>
+                <input
+                  type="text"
+                  value={rfidUidInput}
+                  onChange={(e) => setRfidUidInput(e.target.value.toUpperCase())}
+                  placeholder="Contoh: A3 4F 2B 11 (bisa didaftarkan nanti lewat Stasiun RFID)"
+                  className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 font-mono uppercase tabular-nums focus:outline-none focus:border-[#1E40AF]"
+                />
               </div>
 
               <div>
@@ -1008,8 +1038,29 @@ export default function EmployeesPage() {
               <div className="px-3 py-2 rounded border border-slate-200 bg-slate-50 flex items-center justify-between gap-2 text-[11px]">
                 <span className="text-slate-600 font-medium">Barcode Otomatis User (Code 128)</span>
                 <span className="font-mono font-bold text-[#1E40AF] tabular-nums">
-                  {nik.length === 7 ? `USR-${nik}` : 'USR-<7 digit NIK>'}
+                  {resolveEmployeeBarcode(selectedEmp)}
                 </span>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="block font-semibold text-slate-700">
+                    UID Kartu RFID Operator (Opsional)
+                  </label>
+                  <Link
+                    href={`/rfid?mode=register&nik=${encodeURIComponent(selectedEmp.nik)}`}
+                    className="text-[11px] font-semibold text-[#1E40AF] hover:underline"
+                  >
+                    Tap via Stasiun RFID &rarr;
+                  </Link>
+                </div>
+                <input
+                  type="text"
+                  value={rfidUidInput}
+                  onChange={(e) => setRfidUidInput(e.target.value.toUpperCase())}
+                  placeholder="Contoh: A3 4F 2B 11 (kosongkan untuk melepas kartu)"
+                  className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 font-mono uppercase tabular-nums focus:outline-none focus:border-[#1E40AF]"
+                />
               </div>
 
               <div>
@@ -1210,10 +1261,15 @@ export default function EmployeesPage() {
                   <h3 className="font-bold font-heading text-slate-900 text-sm">
                     {selectedEmp.name}
                   </h3>
-                  <div className="mt-1">
-                    <span className="text-xs font-bold tracking-widest text-slate-900 font-mono tabular-nums">
+                  <div className="mt-1 space-y-0.5">
+                    <span className="text-xs font-bold tracking-widest text-slate-900 font-mono tabular-nums block">
                       NIK {selectedEmp.nik}
                     </span>
+                    {selectedEmp.rfidUid && (
+                      <span className="text-[10px] font-mono font-semibold text-[#1E40AF] tabular-nums block">
+                        RFID {selectedEmp.rfidUid}
+                      </span>
+                    )}
                   </div>
                   <p className="text-[11px] font-medium text-slate-700 mt-2">
                     {selectedEmp.role || 'Operator CNC'}

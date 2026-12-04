@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import Link from 'next/link';
-import { Nfc, Scan } from 'lucide-react';
+import { Nfc, Scan, ScanBarcode } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
 import { useToast } from '@/components/ui/Toast';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
@@ -10,7 +10,8 @@ import { SkeletonTable } from '@/components/ui/SkeletonTable';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Pagination } from '@/components/ui/Pagination';
 import { ResponsiveSelect } from '@/components/ui/ResponsiveSelect';
-import { useRfidStation } from '@/hooks/useRfidStation';
+import { useBarcodeScanner } from '@/hooks/useBarcodeScanner';
+import { useRfidMqtt } from '@/hooks/useRfidMqtt';
 import { normalizeRfidUid, type RfidDeviceMessage } from '@/lib/rfid';
 import { DEPARTMENT_OPTIONS, isMachineDept, SHIFT_OPTIONS } from '@/lib/departments';
 import { invalidateDashboardSummaryCache } from '@/lib/dashboard-client';
@@ -21,6 +22,7 @@ interface Employee {
   nik: string;
   employeeCode?: string | null;
   userBarcode?: string | null;
+  rfidUid?: string | null;
   cardVersion?: number;
   name: string;
   role?: string;
@@ -63,7 +65,6 @@ interface AvailableToolUnitOption {
   id: string;
   unitCode: string;
   supplierCode?: string | null;
-  rfidUid?: string | null;
   notes?: string | null;
   remainingLifeMinutes: number;
   maxLifeMinutes: number;
@@ -152,25 +153,75 @@ export default function LoansPage() {
   // 5. Submit & Bukti Transaksi Selesai
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [completedTx, setCompletedTx] = useState<CompletedTx | null>(null);
-  const [rfidUnitInput, setRfidUnitInput] = useState('');
-  const [rfidUnitBusy, setRfidUnitBusy] = useState(false);
+  const [unitBarcodeInput, setUnitBarcodeInput] = useState('');
+  const [unitBarcodeBusy, setUnitBarcodeBusy] = useState(false);
 
-  const rfidStationSendRef = useRef<((msg: RfidDeviceMessage) => Promise<boolean>) | null>(null);
+  const rfidMqttSendRef = useRef<((msg: RfidDeviceMessage) => Promise<boolean>) | null>(null);
 
-  const handleAddUnitByRfidOrCode = useCallback(
-    async (rawCode: string, fromStationUid?: string) => {
+  const handleOperatorRfidTap = useCallback(
+    async (rawUid: string) => {
+      const uid = normalizeRfidUid(rawUid);
+      if (!uid) return;
+      try {
+        const res = await fetch(`/api/rfid?uid=${encodeURIComponent(uid)}`);
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || !json.data) {
+          showToast(json.error || `Kartu RFID ${uid} belum terdaftar ke NIK operator.`, 'error');
+          if (rfidMqttSendRef.current) {
+            void rfidMqttSendRef.current({ uid, ok: false, tool: 'UNKNOWN', msg: 'Blm Terdaftar' });
+          }
+          return;
+        }
+        const emp = json.data as Employee;
+        if (emp.status === 'NONAKTIF') {
+          showToast(`Operator ${emp.name} (${emp.nik}) berstatus NONAKTIF.`, 'error');
+          if (rfidMqttSendRef.current) {
+            void rfidMqttSendRef.current({ uid, ok: false, tool: emp.nik, msg: 'Akun Nonaktif' });
+          }
+          return;
+        }
+        setEmployeesList((prev) => [emp, ...prev.filter((p) => p.id !== emp.id)]);
+        setEmployee(emp);
+        setIsUserScanModalOpen(false);
+        setUserScanInputCode('');
+        setUserScanStatus('IDLE');
+        setUserScanMessage('');
+        showToast(`Operator ${emp.name} (NIK ${emp.nik}) teridentifikasi via kartu RFID.`, 'success');
+        if (rfidMqttSendRef.current) {
+          void rfidMqttSendRef.current({ uid, ok: true, tool: emp.nik, msg: 'Operator OK' });
+        }
+      } catch {
+        showToast('Gagal memeriksa kartu RFID operator.', 'error');
+      }
+    },
+    [showToast]
+  );
+
+  const handleOperatorRfidTapRef = useRef(handleOperatorRfidTap);
+  useEffect(() => {
+    handleOperatorRfidTapRef.current = handleOperatorRfidTap;
+  }, [handleOperatorRfidTap]);
+
+  const rfidMqtt = useRfidMqtt((ev) => {
+    void handleOperatorRfidTapRef.current(ev.uid);
+  });
+
+  useEffect(() => {
+    rfidMqttSendRef.current = rfidMqtt.send;
+  }, [rfidMqtt.send]);
+
+  const handleAddUnitByBarcode = useCallback(
+    async (rawCode: string) => {
       const clean = rawCode.trim().toUpperCase();
       if (!clean) return;
-      setRfidUnitBusy(true);
+      if (isUserBarcode(clean)) return;
+      setUnitBarcodeBusy(true);
       try {
         const res = await fetch(`/api/tool-units?code=${encodeURIComponent(clean)}`);
         const json = await res.json().catch(() => ({}));
         if (!res.ok || !json.data) {
-          const errMsg = json.error || `Tag RFID / unit "${clean}" tidak terdaftar di database.`;
+          const errMsg = json.error || `Barcode unit "${clean}" tidak terdaftar di database.`;
           showToast(errMsg, 'error');
-          if (fromStationUid && rfidStationSendRef.current) {
-            void rfidStationSendRef.current({ uid: fromStationUid, ok: false, tool: clean, msg: 'Tag tdk terdaftar' });
-          }
           return;
         }
 
@@ -190,17 +241,11 @@ export default function LoansPage() {
 
         if (!unit.tool || unit.tool.status !== 'AKTIF') {
           showToast(`Master tool untuk unit ${unit.unitCode} tidak aktif.`, 'error');
-          if (fromStationUid && rfidStationSendRef.current) {
-            void rfidStationSendRef.current({ uid: fromStationUid, ok: false, tool: unit.unitCode, msg: 'Tool nonaktif' });
-          }
           return;
         }
 
         if (unit.status !== 'TERSEDIA') {
           showToast(`Unit ${unit.unitCode} berstatus ${unit.status} (tidak tersedia untuk dipinjam).`, 'error');
-          if (fromStationUid && rfidStationSendRef.current) {
-            void rfidStationSendRef.current({ uid: fromStationUid, ok: false, tool: unit.unitCode, msg: `Status ${unit.status}` });
-          }
           return;
         }
 
@@ -251,44 +296,27 @@ export default function LoansPage() {
           showToast(`Unit ${unit.unitCode} sudah ada di keranjang pinjaman.`, 'info');
         } else if (exceedsStock) {
           showToast(`Stok tersedia ${unit.tool.name} tidak mencukupi.`, 'error');
-          if (fromStationUid && rfidStationSendRef.current) {
-            void rfidStationSendRef.current({ uid: fromStationUid, ok: false, tool: unit.unitCode, msg: 'Stok habis' });
-          }
           return;
         } else {
-          showToast(
-            `Unit ${unit.unitCode}${unit.rfidUid ? ` (RFID ${unit.rfidUid})` : ''} masuk daftar pinjam.`,
-            'success'
-          );
-          if (fromStationUid && rfidStationSendRef.current) {
-            void rfidStationSendRef.current({ uid: fromStationUid, ok: true, tool: unit.unitCode, msg: 'Masuk keranjang' });
-          }
+          showToast(`Unit ${unit.unitCode} masuk daftar pinjam.`, 'success');
         }
-        setRfidUnitInput('');
-        if (currentView === 'PIC' && employee) {
-          setCurrentView('ITEMS');
-        }
+        setUnitBarcodeInput('');
       } catch {
-        showToast('Gagal memverifikasi tag RFID unit.', 'error');
+        showToast('Gagal memverifikasi barcode unit.', 'error');
       } finally {
-        setRfidUnitBusy(false);
+        setUnitBarcodeBusy(false);
       }
     },
-    [currentView, employee, showToast]
+    [showToast]
   );
 
-  const handleRfidTapRef = useRef(handleAddUnitByRfidOrCode);
-  useEffect(() => {
-    handleRfidTapRef.current = handleAddUnitByRfidOrCode;
-  }, [handleAddUnitByRfidOrCode]);
-
-  const rfidStation = useRfidStation((ev) => {
-    void handleRfidTapRef.current(ev.uid, ev.uid);
+  useBarcodeScanner({
+    enabled: currentView === 'ITEMS' && !completedTx && !isUserScanModalOpen && !isQuickAddEmpOpen,
+    onScan: (code) => {
+      if (isUserBarcode(code)) return;
+      void handleAddUnitByBarcode(code);
+    },
   });
-
-  useEffect(() => {
-    rfidStationSendRef.current = rfidStation.send;
-  }, [rfidStation.send]);
 
   const setDeadlinePreset = (hours: number) => {
     setActivePreset(hours);
@@ -507,11 +535,13 @@ export default function LoansPage() {
         }
       }
 
+      const normalizedInputRfid = normalizeRfidUid(raw);
       const found = employeesList.find(
         (e) =>
           e.userBarcode?.toUpperCase() === code ||
           e.nik.toUpperCase() === code ||
           e.employeeCode?.toUpperCase() === code ||
+          (normalizedInputRfid && e.rfidUid === normalizedInputRfid) ||
           e.name.toUpperCase().includes(code)
       );
 
@@ -935,10 +965,28 @@ export default function LoansPage() {
                       Pilih 1 karyawan yang bertanggung jawab atas pengambilan perkakas ini
                     </p>
                   </div>
-                  <span className="text-xs font-semibold text-slate-600">
-                    1 Penanggung Jawab
-                  </span>
-                </div>
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <span
+                        className={`inline-flex items-center gap-1 font-semibold ${
+                          rfidMqtt.status === 'connected' ? 'text-[#1E40AF]' : 'text-slate-600'
+                        }`}
+                      >
+                        <Nfc className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>
+                          {rfidMqtt.status === 'connected'
+                            ? 'Tap Kartu RFID Operator Siap'
+                            : 'Stasiun RFID Offline'}
+                        </span>
+                      </span>
+                      <Link
+                        href="/rfid"
+                        target="_blank"
+                        className="font-semibold text-[#1E40AF] hover:underline"
+                      >
+                        Atur RFID &rarr;
+                      </Link>
+                    </div>
+                  </div>
 
                 <div className="space-y-2">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
@@ -946,7 +994,7 @@ export default function LoansPage() {
                       Nama Karyawan / Penanggung Jawab *
                     </label>
                     <span className="text-xs text-slate-600">
-                      Cari nama/NIK, pilih dari daftar, atau scan barcode user
+                      Tap kartu RFID operator di ESP32, cari NIK, atau scan barcode USR-
                     </span>
                   </div>
 
@@ -1072,53 +1120,38 @@ export default function LoansPage() {
                   </button>
                 </div>
 
-                {/* Bar Cepat Tap RFID / Kode Unit Tool */}
+                {/* Bar Cepat Scan Barcode Unit Tool */}
                 <div className="p-3 bg-slate-50 border border-slate-200 rounded-md space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div className="flex items-center gap-1.5 font-semibold text-slate-800">
-                      <Nfc className="w-4 h-4 text-[#1E40AF]" aria-hidden="true" />
-                      <span>Tap Tag RFID Unit Alat (ESP32 / USB Reader)</span>
+                      <ScanBarcode className="w-4 h-4 text-[#1E40AF]" aria-hidden="true" />
+                      <span>Scan Barcode Unit Alat (Scanner USB / Kode Unit)</span>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`text-[11px] font-semibold ${
-                          rfidStation.device?.online ? 'text-[#1E40AF]' : 'text-slate-600'
-                        }`}
-                      >
-                        {rfidStation.device?.online
-                          ? `Online (${rfidStation.device.deviceId})`
-                          : 'Siap Input / Stasiun RFID'}
-                      </span>
-                      <Link
-                        href="/rfid"
-                        target="_blank"
-                        className="text-[11px] font-semibold text-[#1E40AF] hover:underline"
-                      >
-                        Atur Stasiun RFID &rarr;
-                      </Link>
-                    </div>
+                    <span className="text-[11px] font-medium text-slate-600">
+                      Barcode khusus untuk unit tool
+                    </span>
                   </div>
                   <div className="flex flex-col sm:flex-row gap-2">
                     <input
                       type="text"
-                      value={rfidUnitInput}
-                      onChange={(e) => setRfidUnitInput(e.target.value.toUpperCase())}
+                      value={unitBarcodeInput}
+                      onChange={(e) => setUnitBarcodeInput(e.target.value.toUpperCase())}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') {
                           e.preventDefault();
-                          void handleAddUnitByRfidOrCode(rfidUnitInput);
+                          void handleAddUnitByBarcode(unitBarcodeInput);
                         }
                       }}
-                      placeholder="Tap tag RFID (contoh A3 4F 2B 11) atau ketik kode unit (TOL-001-U01) lalu Enter..."
+                      placeholder="Tembak scanner barcode atau ketik kode unit (contoh TOL-001-U01) lalu Enter..."
                       className="flex-1 bg-white border border-slate-300 rounded px-3 py-1.5 font-mono text-xs font-semibold text-slate-900 placeholder:font-sans placeholder:font-normal placeholder:text-slate-500 focus:outline-none focus:border-[#1E40AF]"
                     />
                     <button
                       type="button"
-                      disabled={rfidUnitBusy || !rfidUnitInput.trim()}
-                      onClick={() => void handleAddUnitByRfidOrCode(rfidUnitInput)}
+                      disabled={unitBarcodeBusy || !unitBarcodeInput.trim()}
+                      onClick={() => void handleAddUnitByBarcode(unitBarcodeInput)}
                       className="min-h-[36px] px-3.5 py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded disabled:opacity-50 cursor-pointer shrink-0"
                     >
-                      {rfidUnitBusy ? 'Mencari...' : '+ Tambah via RFID'}
+                      {unitBarcodeBusy ? 'Mencari...' : '+ Tambah Barcode'}
                     </button>
                   </div>
                 </div>
@@ -1411,18 +1444,17 @@ export default function LoansPage() {
                                           : `Pilih unit spesifik atau biarkan otomatis (${unchosenPool.length} siap)...`
                                       }
                                       searchable={unchosenPool.length > 6}
-                                      searchPlaceholder="Cari kode unit, tag RFID, atau varian..."
+                                      searchPlaceholder="Cari kode unit atau varian..."
                                       options={unchosenPool.map((u) => ({
                                         value: u.id,
                                         label: u.unitCode,
                                         subLabel: [
-                                          u.rfidUid ? `RFID: ${u.rfidUid}` : '',
                                           u.notes || '',
                                           `${u.remainingLifeMinutes.toLocaleString('id-ID')} mnt`,
                                         ]
                                           .filter(Boolean)
                                           .join(' · '),
-                                        searchText: `${u.unitCode} ${u.rfidUid || ''} ${normalizeRfidUid(u.rfidUid || '')} ${u.notes || ''} ${u.supplierCode || ''}`,
+                                        searchText: `${u.unitCode} ${u.notes || ''} ${u.supplierCode || ''}`,
                                       }))}
                                     />
                                   </div>

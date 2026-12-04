@@ -1,9 +1,8 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
 import dynamic from 'next/dynamic';
-import { Nfc, ScanBarcode } from 'lucide-react';
+import { ScanBarcode } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
 import { useToast } from '@/components/ui/Toast';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
@@ -13,8 +12,8 @@ import { RefreshButton } from '@/components/ui/RefreshButton';
 import { ResponsiveSelect } from '@/components/ui/ResponsiveSelect';
 import { ModalDialog } from '@/components/ui/ModalDialog';
 import { useBarcodeScanner } from '@/hooks/useBarcodeScanner';
-import { useRfidStation } from '@/hooks/useRfidStation';
-import { normalizeRfidUid } from '@/lib/rfid';
+import { useRfidMqtt } from '@/hooks/useRfidMqtt';
+import { normalizeRfidUid, type RfidDeviceMessage } from '@/lib/rfid';
 import {
   invalidateDashboardSummaryCache,
   invalidateWaitingRequestsCountCache,
@@ -30,7 +29,6 @@ interface AvailableUnit {
   id: string;
   unitCode: string;
   supplierCode?: string | null;
-  rfidUid?: string | null;
   notes?: string | null;
   remainingLifeMinutes: number;
   maxLifeMinutes: number;
@@ -183,7 +181,6 @@ export default function AdminRequestsQueuePage() {
       includeOpenedPrefix = false
     ) => {
       const code = rawCode.trim().toUpperCase();
-      const normalizedUid = normalizeRfidUid(rawCode);
       if (!code) return;
 
       const toolItems = req.items.filter((i) => i.itemType === 'TOOL' && i.toolId);
@@ -195,8 +192,7 @@ export default function AdminRequestsQueuePage() {
         const matched = pool.find(
           (u) =>
             u.unitCode.toUpperCase() === code ||
-            (u.supplierCode && u.supplierCode.toUpperCase() === code) ||
-            (normalizedUid && u.rfidUid === normalizedUid)
+            (u.supplierCode && u.supplierCode.toUpperCase() === code)
         );
         if (!matched) continue;
 
@@ -218,7 +214,7 @@ export default function AdminRequestsQueuePage() {
       }
 
       showToast(
-        `Tag RFID / kode "${code}" tidak tersedia atau bukan milik perkakas pada request ${req.requestNumber}.`,
+        `Kode barcode "${code}" tidak tersedia atau bukan milik perkakas pada request ${req.requestNumber}.`,
         'error'
       );
     },
@@ -271,19 +267,17 @@ export default function AdminRequestsQueuePage() {
 
   const assignUnitCodeToItem = (reqItem: RequestItem, rawCode: string) => {
     const code = rawCode.trim().toUpperCase();
-    const normalizedUid = normalizeRfidUid(rawCode);
     if (!code || !reqItem.toolId) return;
 
     const pool = availableUnitsByTool[reqItem.toolId] || [];
     const matched = pool.find(
       (u) =>
         u.unitCode.toUpperCase() === code ||
-        (u.supplierCode && u.supplierCode.toUpperCase() === code) ||
-        (normalizedUid && u.rfidUid === normalizedUid)
+        (u.supplierCode && u.supplierCode.toUpperCase() === code)
     );
     if (!matched) {
       showToast(
-        `Tag RFID / kode "${code}" tidak tersedia atau bukan milik ${reqItem.tool?.name}.`,
+        `Kode barcode "${code}" tidak tersedia atau bukan milik ${reqItem.tool?.name}.`,
         'error'
       );
       return;
@@ -368,13 +362,66 @@ export default function AdminRequestsQueuePage() {
       await handleOpenPrepareModal(matchedReq, [unitData.unitCode || code]);
     } catch {
       pendingScansRef.current = [];
-      showToast('Gagal memeriksa tag RFID / kode unit.', 'error');
+      showToast('Gagal memeriksa kode barcode unit.', 'error');
     } finally {
       queueLookupBusyRef.current = false;
     }
   };
 
-  // Auto-capture USB Reader & Stasiun RFID ESP32 langsung di halaman Antrean & Modal Penyiapan
+  const rfidMqttSendRef = useRef<((msg: RfidDeviceMessage) => Promise<boolean>) | null>(null);
+
+  const handleOperatorRfidTap = async (rawUid: string) => {
+    const uid = normalizeRfidUid(rawUid);
+    if (!uid) return;
+    try {
+      const res = await fetch(`/api/rfid?uid=${encodeURIComponent(uid)}`);
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.data) {
+        showToast(json.error || `Kartu RFID ${uid} belum terdaftar ke NIK operator.`, 'error');
+        if (rfidMqttSendRef.current) {
+          void rfidMqttSendRef.current({ uid, ok: false, tool: 'UNKNOWN', msg: 'Blm Terdaftar' });
+        }
+        return;
+      }
+      const emp = json.data as { id: string; nik: string; name: string };
+      let waitingRequests = requests.filter((r) => r.status === 'MENUNGGU_ADMIN');
+      if (statusFilter !== 'MENUNGGU_ADMIN') {
+        try {
+          const wRes = await fetch('/api/loan-requests?status=MENUNGGU_ADMIN');
+          if (wRes.ok) {
+            const wJson = await wRes.json();
+            waitingRequests = wJson.data || [];
+          }
+        } catch {
+          // fallback lokal
+        }
+      }
+      const matchedReq = waitingRequests.find(
+        (r) => r.employee.id === emp.id || r.employee.nik === emp.nik
+      );
+      if (!matchedReq) {
+        showToast(`Operator ${emp.name} (NIK ${emp.nik}) tidak memiliki antrean MENUNGGU_ADMIN.`, 'info');
+        if (rfidMqttSendRef.current) {
+          void rfidMqttSendRef.current({ uid, ok: false, tool: emp.nik, msg: 'Tdk Ada Request' });
+        }
+        return;
+      }
+      showToast(`Request ${matchedReq.requestNumber} milik ${emp.name} (${emp.nik}) dibuka.`, 'success');
+      if (rfidMqttSendRef.current) {
+        void rfidMqttSendRef.current({ uid, ok: true, tool: emp.nik, msg: matchedReq.requestNumber });
+      }
+      await handleOpenPrepareModal(matchedReq);
+    } catch {
+      showToast('Gagal memeriksa kartu RFID operator.', 'error');
+    }
+  };
+
+  const handleOperatorRfidTapRef = useRef(handleOperatorRfidTap);
+  useEffect(() => {
+    handleOperatorRfidTapRef.current = handleOperatorRfidTap;
+  });
+
+  // Auto-capture USB Barcode Scanner untuk unit tool & ESP32 MQTT RFID untuk kartu operator
   useBarcodeScanner({
     enabled: !scanTargetItemId,
     onScan: (code) => {
@@ -383,9 +430,13 @@ export default function AdminRequestsQueuePage() {
     },
   });
 
-  useRfidStation((ev) => {
-    void handleGlobalBarcodeScan(ev.uid);
+  const rfidMqtt = useRfidMqtt((ev) => {
+    void handleOperatorRfidTapRef.current(ev.uid);
   });
+
+  useEffect(() => {
+    rfidMqttSendRef.current = rfidMqtt.send;
+  }, [rfidMqtt.send]);
 
   const removeAssignedUnit = (reqItemId: string, unitId: string) => {
     const nextMap: Record<string, string[]> = {
@@ -501,7 +552,7 @@ export default function AdminRequestsQueuePage() {
               </span>
             </div>
             <p className="text-xs text-slate-600 mt-0.5">
-              Daftar permintaan pinjaman dari operator lantai produksi. Ambil barang di rak, tap RFID unit (ESP32 / USB reader) atau pakai kamera cadangan, lalu klik OK.
+              Daftar permintaan pinjaman dari operator lantai produksi. Tap RFID operator untuk membuka requestnya, lalu scan barcode unit tool dan klik OK.
             </p>
           </div>
           <RefreshButton onRefresh={fetchRequests} loading={loading} />
@@ -611,7 +662,7 @@ export default function AdminRequestsQueuePage() {
                           onClick={() => handleOpenPrepareModal(req)}
                           className="flex-1 min-h-[44px] px-4 py-2 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-md cursor-pointer transition-colors"
                         >
-                          Tap RFID &amp; Siapkan
+                          Scan Barcode &amp; Siapkan
                         </button>
                         <button
                           type="button"
@@ -634,7 +685,7 @@ export default function AdminRequestsQueuePage() {
                   <tr>
                     <th className="py-2.5 px-3">NO. REQUEST</th>
                     <th className="py-2.5 px-3">PEMOHON (OPERATOR)</th>
-                    <th className="py-2.5 px-3">BARANG &amp; UNIT RFID</th>
+                    <th className="py-2.5 px-3">BARANG &amp; UNIT BARCODE</th>
                     <th className="py-2.5 px-3">KEPERLUAN &amp; TENGGAT</th>
                     <th className="py-2.5 px-3 text-center">STATUS</th>
                     <th className="py-2.5 px-3 text-right">AKSI</th>
@@ -700,7 +751,7 @@ export default function AdminRequestsQueuePage() {
                               onClick={() => handleOpenPrepareModal(req)}
                               className="px-3.5 py-1.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-md cursor-pointer transition-colors"
                             >
-                              Tap RFID &amp; Siapkan
+                              Scan Barcode &amp; Siapkan
                             </button>
                             <button
                               type="button"
@@ -737,20 +788,15 @@ export default function AdminRequestsQueuePage() {
             <div className="px-5 py-3 border-b border-slate-200 bg-slate-50 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <h2 className="text-sm font-heading font-bold text-slate-900">
-                  Siapkan &amp; Tap RFID Unit ({preparingReq.requestNumber})
+                  Siapkan &amp; Scan Barcode Unit ({preparingReq.requestNumber})
                 </h2>
                 <p className="text-[11px] text-slate-600">
-                  Pemohon {preparingReq.employee.name} ({preparingReq.employee.nik}) | Tap tag RFID unit di pembaca ESP32 atau masukkan kode unit.
+                  Pemohon {preparingReq.employee.name} ({preparingReq.employee.nik}) | Tembak scanner USB langsung ke stiker barcode wadah perkakas.
                 </p>
               </div>
-              <Link
-                href="/rfid"
-                target="_blank"
-                className="text-[11px] font-semibold text-[#1E40AF] hover:underline self-start sm:self-auto shrink-0 inline-flex items-center gap-1"
-              >
-                <Nfc className="w-3.5 h-3.5" />
-                <span>Stasiun RFID Siap</span>
-              </Link>
+              <span className="text-[11px] font-semibold text-[#1E40AF] self-start sm:self-auto shrink-0">
+                USB Auto-Scan Siap
+              </span>
             </div>
 
             <div className="p-3.5 sm:p-5 space-y-4 overflow-y-auto text-xs">
@@ -778,7 +824,7 @@ export default function AdminRequestsQueuePage() {
                               : 'text-[#92400E]'
                           }`}
                         >
-                          {pickedIds.length} / {item.requestedQty} Unit RFID
+                          {pickedIds.length} / {item.requestedQty} Unit Barcode
                         </span>
                       ) : (
                         <span className="text-xs font-semibold text-slate-700 shrink-0">
@@ -810,7 +856,7 @@ export default function AdminRequestsQueuePage() {
                                   assignUnitCodeToItem(item, quickCodeInput[item.id] || '');
                                 }
                               }}
-                              placeholder="Tap RFID (A3 4F 2B 11) atau ketik kode unit (TOL-001-U01)..."
+                              placeholder="Scan barcode / ketik kode unit (contoh TOL-001-U01)..."
                               className="flex-1 min-w-0 bg-white border border-slate-300 rounded px-2.5 py-1.5 font-mono text-xs font-bold focus:outline-none focus:border-[#1E40AF]"
                             />
                             <button
@@ -853,7 +899,7 @@ export default function AdminRequestsQueuePage() {
                             className="px-2.5 py-1.5 text-xs font-semibold text-[#1E40AF] bg-white border border-[#1E40AF] hover:bg-blue-50 rounded flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
                           >
                             <ScanBarcode className="w-3.5 h-3.5" />
-                            <span>Kamera Cadangan</span>
+                            <span>Kamera Barcode</span>
                           </button>
                         </div>
 
@@ -921,7 +967,7 @@ export default function AdminRequestsQueuePage() {
             }
             setScanTargetItemId(null);
           }}
-          title={scanTargetItem ? `Tap RFID / Scan Cadangan: ${scanTargetItem.tool?.name}` : 'Tap RFID / Scan Cadangan Unit'}
+          title={scanTargetItem ? `Scan Barcode: ${scanTargetItem.tool?.name}` : 'Scan Barcode Unit'}
           defaultMode="CAMERA"
         />
       )}

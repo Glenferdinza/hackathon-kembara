@@ -37,7 +37,6 @@ const BarcodeStickerModal = dynamic(
 
 interface ToolUnitItem extends PrintableToolUnit {
   toolId: string;
-  rfidUid?: string | null;
   usedLifeMinutes: number;
   resharpenCount: number;
   status: string;
@@ -1662,11 +1661,6 @@ export default function MasterToolPage() {
                                 <div className="font-mono font-bold text-slate-900 whitespace-nowrap">
                                   {u.unitCode}
                                 </div>
-                                {u.rfidUid && (
-                                  <div className="text-[11px] font-mono font-semibold text-[#1E40AF]">
-                                    RFID: {u.rfidUid}
-                                  </div>
-                                )}
                                 {(u.notes || u.supplierCode) && (
                                   <div className="text-[11px] text-slate-600 truncate max-w-[200px]">
                                     {[u.notes, u.supplierCode ? `Sup: ${u.supplierCode}` : ''].filter(Boolean).join(' · ')}
@@ -1805,7 +1799,7 @@ export default function MasterToolPage() {
           <form onSubmit={handleSaveUnitEdit} className="p-4 sm:p-5 space-y-3.5 text-xs">
             <div>
               <label className="block font-semibold text-slate-700 mb-1">
-                Kode Unit (RFID / Label) *
+                Kode Barcode Unit *
               </label>
               <input
                 type="text"

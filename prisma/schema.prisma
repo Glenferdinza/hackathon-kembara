@@ -52,6 +52,7 @@ model Employee {
   status            String             @default("AKTIF")
   cardVersion       Int                @default(1)
   userBarcode       String?            @unique // Barcode 1D unik user e.g. USR-2600101 (tidak pernah bentrok dengan TOL-/INV-)
+  rfidUid           String?            @unique // UID kartu RFID operator (MFRC522), format "A3 4F 2B 11"
   imageData         String? // Foto profil karyawan (data URL JPEG terkompresi)
   imageUpdatedAt    DateTime?
   createdAt         DateTime           @default(now())
@@ -156,7 +157,6 @@ model ToolUnit {
   tool                 Tool            @relation(fields: [toolId], references: [id], onDelete: Cascade)
   unitCode             String          @unique // Contoh: TOL-001-U01
   supplierCode         String? // Kode unit bawaan supplier (opsional)
-  rfidUid              String?         @unique // UID tag RFID MFRC522 terpasang, format "A3 4F 2B 11"
   maxLifeMinutes       Int             @default(1200)
   usedLifeMinutes      Int             @default(0)
   remainingLifeMinutes Int             @default(1200)
