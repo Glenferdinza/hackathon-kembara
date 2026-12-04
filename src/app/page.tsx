@@ -82,10 +82,7 @@ interface DashboardUpcomingLoan {
 
 type DashboardData = DashboardSummaryResponse;
 
-function formatWaNumber(phone: string): string {
-  const digits = phone.replace(/\D/g, '');
-  return digits.startsWith('0') ? `62${digits.slice(1)}` : digits;
-}
+const WA_TARGET_NUMBER = '6285816029217';
 
 export default function DashboardPage() {
   const { showToast } = useToast();
@@ -960,21 +957,19 @@ export default function DashboardPage() {
                               >
                                 Perpanjang Tenggat
                               </button>
-                              {loan.borrowerPhone && (
-                                <a
-                                  href={`https://wa.me/${formatWaNumber(loan.borrowerPhone)}?text=${encodeURIComponent(
-                                    `Yth. Bpk/Ibu ${loan.borrowerName}, Petugas Tool Room PT YPTI menginformasikan pengingat pengembalian perkakas untuk transaksi ${loan.transactionNumber} (${loan.itemsSummary}) dengan batas tenggat ${new Date(loan.expectedReturnDate).toLocaleString('id-ID')}. Terima kasih.`
-                                  )}`}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  aria-label="Kirim Pengingat WhatsApp"
-                                  title="Kirim Pengingat WhatsApp"
-                                  className="min-h-[42px] px-4 py-2 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200/70 rounded-full inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors"
-                                >
-                                  <WhatsAppIcon className="w-4 h-4 text-[#15803D] shrink-0" />
-                                  <span>WA</span>
-                                </a>
-                              )}
+                              <a
+                                href={`https://wa.me/${WA_TARGET_NUMBER}?text=${encodeURIComponent(
+                                  `Yth. Bpk/Ibu ${loan.borrowerName}, Petugas Tool Room PT YPTI menginformasikan pengingat pengembalian perkakas untuk transaksi ${loan.transactionNumber} (${loan.itemsSummary}) dengan batas tenggat ${new Date(loan.expectedReturnDate).toLocaleString('id-ID')}. Terima kasih.`
+                                )}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                aria-label="Kirim Pengingat WhatsApp"
+                                title="Kirim Pengingat WhatsApp"
+                                className="min-h-[42px] px-4 py-2 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200/70 rounded-full inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors"
+                              >
+                                <WhatsAppIcon className="w-4 h-4 text-[#15803D] shrink-0" />
+                                <span>WA</span>
+                              </a>
                             </div>
                           </div>
                         );
@@ -1047,21 +1042,19 @@ export default function DashboardPage() {
                                   >
                                     Perpanjang
                                   </button>
-                                  {loan.borrowerPhone && (
-                                    <a
-                                      href={`https://wa.me/${formatWaNumber(loan.borrowerPhone)}?text=${encodeURIComponent(
-                                        `Yth. Bpk/Ibu ${loan.borrowerName}, Petugas Tool Room PT YPTI menginformasikan pengingat pengembalian perkakas untuk transaksi ${loan.transactionNumber} (${loan.itemsSummary}) dengan batas tenggat ${new Date(loan.expectedReturnDate).toLocaleString('id-ID')}. Terima kasih.`
-                                      )}`}
-                                      target="_blank"
-                                      rel="noreferrer"
-                                      aria-label="Kirim Pengingat WhatsApp"
-                                      title="Kirim Pengingat WhatsApp"
-                                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 hover:text-slate-900 font-semibold text-[11px] transition-colors"
-                                    >
-                                      <WhatsAppIcon className="w-3.5 h-3.5 text-[#15803D] shrink-0" />
-                                      <span>WA</span>
-                                    </a>
-                                  )}
+                                  <a
+                                    href={`https://wa.me/${WA_TARGET_NUMBER}?text=${encodeURIComponent(
+                                      `Yth. Bpk/Ibu ${loan.borrowerName}, Petugas Tool Room PT YPTI menginformasikan pengingat pengembalian perkakas untuk transaksi ${loan.transactionNumber} (${loan.itemsSummary}) dengan batas tenggat ${new Date(loan.expectedReturnDate).toLocaleString('id-ID')}. Terima kasih.`
+                                    )}`}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    aria-label="Kirim Pengingat WhatsApp"
+                                    title="Kirim Pengingat WhatsApp"
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 hover:text-slate-900 font-semibold text-[11px] transition-colors"
+                                  >
+                                    <WhatsAppIcon className="w-3.5 h-3.5 text-[#15803D] shrink-0" />
+                                    <span>WA</span>
+                                  </a>
                                 </div>
                               </td>
                             </tr>

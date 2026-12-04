@@ -129,18 +129,11 @@ export async function GET(request: Request) {
       );
       const targetPerson = activeShiftedItem?.currentHolder || loan.employee;
 
-      // WhatsApp reminder link & template
-      let waLink = null;
+      // WhatsApp reminder link & template (diarahkan ke nomor tujuan tetap)
+      const phone = '6285816029217';
+      const message = `Halo Sdr/i ${targetPerson.name} (${targetPerson.department}),\n\nMengingatkan perihal peminjaman perkakas di Tool Room PT YPTI dengan No. Transaksi *${loan.transactionNumber}*:\nBarang: ${itemsList}\nTenggat Pengembalian: ${new Date(loan.expectedReturnDate).toLocaleString('id-ID')}\nStatus: *${status === 'TERLAMBAT' ? 'SUDAH MELEWATI TENGGAT' : 'JATUH TEMPO HARI INI'}*.\n\nMohon untuk segera mengembalikan unit tersebut ke ruang Tool Room / Gudang Pusat untuk verifikasi kondisi barang.\n\nTerima kasih.\n*Toolman Tool Room PT YPTI*`;
+      const waLink = `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
       let emailLink = null;
-
-      if (targetPerson.phone) {
-        let phone = targetPerson.phone.replace(/[^0-9]/g, '');
-        if (phone.startsWith('0')) {
-          phone = '62' + phone.slice(1);
-        }
-        const message = `Halo Sdr/i ${targetPerson.name} (${targetPerson.department}),\n\nMengingatkan perihal peminjaman perkakas di Tool Room PT YPTI dengan No. Transaksi *${loan.transactionNumber}*:\nBarang: ${itemsList}\nTenggat Pengembalian: ${new Date(loan.expectedReturnDate).toLocaleString('id-ID')}\nStatus: *${status === 'TERLAMBAT' ? 'SUDAH MELEWATI TENGGAT' : 'JATUH TEMPO HARI INI'}*.\n\nMohon untuk segera mengembalikan unit tersebut ke ruang Tool Room / Gudang Pusat untuk verifikasi kondisi barang.\n\nTerima kasih.\n*Toolman Tool Room PT YPTI*`;
-        waLink = `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
-      }
 
       if (targetPerson.email) {
         const subject = `[PENGINGAT TOOL ROOM PT YPTI] Pengembalian ${loan.transactionNumber}`;
