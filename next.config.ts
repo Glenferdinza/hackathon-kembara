@@ -28,8 +28,8 @@ const nextConfig: NextConfig = {
   async headers() {
     const isProd = process.env.NODE_ENV === 'production';
     const scriptSrc = isProd
-      ? "script-src 'self' 'unsafe-inline'"
-      : "script-src 'self' 'unsafe-inline' 'unsafe-eval'";
+      ? "script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com"
+      : "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdnjs.cloudflare.com";
     const securityHeaders = [
       { key: 'X-Content-Type-Options', value: 'nosniff' },
       { key: 'X-Frame-Options', value: 'DENY' },
@@ -43,7 +43,7 @@ const nextConfig: NextConfig = {
           "style-src 'self' 'unsafe-inline'",
           "img-src 'self' data: blob:",
           "font-src 'self' data:",
-          `connect-src 'self' https: ws://localhost:* wss://localhost:* http://127.0.0.1:*`,
+          `connect-src 'self' https: ws: wss: http://127.0.0.1:*`,
           "frame-ancestors 'none'",
           "base-uri 'self'",
           "form-action 'self'",

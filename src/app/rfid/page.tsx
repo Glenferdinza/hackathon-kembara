@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { AppShell } from '@/components/layout/AppShell';
 import { useToast } from '@/components/ui/Toast';
@@ -14,37 +14,16 @@ import {
   buildDurationMinutesClientPayload,
   parseDurationMinutesInput,
 } from '@/lib/usage-time';
-import {
-  Esp32UsbRfidSession,
-  isWebSerialSupported,
-  scanEsp32WifiViaUsb,
-  uploadEsp32FirmwareBundleViaUsb,
-  uploadEsp32MainPyViaUsb,
-  writeEsp32SettingsViaUsb,
-  type Esp32PortHandle,
-  type Esp32UsbDeviceInfo,
-  type Esp32WifiNetwork,
-} from '@/lib/esp32-serial';
-import {
-  useRfidStation,
-  type RfidPendingPair,
-  type RfidStationDevice,
-  type RfidStationStatus,
-} from '@/hooks/useRfidStation';
+import { useRfidMqtt, type RfidMqttStatus } from '@/hooks/useRfidMqtt';
 import { invalidateDashboardSummaryCache } from '@/lib/dashboard-client';
 import {
   RFID_MODES,
   RFID_MODE_LABELS,
-  normalizeRfidPairCode,
-  normalizeRfidUid,
   type RfidDeviceMessage,
   type RfidMode,
   type RfidScanEvent,
 } from '@/lib/rfid';
 
-/** Nama & sandi WiFi setup yang dipancarkan alat (harus sama dengan config.py firmware). */
-const DEVICE_SETUP_SSID = 'YPTI-RFID-SETUP';
-const DEVICE_SETUP_PASSWORD = 'ypti1234';
 const RETURN_CONDITIONS = [
   { value: 'BAIK', label: 'Baik' },
   { value: 'PERLU_ASAH', label: 'Perlu Asah' },
@@ -121,64 +100,24 @@ interface TapLogEntry {
   ok: boolean;
 }
 
-function buildEsp32ConfigPy(serverUrl: string): string {
-  const safeUrl = serverUrl.replace(/["\\]/g, '').trim().replace(/\/+$/, '');
-  return `# KONFIGURASI SMARTTOOL-CHECK YPTI (LOLIN32 LITE + MFRC522)
-DEVICE_ID = "ESP32-YPTI-01"
-
-SETUP_AP_SSID = "${DEVICE_SETUP_SSID}"
-SETUP_AP_PASSWORD = "${DEVICE_SETUP_PASSWORD}"
-SETUP_TIMEOUT_S = 600
-
-# Terisi otomatis saat diunduh dari halaman Stasiun RFID
-DEFAULT_SERVER_URL = "${safeUrl}"
-
-PIN_I2C_SDA = 19
-PIN_I2C_SCL = 23
-I2C_FREQ = 400000
-LCD_ADDR = 0x27
-
-PIN_SPI_SCK = 18
-PIN_SPI_MOSI = 13
-PIN_SPI_MISO = 12
-PIN_RFID_RST = 15
-PIN_RFID_CS = 5
-
-PIN_BTN_MODE = 14
-PIN_BTN_MUTE = 27
-PIN_BTN_RESET = 26
-
-PIN_BUZZER = 25
-`;
-}
-
-function describeDevice(
-  status: RfidStationStatus,
-  device: RfidStationDevice | null,
-  pendingPair: RfidPendingPair | null,
-  usbDevice: Esp32UsbDeviceInfo | null
+function describeMqttStatus(
+  status: RfidMqttStatus,
+  espActive: boolean,
+  lastDeviceId: string | null
 ): { label: string; className: string } {
-  if (usbDevice) {
-    return { label: `Online · USB Langsung · ${usbDevice.deviceId}`, className: 'text-[#1E40AF]' };
+  if (status === 'connecting') {
+    return { label: 'Menghubungkan MQTT...', className: 'text-[#92400E]' };
   }
-  if (status === 'loading') return { label: 'Memeriksa...', className: 'text-slate-600' };
-  if (status === 'error') return { label: 'Server tidak terjangkau', className: 'text-[#991B1B]' };
-  if (pendingPair && !device?.online) {
-    return {
-      label: `Menunggu kode pairing${pendingPair.ip ? ` · ${pendingPair.ip}` : ''}`,
-      className: 'text-[#92400E]',
-    };
+  if (status === 'error') {
+    return { label: 'MQTT Terputus / Error', className: 'text-[#991B1B]' };
   }
-  if (!device) return { label: 'Belum terhubung', className: 'text-[#92400E]' };
-  if (!device.lastSeenAt) return { label: 'Belum pernah terhubung', className: 'text-[#92400E]' };
-  if (!device.online) {
-    return {
-      label: `Offline · terakhir ${new Date(device.lastSeenAt).toLocaleTimeString('id-ID')}`,
-      className: 'text-[#991B1B]',
-    };
+  if (status === 'disconnected') {
+    return { label: 'MQTT Offline', className: 'text-slate-600' };
   }
-  const parts = [device.deviceId, device.ip].filter(Boolean).join(' · ');
-  return { label: `Online · WiFi${parts ? ` · ${parts}` : ''}`, className: 'text-[#1E40AF]' };
+  const devLabel = lastDeviceId ? ` · ${lastDeviceId}` : '';
+  return espActive
+    ? { label: `MQTT Connected · ESP32 Scan Aktif${devLabel}`, className: 'text-[#1E40AF]' }
+    : { label: `MQTT Connected · ESP32 Standby${devLabel}`, className: 'text-[#1E40AF]' };
 }
 
 function toLocalDateTimeInput(date: Date): string {
@@ -203,33 +142,10 @@ const primaryBtn =
 const secondaryBtn =
   'min-h-[44px] sm:min-h-[38px] px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-md cursor-pointer disabled:opacity-50 transition-colors';
 
-const subscribeNoop = () => () => {};
-
 function RfidStation() {
   const { showToast } = useToast();
   const { confirm } = useConfirm();
-  const webSerialSupported = useSyncExternalStore(subscribeNoop, isWebSerialSupported, () => false);
 
-  const [pairCode, setPairCode] = useState('');
-  const [pairing, setPairing] = useState(false);
-  const [deviceLanIp, setDeviceLanIp] = useState('');
-  const [newToken, setNewToken] = useState<{ token: string; serverUrl: string } | null>(null);
-  const [generatingToken, setGeneratingToken] = useState(false);
-  const [usbSsid, setUsbSsid] = useState('');
-  const [usbPassword, setUsbPassword] = useState('');
-  const [showUsbPassword, setShowUsbPassword] = useState(false);
-  const [usbNetworks, setUsbNetworks] = useState<Esp32WifiNetwork[]>([]);
-  const [usbScanning, setUsbScanning] = useState(false);
-  const [usbSaving, setUsbSaving] = useState(false);
-  const [usbMessage, setUsbMessage] = useState<{ text: string; ok: boolean } | null>(null);
-  const usbPortRef = useRef<Esp32PortHandle | null>(null);
-  const usbSessionRef = useRef<Esp32UsbRfidSession | null>(null);
-  const [usbDevice, setUsbDevice] = useState<Esp32UsbDeviceInfo | null>(null);
-  const [usbConnecting, setUsbConnecting] = useState(false);
-  const [usbNeedsFirmware, setUsbNeedsFirmware] = useState(false);
-  const [usbFlashing, setUsbFlashing] = useState(false);
-  const [usbFlashPct, setUsbFlashPct] = useState(0);
-  const [usbLiveMessage, setUsbLiveMessage] = useState<{ text: string; ok: boolean } | null>(null);
   const [mode, setMode] = useState<RfidMode>('checkout');
   const modeRef = useRef<RfidMode>('checkout');
 
@@ -247,7 +163,6 @@ function RfidStation() {
   const [returnCondition, setReturnCondition] = useState<string>('BAIK');
   const [returnNotes, setReturnNotes] = useState('');
 
-  const [simUid, setSimUid] = useState('');
   const [employees, setEmployees] = useState<EmployeeOption[]>([]);
   const [tags, setTags] = useState<RegisteredTag[] | null>(null);
   const [tapLog, setTapLog] = useState<TapLogEntry[]>([]);
@@ -256,8 +171,7 @@ function RfidStation() {
   const sendRef = useRef<(message: RfidDeviceMessage) => Promise<boolean>>(async () => false);
   // Tap yang sedang ditangani + balasan terakhir ke alat. Tap ulang tag yang sama (mode sama)
   // tidak boleh mereset form yang sedang diisi admin; cukup kirim ulang balasan terakhir.
-  // Tap simulasi tidak dibalas ke alat fisik.
-  const activeTapRef = useRef<{ uid: string; mode: RfidMode; simulated: boolean } | null>(null);
+  const activeTapRef = useRef<{ uid: string; mode: RfidMode } | null>(null);
   const lastReplyRef = useRef<{ uid: string; message: RfidDeviceMessage } | null>(null);
 
   const appendLog = useCallback((entry: Omit<TapLogEntry, 'key' | 'at'>) => {
@@ -267,11 +181,9 @@ function RfidStation() {
   }, []);
 
   const replyToDevice = useCallback(
-    (uid: string, ok: boolean, tool: string, msg: string, pending = false) => {
-      const message: RfidDeviceMessage = { uid, ok, tool, msg, ...(pending ? { pending: true as const } : {}) };
+    (uid: string, ok: boolean, tool: string, msg: string, pendingFlag = false) => {
+      const message: RfidDeviceMessage = { uid, ok, tool, msg, ...(pendingFlag ? { pending: true as const } : {}) };
       lastReplyRef.current = { uid, message };
-      const active = activeTapRef.current;
-      if (active?.simulated && active.uid === uid) return;
       void sendRef.current(message);
     },
     []
@@ -333,7 +245,7 @@ function RfidStation() {
       const active = activeTapRef.current;
       if (active && active.uid === event.uid && active.mode === effectiveMode) {
         const last = lastReplyRef.current;
-        if (last && last.uid === event.uid && !active.simulated) void sendRef.current(last.message);
+        if (last && last.uid === event.uid) void sendRef.current(last.message);
         return;
       }
 
@@ -342,7 +254,7 @@ function RfidStation() {
         setMode(event.mode);
       }
 
-      activeTapRef.current = { uid: event.uid, mode: effectiveMode, simulated: event.deviceId === 'SIMULASI' };
+      activeTapRef.current = { uid: event.uid, mode: effectiveMode };
       lastReplyRef.current = null;
       const seq = ++lookupSeqRef.current;
       resetForms();
@@ -410,31 +322,21 @@ function RfidStation() {
     [appendLog, replyToDevice, resetForms]
   );
 
-  const { status, errorText, device, pendingPair, send, refresh } = useRfidStation(handleScan);
-  const handleScanRef = useRef(handleScan);
-  useEffect(() => {
-    handleScanRef.current = handleScan;
-  }, [handleScan]);
-
-  const sendToActiveDevice = useCallback(
-    async (message: RfidDeviceMessage): Promise<boolean> => {
-      if (usbSessionRef.current) {
-        return usbSessionRef.current.sendMessage(message);
-      }
-      return send(message);
-    },
-    [send]
-  );
+  const {
+    config: mqttConfig,
+    updateConfig: updateMqttConfig,
+    status: mqttStatus,
+    statusText: mqttStatusText,
+    espActive,
+    lastDeviceId,
+    connect: connectMqtt,
+    disconnect: disconnectMqtt,
+    send,
+  } = useRfidMqtt(handleScan);
 
   useEffect(() => {
-    sendRef.current = sendToActiveDevice;
-  }, [sendToActiveDevice]);
-
-  useEffect(() => {
-    return () => {
-      void usbSessionRef.current?.disconnect();
-    };
-  }, []);
+    sendRef.current = send;
+  }, [send]);
 
   // Scanner USB dipakai saat mode Daftarkan Tag: tembak barcode stiker unit untuk mengisi kode unit
   useBarcodeScanner({
@@ -449,7 +351,7 @@ function RfidStation() {
     activeTapRef.current = null;
     setPending(null);
     setLookup(null);
-    if (usbSessionRef.current || device) void sendToActiveDevice({ set_mode: next });
+    if (mqttStatus === 'connected') void send({ set_mode: next });
   };
 
   const clearPending = () => {
@@ -459,322 +361,13 @@ function RfidStation() {
     setLookup(null);
   };
 
-  const handlePairSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const code = normalizeRfidPairCode(pairCode);
-    if (!code) {
-      showToast('Masukkan 6 digit angka yang tampil di layar LCD alat.', 'error');
-      return;
+  const handleSyncModeToEsp = async () => {
+    const ok = await send({ set_mode: modeRef.current });
+    if (ok) {
+      showToast(`Mode ${RFID_MODE_LABELS[modeRef.current]} dikirim ke ESP32.`, 'success');
+    } else {
+      showToast('MQTT belum terhubung. Klik Connect MQTT terlebih dahulu.', 'error');
     }
-    setPairing(true);
-    try {
-      const res = await fetch('/api/rfid/station', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'PAIR', code }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        showToast(json.error || 'Gagal menghubungkan alat.', 'error');
-        return;
-      }
-      setPairCode('');
-      setNewToken(null);
-      showToast('Alat terhubung. Status akan berubah menjadi Online dalam beberapa detik.', 'success');
-      void refresh();
-    } catch {
-      showToast('Terjadi kesalahan jaringan.', 'error');
-    } finally {
-      setPairing(false);
-    }
-  };
-
-  const handleOpenDeviceLan = (e: React.FormEvent) => {
-    e.preventDefault();
-    const ip = deviceLanIp.trim();
-    if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) {
-      showToast('Masukkan alamat IP alat yang tampil di layar LCD, contoh: 192.168.1.25.', 'error');
-      return;
-    }
-    const targetUrl = `http://${ip}/?server=${encodeURIComponent(window.location.origin)}`;
-    window.open(targetUrl, '_blank', 'noopener,noreferrer');
-  };
-
-  const handleDownloadConfig = () => {
-    const content = buildEsp32ConfigPy(window.location.origin);
-    const blob = new Blob([content], { type: 'text/x-python;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'config.py';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
-    showToast('config.py siap pakai diunduh dengan alamat server ini.', 'success');
-  };
-
-  const connectUsbLive = async (existingPort?: Esp32PortHandle | null) => {
-    if (usbSessionRef.current) return;
-    setUsbConnecting(true);
-    setUsbNeedsFirmware(false);
-    setUsbLiveMessage(null);
-    try {
-      const session = await Esp32UsbRfidSession.connect(
-        {
-          onReady: (info) => {
-            setUsbDevice(info);
-            setUsbNeedsFirmware(false);
-            setUsbLiveMessage({ text: `Terhubung langsung via kabel USB (${info.deviceId}).`, ok: true });
-            if (info.mode && info.mode !== modeRef.current) {
-              modeRef.current = info.mode;
-              setMode(info.mode);
-            }
-          },
-          onScan: (event) => {
-            void handleScanRef.current(event);
-          },
-          onModeChange: (nextMode) => {
-            if (nextMode !== modeRef.current) {
-              modeRef.current = nextMode;
-              setMode(nextMode);
-              lookupSeqRef.current += 1;
-              activeTapRef.current = null;
-              setPending(null);
-              setLookup(null);
-            }
-          },
-          onFirmwareNeedUpdate: () => {
-            setUsbNeedsFirmware(true);
-            setUsbLiveMessage({
-              text: 'ESP32 belum memakai firmware mode USB terbaru. Klik Pasang Firmware USB di bawah untuk memperbarui langsung tanpa Thonny.',
-              ok: false,
-            });
-          },
-          onDisconnect: (reason) => {
-            usbSessionRef.current = null;
-            setUsbDevice(null);
-            if (reason) {
-              setUsbLiveMessage({ text: reason, ok: false });
-              showToast(reason, 'error');
-            }
-          },
-        },
-        existingPort ?? usbPortRef.current
-      );
-      usbSessionRef.current = session;
-      usbPortRef.current = session.getPort();
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Gagal menghubungkan ESP32 lewat USB.';
-      if (!/No port selected|cancelled|aborted/i.test(msg)) {
-        usbPortRef.current = null;
-        setUsbLiveMessage({ text: msg, ok: false });
-        showToast(msg, 'error');
-      }
-    } finally {
-      setUsbConnecting(false);
-    }
-  };
-
-  const handleUsbDisconnect = async () => {
-    const activeSession = usbSessionRef.current;
-    usbSessionRef.current = null;
-    setUsbDevice(null);
-    setUsbNeedsFirmware(false);
-    setUsbLiveMessage(null);
-    if (activeSession) {
-      await activeSession.disconnect();
-    }
-    showToast('Koneksi USB ESP32 diputus.', 'success');
-  };
-
-  const handleUsbFlashAndConnect = async (clearWifi: boolean) => {
-    setUsbFlashing(true);
-    setUsbFlashPct(0);
-    setUsbLiveMessage(null);
-    try {
-      if (usbSessionRef.current) {
-        const old = usbSessionRef.current;
-        usbSessionRef.current = null;
-        setUsbDevice(null);
-        await old.disconnect();
-      }
-
-      const res = await fetch('/api/rfid/firmware?bundle=1', { cache: 'no-store' });
-      if (!res.ok) {
-        const json = await res.json().catch(() => ({}));
-        throw new Error(json.error || 'Gagal mengambil bundel firmware ESP32 dari server.');
-      }
-      const bundleJson = (await res.json().catch(() => null)) as {
-        mainPy?: string;
-        files?: Array<{ path: string; content: string }>;
-      } | null;
-      const port =
-        bundleJson?.files && bundleJson.files.length > 0
-          ? await uploadEsp32FirmwareBundleViaUsb(bundleJson.files, {
-              clearWifi,
-              existingPort: usbPortRef.current,
-              onProgress: setUsbFlashPct,
-            })
-          : await uploadEsp32MainPyViaUsb(bundleJson?.mainPy || '', {
-              clearWifi,
-              existingPort: usbPortRef.current,
-              onProgress: setUsbFlashPct,
-            });
-      usbPortRef.current = port;
-      setUsbNeedsFirmware(false);
-      setUsbLiveMessage({
-        text: 'Firmware USB terpasang. Menghubungkan ke alat...',
-        ok: true,
-      });
-      // Beri jeda agar ESP32 selesai boot setelah reset, lalu langsung sambungkan sesi USB.
-      await new Promise((resolve) => setTimeout(resolve, 1300));
-      await connectUsbLive(port);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Gagal memasang firmware USB ke ESP32.';
-      if (!/No port selected|cancelled|aborted/i.test(msg)) {
-        usbPortRef.current = null;
-        setUsbLiveMessage({ text: msg, ok: false });
-        showToast(msg, 'error');
-      }
-    } finally {
-      setUsbFlashing(false);
-      setUsbFlashPct(0);
-    }
-  };
-
-  const handleUsbScanWifi = async () => {
-    setUsbScanning(true);
-    setUsbMessage(null);
-    try {
-      const { networks, port } = await scanEsp32WifiViaUsb(usbPortRef.current);
-      usbPortRef.current = port;
-      setUsbNetworks(networks);
-      if (networks.length > 0 && !usbSsid.trim()) {
-        setUsbSsid(networks[0].ssid);
-      }
-      setUsbMessage({
-        text:
-          networks.length > 0
-            ? `Ditemukan ${networks.length} WiFi 2.4 GHz di sekitar alat.`
-            : 'Tidak ada WiFi 2.4 GHz terdeteksi. Pastikan hotspot memakai 2.4 GHz atau ketik nama WiFi manual.',
-        ok: networks.length > 0,
-      });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Gagal memindai WiFi lewat USB.';
-      if (!/No port selected|cancelled|aborted/i.test(msg)) {
-        usbPortRef.current = null;
-        setUsbMessage({ text: msg, ok: false });
-        showToast(msg, 'error');
-      }
-    } finally {
-      setUsbScanning(false);
-    }
-  };
-
-  const handleUsbSaveSettings = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const ssid = usbSsid.trim();
-    if (!ssid) {
-      showToast('Isi atau pilih nama WiFi (2.4 GHz) terlebih dahulu.', 'error');
-      return;
-    }
-    setUsbSaving(true);
-    setUsbMessage(null);
-    try {
-      const tokenRes = await fetch('/api/rfid/station', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'GENERATE_TOKEN' }),
-      });
-      const tokenJson = await tokenRes.json().catch(() => ({}));
-      if (!tokenRes.ok || typeof tokenJson.data?.token !== 'string') {
-        const errMsg = tokenJson.error || 'Gagal membuat token alat di server.';
-        setUsbMessage({ text: errMsg, ok: false });
-        showToast(errMsg, 'error');
-        return;
-      }
-
-      const port = await writeEsp32SettingsViaUsb(
-        {
-          ssid,
-          password: usbPassword,
-          server: window.location.origin,
-          token: tokenJson.data.token,
-        },
-        usbPortRef.current
-      );
-      usbPortRef.current = port;
-      setNewToken(null);
-      setPairCode('');
-      setUsbPassword('');
-      const okMsg = `WiFi "${ssid}", alamat server ini, dan token tersimpan ke ESP32. Alat sedang restart menuju Online.`;
-      setUsbMessage({ text: okMsg, ok: true });
-      showToast('Pengaturan tersimpan di ESP32. Tunggu beberapa detik hingga status Online.', 'success');
-      void refresh();
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Gagal menulis pengaturan ke ESP32 via USB.';
-      if (!/No port selected|cancelled|aborted/i.test(msg)) {
-        usbPortRef.current = null;
-        setUsbMessage({ text: msg, ok: false });
-        showToast(msg, 'error');
-      }
-    } finally {
-      setUsbSaving(false);
-    }
-  };
-
-  const handleGenerateToken = async () => {
-    if (device) {
-      const ok = await confirm({
-        title: 'Ganti Token Alat',
-        message:
-          'Token lama langsung tidak berlaku dan alat ESP32 berhenti terhubung sampai token baru dimasukkan lewat WiFi setup alat. Lanjutkan?',
-        confirmText: 'Ganti Token',
-        cancelText: 'Batal',
-        type: 'danger',
-      });
-      if (!ok) return;
-    }
-    setGeneratingToken(true);
-    try {
-      const res = await fetch('/api/rfid/station', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'GENERATE_TOKEN' }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok || typeof json.data?.token !== 'string') {
-        showToast(json.error || 'Gagal membuat token alat.', 'error');
-        return;
-      }
-      setNewToken({ token: json.data.token, serverUrl: window.location.origin });
-      showToast('Token alat dibuat. Masukkan ke halaman setup alat sebelum menutup halaman ini.', 'success');
-      void refresh();
-    } catch {
-      showToast('Terjadi kesalahan jaringan.', 'error');
-    } finally {
-      setGeneratingToken(false);
-    }
-  };
-
-  const copyText = async (text: string, label: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      showToast(`${label} disalin.`, 'success');
-    } catch {
-      showToast('Browser menolak akses clipboard. Salin teks secara manual.', 'error');
-    }
-  };
-
-  const handleSimulate = (e: React.FormEvent) => {
-    e.preventDefault();
-    const uid = normalizeRfidUid(simUid);
-    if (!uid) {
-      showToast('UID simulasi harus 4, 7, atau 10 byte heksadesimal. Contoh: A3 4F 2B 11.', 'error');
-      return;
-    }
-    void handleScan({ uid, mode: null, deviceId: 'SIMULASI' });
   };
 
   const submitRegister = async () => {
@@ -966,10 +559,8 @@ function RfidStation() {
     [employees]
   );
 
-  const deviceInfo = describeDevice(status, device, pendingPair, usbDevice);
-  const isDeviceOnline = Boolean(usbDevice) || Boolean(device?.online);
-  const activeDeviceMode = usbDevice?.mode ?? device?.mode ?? null;
-  const activeFirmware = usbDevice?.firmware ?? device?.firmware ?? null;
+  const mqttInfo = describeMqttStatus(mqttStatus, espActive, lastDeviceId);
+  const isMqttConnected = mqttStatus === 'connected';
 
   return (
     <div className="max-w-7xl mx-auto space-y-4">
@@ -977,11 +568,11 @@ function RfidStation() {
         <div>
           <h1 className="text-lg sm:text-xl font-bold text-slate-900 font-heading">Stasiun RFID</h1>
           <p className="text-xs text-slate-600 mt-0.5">
-            Tap tag RFID pada alat ESP32 lewat kabel USB langsung (tanpa WiFi) atau WiFi untuk daftar tag, pinjam, dan kembali.
+            Hubungkan alat ESP32 (Lolin32 Lite + MFRC522) via WiFi MQTT untuk daftar tag, pinjam, dan kembali.
           </p>
         </div>
         <div className="text-xs text-slate-600 sm:text-right">
-          Alat: <span className={`font-semibold ${deviceInfo.className}`}>{deviceInfo.label}</span>
+          Status: <span className={`font-semibold ${mqttInfo.className}`}>{mqttInfo.label}</span>
         </div>
       </div>
 
@@ -1014,9 +605,9 @@ function RfidStation() {
               <EmptyState
                 title="Menunggu Tap Tag RFID"
                 description={
-                  isDeviceOnline
+                  isMqttConnected
                     ? `Mode ${RFID_MODE_LABELS[mode]}. Dekatkan tag pada pembaca MFRC522.`
-                    : 'Alat belum terhubung. Colok kabel USB ESP32 lalu klik Hubungkan USB RFID di panel Koneksi Alat, atau gunakan simulasi tap.'
+                    : 'MQTT belum terhubung. Klik Connect MQTT di panel Koneksi WiFi / MQTT ESP32.'
                 }
               />
             ) : (
@@ -1122,335 +713,154 @@ function RfidStation() {
           </div>
         </section>
 
-        {/* Kolom kanan: koneksi alat + simulasi */}
+        {/* Kolom kanan: koneksi WiFi / MQTT ESP32 */}
         <section className="bg-white border border-slate-200 rounded-lg">
           <div className="px-4 sm:px-5 py-3 bg-slate-50 border-b border-slate-200 rounded-t-lg">
-            <h2 className="text-sm font-bold text-slate-900 font-heading">Koneksi Alat</h2>
+            <h2 className="text-sm font-bold text-slate-900 font-heading">Koneksi WiFi / MQTT ESP32</h2>
           </div>
           <div className="p-4 sm:p-5 space-y-3 text-xs">
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5">
               <dt className="text-slate-600">Status</dt>
-              <dd className={`font-semibold ${deviceInfo.className}`}>{deviceInfo.label}</dd>
-              <dt className="text-slate-600">Mode alat</dt>
-              <dd className="text-slate-900">{activeDeviceMode ? RFID_MODE_LABELS[activeDeviceMode] : '-'}</dd>
-              {activeFirmware && (
-                <>
-                  <dt className="text-slate-600">Firmware</dt>
-                  <dd className="font-mono text-slate-900">{activeFirmware}</dd>
-                </>
-              )}
+              <dd className={`font-semibold ${mqttInfo.className}`}>{mqttInfo.label}</dd>
+              <dt className="text-slate-600">Mode Web</dt>
+              <dd className="text-slate-900">{RFID_MODE_LABELS[mode]}</dd>
             </dl>
-            {errorText && !usbDevice && <p className="text-[#991B1B]">{errorText}</p>}
 
-            {/* Jalur Utama: Koneksi Kabel USB Langsung (Tanpa WiFi & Tanpa MQTT) */}
-            <div className="pt-3 border-t border-slate-100 space-y-2.5">
-              <div className="font-semibold text-slate-900">Koneksi Kabel USB (Tanpa WiFi)</div>
-              {!webSerialSupported ? (
-                <p className="text-[12px] text-slate-600 leading-relaxed">
-                  Gunakan browser Chrome atau Edge di laptop/PC untuk menghubungkan alat RFID langsung lewat kabel USB tanpa WiFi.
-                </p>
-              ) : (
-                <>
-                  <p className="text-[12px] text-slate-600 leading-relaxed">
-                    Colok kabel USB ESP32 ke laptop/PC (tutup Thonny dulu). Daftar tag, pinjam, dan kembali langsung jalan tanpa WiFi ataupun broker MQTT.
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    {usbDevice ? (
-                      <button type="button" onClick={() => void handleUsbDisconnect()} className={secondaryBtn}>
-                        Putuskan USB
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => void connectUsbLive()}
-                        disabled={usbConnecting || usbFlashing}
-                        className={primaryBtn}
-                      >
-                        {usbConnecting ? 'Menghubungkan USB...' : 'Hubungkan USB RFID'}
-                      </button>
-                    )}
-                    {!usbDevice && (
-                      <button
-                        type="button"
-                        onClick={() => void handleUsbFlashAndConnect(true)}
-                        disabled={usbConnecting || usbFlashing}
-                        className={secondaryBtn}
-                      >
-                        {usbFlashing ? `Memasang (${usbFlashPct}%)...` : 'Pasang Firmware USB'}
-                      </button>
-                    )}
-                  </div>
-                  {usbNeedsFirmware && (
-                    <div className="pt-1 space-y-2">
-                      <button
-                        type="button"
-                        onClick={() => void handleUsbFlashAndConnect(true)}
-                        disabled={usbFlashing}
-                        className={primaryBtn}
-                      >
-                        {usbFlashing
-                          ? `Memasang Firmware (${usbFlashPct}%)...`
-                          : 'Pasang Firmware USB & Hapus WiFi Lama'}
-                      </button>
-                    </div>
-                  )}
-                  {usbLiveMessage && (
-                    <p
-                      className={`text-[12px] font-semibold leading-relaxed ${
-                        usbLiveMessage.ok ? 'text-[#1E40AF]' : 'text-[#991B1B]'
-                      }`}
-                    >
-                      {usbLiveMessage.text}
-                    </p>
-                  )}
-                </>
-              )}
+            <div className="pt-3 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label htmlFor="mqtt-host" className={labelClass}>
+                  MQTT Broker (WebSocket Host)
+                </label>
+                <input
+                  id="mqtt-host"
+                  type="text"
+                  value={mqttConfig.host}
+                  onChange={(e) => updateMqttConfig({ host: e.target.value })}
+                  className={inputClass}
+                  autoComplete="off"
+                />
+              </div>
+              <div>
+                <label htmlFor="mqtt-port" className={labelClass}>
+                  Port WebSocket
+                </label>
+                <input
+                  id="mqtt-port"
+                  type="number"
+                  value={mqttConfig.port}
+                  onChange={(e) =>
+                    updateMqttConfig({ port: parseInt(e.target.value, 10) || 8084 })
+                  }
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label htmlFor="mqtt-topic-sub" className={labelClass}>
+                  Topic Scan (ESP32 → Web)
+                </label>
+                <input
+                  id="mqtt-topic-sub"
+                  type="text"
+                  value={mqttConfig.topicSub}
+                  onChange={(e) => updateMqttConfig({ topicSub: e.target.value })}
+                  className={`${inputClass} font-mono`}
+                  autoComplete="off"
+                />
+              </div>
+              <div>
+                <label htmlFor="mqtt-topic-pub" className={labelClass}>
+                  Topic Response (Web → ESP32)
+                </label>
+                <input
+                  id="mqtt-topic-pub"
+                  type="text"
+                  value={mqttConfig.topicPub}
+                  onChange={(e) => updateMqttConfig({ topicPub: e.target.value })}
+                  className={`${inputClass} font-mono`}
+                  autoComplete="off"
+                />
+              </div>
+              <div>
+                <label htmlFor="mqtt-client-id" className={labelClass}>
+                  Client ID Web
+                </label>
+                <input
+                  id="mqtt-client-id"
+                  type="text"
+                  value={mqttConfig.clientId}
+                  onChange={(e) => updateMqttConfig({ clientId: e.target.value })}
+                  className={`${inputClass} font-mono`}
+                  autoComplete="off"
+                />
+              </div>
+              <div>
+                <label htmlFor="mqtt-ssl" className={labelClass}>
+                  Mode SSL (WSS)
+                </label>
+                <select
+                  id="mqtt-ssl"
+                  value={mqttConfig.useSsl ? 'true' : 'false'}
+                  onChange={(e) => {
+                    const nextSsl = e.target.value === 'true';
+                    updateMqttConfig({
+                      useSsl: nextSsl,
+                      port: nextSsl ? 8084 : 8083,
+                    });
+                  }}
+                  className={inputClass}
+                >
+                  <option value="false">WS (Port 8083 / 9001 lokal)</option>
+                  <option value="true">WSS (Port 8084 HTTPS)</option>
+                </select>
+              </div>
             </div>
 
-            {/* Opsi Cadangan: WiFi Pabrik / Nirkabel (terlipat agar rapi) */}
-            <details className="pt-3 border-t border-slate-100 space-y-3">
-              <summary className="text-xs font-semibold text-slate-700 cursor-pointer">
-                Opsi Cadangan: Koneksi WiFi (Tanpa Kabel ke PC)
-              </summary>
-
-              <div className="pt-2 space-y-3">
-                {/* Pairing lewat kode 6 digit di layar LCD alat */}
-                <form onSubmit={handlePairSubmit} className="space-y-2">
-                  <label htmlFor="rfid-pair-code" className={labelClass}>
-                    Hubungkan Alat (Kode 6 Digit di Layar Alat)
-                  </label>
-                  {pendingPair && !isDeviceOnline && (
-                    <p className="text-[12px] font-semibold text-[#1E40AF]">
-                      Alat terdeteksi di WiFi{pendingPair.ip ? ` (${pendingPair.ip})` : ''}. Masukkan 6 digit angka yang tampil di layar LCD.
-                    </p>
-                  )}
-                  <div className="flex gap-2">
-                    <input
-                      id="rfid-pair-code"
-                      type="text"
-                      inputMode="numeric"
-                      maxLength={6}
-                      value={pairCode}
-                      onChange={(e) => setPairCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                      placeholder="Contoh: 482910"
-                      className={`${inputClass} font-mono tracking-widest`}
-                      autoComplete="off"
-                    />
-                    <button type="submit" disabled={pairing || status !== 'ready'} className={primaryBtn}>
-                      {pairing ? 'Menghubungkan...' : 'Hubungkan'}
-                    </button>
-                  </div>
-                </form>
-
-                {/* Setup WiFi lewat kabel USB */}
-                <form onSubmit={handleUsbSaveSettings} className="pt-3 border-t border-slate-100 space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <label htmlFor="rfid-usb-ssid" className="text-xs font-semibold text-slate-700">
-                      Setel WiFi Alat via Kabel USB
-                    </label>
-                    {webSerialSupported && (
-                      <button
-                        type="button"
-                        onClick={() => void handleUsbScanWifi()}
-                        disabled={usbScanning || usbSaving}
-                        className={secondaryBtn}
-                      >
-                        {usbScanning ? 'Memindai...' : 'Scan WiFi (USB)'}
-                      </button>
-                    )}
-                  </div>
-                  {!webSerialSupported ? (
-                    <p className="text-[12px] text-slate-600 leading-relaxed">
-                      Gunakan browser Chrome atau Edge di laptop bila ingin menyetel WiFi alat lewat kabel USB.
-                    </p>
-                  ) : (
-                    <>
-                      {usbNetworks.length > 0 && (
-                        <div>
-                          <label htmlFor="rfid-usb-ssid-select" className={labelClass}>
-                            Pilih WiFi Terdeteksi (2.4 GHz)
-                          </label>
-                          <select
-                            id="rfid-usb-ssid-select"
-                            value={usbNetworks.some((n) => n.ssid === usbSsid) ? usbSsid : ''}
-                            onChange={(e) => setUsbSsid(e.target.value)}
-                            className={inputClass}
-                          >
-                            <option value="">Pilih WiFi dari hasil scan...</option>
-                            {usbNetworks.map((n) => (
-                              <option key={n.ssid} value={n.ssid}>
-                                {n.ssid} ({n.rssi} dBm)
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      )}
-                      <div>
-                        <label htmlFor="rfid-usb-ssid" className={labelClass}>
-                          Nama WiFi (2.4 GHz)
-                        </label>
-                        <input
-                          id="rfid-usb-ssid"
-                          type="text"
-                          value={usbSsid}
-                          onChange={(e) => setUsbSsid(e.target.value)}
-                          placeholder="Nama WiFi pabrik atau hotspot 2.4 GHz"
-                          className={inputClass}
-                          autoComplete="off"
-                        />
-                      </div>
-                      <div>
-                        <label htmlFor="rfid-usb-password" className={labelClass}>
-                          Sandi WiFi
-                        </label>
-                        <input
-                          id="rfid-usb-password"
-                          type={showUsbPassword ? 'text' : 'password'}
-                          value={usbPassword}
-                          onChange={(e) => setUsbPassword(e.target.value)}
-                          placeholder="Kosongkan bila WiFi tanpa sandi"
-                          className={inputClass}
-                          autoComplete="off"
-                        />
-                        <label className="mt-1.5 inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={showUsbPassword}
-                            onChange={(e) => setShowUsbPassword(e.target.checked)}
-                            className="w-4 h-4 accent-[#1E40AF]"
-                          />
-                          Tampilkan sandi
-                        </label>
-                      </div>
-                      {usbMessage && (
-                        <p className={`text-[12px] font-semibold ${usbMessage.ok ? 'text-[#1E40AF]' : 'text-[#991B1B]'}`}>
-                          {usbMessage.text}
-                        </p>
-                      )}
-                      <button type="submit" disabled={usbSaving || usbScanning || status !== 'ready'} className={primaryBtn}>
-                        {usbSaving ? 'Menyimpan ke ESP32...' : 'Simpan WiFi & Hubungkan via USB'}
-                      </button>
-                    </>
-                  )}
-                </form>
-
-                <ol className="pt-3 border-t border-slate-100 list-decimal pl-4 space-y-1 text-[12px] text-slate-700 leading-relaxed">
-                  <li>
-                    Tahan tombol Reconnect (GPIO 26) 3 detik. Sambungkan HP/laptop ke WiFi{' '}
-                    <span className="font-mono font-semibold text-slate-900">{DEVICE_SETUP_SSID}</span> (sandi{' '}
-                    <span className="font-mono font-semibold text-slate-900">{DEVICE_SETUP_PASSWORD}</span>), lalu buka{' '}
-                    <span className="font-mono font-semibold text-slate-900">http://192.168.4.1</span>.
-                  </li>
-                  <li>
-                    Pilih WiFi (2.4 GHz) dan isi sandinya, lalu Simpan.
-                  </li>
-                  <li>
-                    Sambungkan kembali perangkat ini ke internet, lalu masukkan <strong>kode 6 digit</strong> yang tampil di layar LCD alat pada kolom di atas.
-                  </li>
-                </ol>
-
-                {/* Jika layar alat menampilkan IP (DEFAULT_SERVER_URL belum terpasang di config.py) */}
-                <form onSubmit={handleOpenDeviceLan} className="pt-3 border-t border-slate-100 space-y-2">
-                  <label htmlFor="rfid-lan-ip" className={labelClass}>
-                    Layar Alat Menampilkan IP (Belum Tahu Server)?
-                  </label>
-                  <div className="flex gap-2">
-                    <input
-                      id="rfid-lan-ip"
-                      type="text"
-                      value={deviceLanIp}
-                      onChange={(e) => setDeviceLanIp(e.target.value)}
-                      placeholder="192.168.1.25"
-                      className={`${inputClass} font-mono`}
-                      autoComplete="off"
-                    />
-                    <button type="submit" className={secondaryBtn}>
-                      Kirim Server
-                    </button>
-                  </div>
-                  <button type="button" onClick={handleDownloadConfig} className={secondaryBtn}>
-                    Unduh config.py Siap Pakai
-                  </button>
-                </form>
-
-                {/* Token manual */}
-                <div className="pt-3 border-t border-slate-100 space-y-2">
-                  <div className="text-xs font-semibold text-slate-700">
-                    Token Alat Manual {device ? `(....${device.tokenHint})` : ''}
-                  </div>
-                  <p className="text-[11px] text-slate-600 leading-relaxed">
-                    Token otomatis terisi saat pairing 6 digit. Gunakan tombol ini hanya bila Anda ingin mengisi token secara manual.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => void handleGenerateToken()}
-                    disabled={generatingToken || status !== 'ready'}
-                    className={secondaryBtn}
-                  >
-                    {generatingToken ? 'Membuat...' : device ? 'Ganti Token Manual' : 'Buat Token Manual'}
-                  </button>
-
-                  {newToken && (
-                    <div className="pt-2 border-t border-slate-100 space-y-2">
-                      <p className="font-semibold text-[#92400E]">
-                        Token hanya ditampilkan sekali. Masukkan ke Pengaturan Lanjutan di setup alat sebelum menutup halaman ini.
-                      </p>
-                      <div>
-                        <div className="text-[11px] text-slate-600">Alamat Server</div>
-                        <div className="flex items-center gap-2">
-                          <code className="flex-1 min-w-0 break-all font-mono text-[12px] text-slate-900">
-                            {newToken.serverUrl}
-                          </code>
-                          <button
-                            type="button"
-                            onClick={() => void copyText(newToken.serverUrl, 'Alamat server')}
-                            className={secondaryBtn}
-                          >
-                            Salin
-                          </button>
-                        </div>
-                      </div>
-                      <div>
-                        <div className="text-[11px] text-slate-600">Token Alat</div>
-                        <div className="flex items-center gap-2">
-                          <code className="flex-1 min-w-0 break-all font-mono text-[12px] text-slate-900">
-                            {newToken.token}
-                          </code>
-                          <button
-                            type="button"
-                            onClick={() => void copyText(newToken.token, 'Token alat')}
-                            className={secondaryBtn}
-                          >
-                            Salin
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-            </details>
-          </div>
-
-          <form onSubmit={handleSimulate} className="px-4 sm:px-5 pb-5 pt-4 border-t border-slate-100 space-y-2">
-            <label htmlFor="rfid-sim-uid" className={labelClass}>
-              Simulasi Tap (tanpa alat)
-            </label>
-            <div className="flex gap-2">
-              <input
-                id="rfid-sim-uid"
-                type="text"
-                value={simUid}
-                onChange={(e) => setSimUid(e.target.value)}
-                placeholder="A3 4F 2B 11"
-                className={`${inputClass} font-mono`}
-                autoComplete="off"
-              />
-              <button type="submit" className={secondaryBtn}>
-                Tap
+            <div className="flex flex-wrap gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => void connectMqtt()}
+                disabled={mqttStatus === 'connecting'}
+                className={primaryBtn}
+              >
+                {mqttStatus === 'connecting' ? 'Menghubungkan...' : 'Connect MQTT'}
+              </button>
+              <button
+                type="button"
+                onClick={disconnectMqtt}
+                disabled={mqttStatus === 'disconnected'}
+                className={secondaryBtn}
+              >
+                Disconnect
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleSyncModeToEsp()}
+                disabled={!isMqttConnected}
+                className={secondaryBtn}
+              >
+                Sync Mode ke ESP32
               </button>
             </div>
-          </form>
+
+            <div
+              className={`px-3 py-2 rounded-md border text-[12px] font-medium ${
+                mqttStatus === 'error'
+                  ? 'bg-red-50 border-red-200 text-[#991B1B]'
+                  : mqttStatus === 'connected'
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                    : 'bg-slate-50 border-slate-200 text-slate-700'
+              }`}
+            >
+              {mqttStatusText}
+            </div>
+
+            <p className="text-[11px] text-slate-600 leading-relaxed">
+              * ESP32 (`thonny_esp32`) terhubung otomatis ke broker MQTT yang sama (default{' '}
+              <span className="font-mono font-semibold text-slate-800">broker.emqx.io</span>). Untuk akses HTTPS
+              production gunakan <strong>WSS port 8084</strong>; untuk HTTP lokal gunakan <strong>WS port 8083</strong>{' '}
+              atau Mosquitto lokal port <strong>9001</strong>.
+            </p>
+          </div>
         </section>
       </div>
 
