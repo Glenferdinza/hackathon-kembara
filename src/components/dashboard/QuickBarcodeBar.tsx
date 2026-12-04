@@ -1,9 +1,12 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useToast } from '@/components/ui/Toast';
 import { UserAvatar } from '@/components/ui/UserAvatar';
+import { useBarcodeScanner } from '@/hooks/useBarcodeScanner';
+import { useRfidMqtt } from '@/hooks/useRfidMqtt';
+import { normalizeRfidUid, type RfidDeviceMessage } from '@/lib/rfid';
 import { isUserBarcode, resolveEmployeeBarcode } from '@/lib/user-barcode';
 
 interface ScannedEmployeeData {
@@ -61,9 +64,10 @@ export function QuickBarcodeBar() {
   const [query, setQuery] = useState('');
   const [isScanning, setIsScanning] = useState(false);
   const [result, setResult] = useState<ScannedEntity | null>(null);
+  const rfidSendRef = useRef<((msg: RfidDeviceMessage) => Promise<boolean>) | null>(null);
 
-  const handleScan = async (codeToScan?: string) => {
-    const code = (codeToScan || query).trim().toUpperCase();
+  const handleScan = useCallback(async (codeToScan?: string, fromRfidUid?: string) => {
+    const code = (codeToScan ?? query).trim().toUpperCase();
     if (!code) return;
 
     setIsScanning(true);
@@ -71,6 +75,28 @@ export function QuickBarcodeBar() {
 
     try {
       const encoded = encodeURIComponent(code);
+      if (fromRfidUid) {
+        const empRes = await fetch(`/api/employees?rfid=${encoded}`).catch(() => null);
+        if (empRes?.ok) {
+          const empJson = await empRes.json();
+          if (empJson.data) {
+            const emp = empJson.data as ScannedEmployeeData;
+            setResult({ type: 'EMPLOYEE', data: emp, rawCode: fromRfidUid });
+            showToast(`Operator RFID terdeteksi: ${emp.name} (NIK ${emp.nik})`, 'success');
+            if (rfidSendRef.current) {
+              void rfidSendRef.current({ uid: fromRfidUid, ok: true, tool: emp.nik, msg: 'Operator OK' });
+            }
+            return;
+          }
+        }
+        setResult({ type: 'NOT_FOUND', data: null, rawCode: fromRfidUid });
+        showToast(`Kartu RFID ${fromRfidUid} belum terdaftar pada NIK operator.`, 'error');
+        if (rfidSendRef.current) {
+          void rfidSendRef.current({ uid: fromRfidUid, ok: false, tool: 'UNKNOWN', msg: 'Blm Terdaftar' });
+        }
+        return;
+      }
+
       if (isUserBarcode(code)) {
         const empRes = await fetch(`/api/employees?barcode=${encoded}`).catch(() => null);
         if (empRes?.ok) {
@@ -95,7 +121,7 @@ export function QuickBarcodeBar() {
         fetch(`/api/inventories?search=${encoded}`).catch(() => null),
       ]);
 
-      // 1. Prioritas NIK / ID Karyawan
+      // 1. Prioritas NIK / ID Karyawan / UID RFID
       if (empRes?.ok) {
         const empJson = await empRes.json();
         if (empJson.data) {
@@ -148,7 +174,32 @@ export function QuickBarcodeBar() {
     } finally {
       setIsScanning(false);
     }
-  };
+  }, [query, showToast]);
+
+  const handleScanRef = useRef(handleScan);
+  useEffect(() => {
+    handleScanRef.current = handleScan;
+  }, [handleScan]);
+
+  // Auto-detect scanner barcode USB tanpa perlu klik input Cek Cepat terlebih dahulu
+  useBarcodeScanner({
+    enabled: true,
+    onScan: (code) => {
+      if (isUserBarcode(code)) return; // USR- ditangani otomatis oleh AppShell (UserScanQuickModal)
+      void handleScanRef.current(code);
+    },
+  });
+
+  // Auto-detect tap kartu RFID operator dari ESP32 MQTT langsung di Beranda
+  const rfidMqtt = useRfidMqtt((ev) => {
+    const uid = normalizeRfidUid(ev.uid);
+    if (!uid) return;
+    void handleScanRef.current(uid, uid);
+  });
+
+  useEffect(() => {
+    rfidSendRef.current = rfidMqtt.send;
+  }, [rfidMqtt.send]);
 
   const handleClear = () => {
     setResult(null);
@@ -216,6 +267,15 @@ export function QuickBarcodeBar() {
         >
           Scan Kamera
         </Link>
+      </div>
+
+      <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+        <span>
+          Auto-detect aktif: langsung tembak barcode tool (tanpa klik kotak) atau tap kartu RFID operator di ESP32.
+        </span>
+        <span className={rfidMqtt.status === 'connected' ? 'font-semibold text-[#1E40AF]' : 'text-slate-500'}>
+          {rfidMqtt.status === 'connected' ? 'RFID ESP32 Terhubung' : 'RFID ESP32 Standby'}
+        </span>
       </div>
 
       {/* Scanned Result Banner - Flat divider instead of nested box */}
