@@ -284,8 +284,8 @@ export default function EmployeesPage() {
     const ok = await confirm({
       title: hasAccount ? 'Reset Sandi Akun Login Operator' : 'Aktifkan Akun Login Operator',
       message: hasAccount
-        ? `Reset kata sandi login Operator untuk ${emp.name} (ID ${emp.nik}) ke kata sandi sementara acak baru? Operator wajib menggantinya saat masuk.`
-        : `Buatkan akun login portal Operator untuk ${emp.name} dengan ID Login "${emp.nik}" dan kata sandi sementara acak?`,
+        ? `Reset kata sandi login Operator untuk ${emp.name} (ID ${emp.nik}) ke sandi default (operator123)? Operator wajib menggantinya saat masuk.`
+        : `Buatkan akun login portal Operator untuk ${emp.name} dengan ID Login "${emp.nik}" dan sandi default (operator123)?`,
       confirmText: hasAccount ? 'Reset Sandi' : 'Aktifkan Akun',
       cancelText: 'Batal',
       type: 'primary',

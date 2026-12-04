@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getAccountLimits, isQuotaFull } from '@/lib/system-limits';
-import { requireActiveSession, generateTemporaryPassword } from '@/lib/auth';
+import { requireActiveSession } from '@/lib/auth';
+
+const DEFAULT_OPERATOR_PASSWORD = 'operator123';
 import {
   buildUserBarcode,
   getReservedUserBarcodeError,
@@ -238,7 +240,7 @@ export async function POST(request: Request) {
       const rawPassword =
         typeof operatorPassword === 'string' && operatorPassword.trim().length >= 6
           ? operatorPassword.trim()
-          : generateTemporaryPassword(8);
+          : DEFAULT_OPERATOR_PASSWORD;
       const salt = await bcrypt.genSalt(10);
       const passwordHash = await bcrypt.hash(rawPassword, salt);
 
@@ -478,7 +480,7 @@ export async function POST(request: Request) {
     const rawPassword =
       typeof operatorPassword === 'string' && operatorPassword.trim().length >= 6
         ? operatorPassword.trim()
-        : generateTemporaryPassword(8);
+        : DEFAULT_OPERATOR_PASSWORD;
     const salt = await bcrypt.genSalt(10);
     const passwordHash = await bcrypt.hash(rawPassword, salt);
 
