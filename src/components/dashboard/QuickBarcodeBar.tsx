@@ -1,12 +1,13 @@
 'use client';
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useToast } from '@/components/ui/Toast';
 import { UserAvatar } from '@/components/ui/UserAvatar';
 import { useBarcodeScanner } from '@/hooks/useBarcodeScanner';
 import { useRfidMqtt } from '@/hooks/useRfidMqtt';
-import { normalizeRfidUid, type RfidDeviceMessage } from '@/lib/rfid';
+import { isRfidMode, normalizeRfidUid } from '@/lib/rfid';
 import { isUserBarcode, resolveEmployeeBarcode } from '@/lib/user-barcode';
 
 interface ScannedEmployeeData {
@@ -60,42 +61,45 @@ type ScannedEntity =
   | { type: 'NOT_FOUND'; data: null; rawCode: string };
 
 export function QuickBarcodeBar() {
+  const router = useRouter();
   const { showToast } = useToast();
   const [query, setQuery] = useState('');
   const [isScanning, setIsScanning] = useState(false);
   const [result, setResult] = useState<ScannedEntity | null>(null);
-  const rfidSendRef = useRef<((msg: RfidDeviceMessage) => Promise<boolean>) | null>(null);
 
-  const handleScan = useCallback(async (codeToScan?: string, fromRfidUid?: string) => {
+  const forwardToRfid = useCallback(
+    (uid: string, mode?: string | null) => {
+      const qs = new URLSearchParams({ uid });
+      if (mode && isRfidMode(mode)) {
+        qs.set('mode', mode);
+      }
+      router.push(`/rfid?${qs.toString()}`);
+    },
+    [router]
+  );
+
+  const forwardToScanTool = useCallback(
+    (code: string) => {
+      router.push(`/scan-tool?code=${encodeURIComponent(code)}`);
+    },
+    [router]
+  );
+
+  const handleScan = useCallback(async (codeToScan?: string) => {
     const code = (codeToScan ?? query).trim().toUpperCase();
     if (!code) return;
+
+    const normalizedRfid = normalizeRfidUid(code);
+    if (normalizedRfid) {
+      forwardToRfid(normalizedRfid);
+      return;
+    }
 
     setIsScanning(true);
     setQuery(code);
 
     try {
       const encoded = encodeURIComponent(code);
-      if (fromRfidUid) {
-        const empRes = await fetch(`/api/employees?rfid=${encoded}`).catch(() => null);
-        if (empRes?.ok) {
-          const empJson = await empRes.json();
-          if (empJson.data) {
-            const emp = empJson.data as ScannedEmployeeData;
-            setResult({ type: 'EMPLOYEE', data: emp, rawCode: fromRfidUid });
-            showToast(`Operator RFID terdeteksi: ${emp.name} (NIK ${emp.nik})`, 'success');
-            if (rfidSendRef.current) {
-              void rfidSendRef.current({ uid: fromRfidUid, ok: true, tool: emp.nik, msg: 'Operator OK' });
-            }
-            return;
-          }
-        }
-        setResult({ type: 'NOT_FOUND', data: null, rawCode: fromRfidUid });
-        showToast(`Kartu RFID ${fromRfidUid} belum terdaftar pada NIK operator.`, 'error');
-        if (rfidSendRef.current) {
-          void rfidSendRef.current({ uid: fromRfidUid, ok: false, tool: 'UNKNOWN', msg: 'Blm Terdaftar' });
-        }
-        return;
-      }
 
       if (isUserBarcode(code)) {
         const empRes = await fetch(`/api/employees?barcode=${encoded}`).catch(() => null);
@@ -121,7 +125,7 @@ export function QuickBarcodeBar() {
         fetch(`/api/inventories?search=${encoded}`).catch(() => null),
       ]);
 
-      // 1. Prioritas NIK / ID Karyawan / UID RFID
+      // 1. Prioritas NIK / ID Karyawan
       if (empRes?.ok) {
         const empJson = await empRes.json();
         if (empJson.data) {
@@ -131,15 +135,11 @@ export function QuickBarcodeBar() {
         }
       }
 
-      // 2. Unit Fisik Barcode 1D / QR
+      // 2. Unit Fisik Barcode Tool -> langsung forward ke Cek Barcode & Umur Tool
       if (unitRes?.ok) {
         const unitJson = await unitRes.json();
         if (unitJson.data) {
-          setResult({ type: 'UNIT', data: unitJson.data, rawCode: code });
-          showToast(
-            `Unit ${unitJson.data.unitCode} (${unitJson.data.tool?.name}) terdeteksi.`,
-            'info'
-          );
+          forwardToScanTool(unitJson.data.unitCode || code);
           return;
         }
       }
@@ -174,32 +174,23 @@ export function QuickBarcodeBar() {
     } finally {
       setIsScanning(false);
     }
-  }, [query, showToast]);
+  }, [forwardToRfid, forwardToScanTool, query, showToast]);
 
-  const handleScanRef = useRef(handleScan);
-  useEffect(() => {
-    handleScanRef.current = handleScan;
-  }, [handleScan]);
-
-  // Auto-detect scanner barcode USB tanpa perlu klik input Cek Cepat terlebih dahulu
+  // Auto-detect scanner barcode USB di Beranda -> langsung forward ke Cek Barcode & Umur Tool (/scan-tool)
   useBarcodeScanner({
     enabled: true,
     onScan: (code) => {
       if (isUserBarcode(code)) return; // USR- ditangani otomatis oleh AppShell (UserScanQuickModal)
-      void handleScanRef.current(code);
+      forwardToScanTool(code);
     },
   });
 
-  // Auto-detect tap kartu RFID operator dari ESP32 MQTT langsung di Beranda
+  // Auto-detect tap kartu RFID operator di Beranda -> langsung forward ke Stasiun RFID (/rfid)
   const rfidMqtt = useRfidMqtt((ev) => {
     const uid = normalizeRfidUid(ev.uid);
     if (!uid) return;
-    void handleScanRef.current(uid, uid);
+    forwardToRfid(uid, ev.mode);
   });
-
-  useEffect(() => {
-    rfidSendRef.current = rfidMqtt.send;
-  }, [rfidMqtt.send]);
 
   const handleClear = () => {
     setResult(null);
@@ -271,7 +262,7 @@ export function QuickBarcodeBar() {
 
       <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
         <span>
-          Auto-detect aktif: langsung tembak barcode tool (tanpa klik kotak) atau tap kartu RFID operator di ESP32.
+          Auto-forward Beranda: scan barcode tool langsung ke Cek Barcode &amp; Umur Tool; tap RFID langsung ke Stasiun RFID.
         </span>
         <span className={rfidMqtt.status === 'connected' ? 'font-semibold text-[#1E40AF]' : 'text-slate-500'}>
           {rfidMqtt.status === 'connected' ? 'RFID ESP32 Terhubung' : 'RFID ESP32 Standby'}

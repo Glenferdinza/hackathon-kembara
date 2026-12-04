@@ -22,6 +22,7 @@ import {
   RFID_MODES,
   RFID_MODE_LABELS,
   isRfidMode,
+  normalizeRfidUid,
   type RfidDeviceMessage,
   type RfidMode,
   type RfidScanEvent,
@@ -262,7 +263,9 @@ function RfidStation() {
 
   const initialModeParam = searchParams.get('mode');
   const initialNikParam = searchParams.get('nik') || '';
+  const initialUidParam = normalizeRfidUid(searchParams.get('uid'));
   const initialMode: RfidMode = isRfidMode(initialModeParam) ? initialModeParam : 'checkout';
+  const lastForwardedUidRef = useRef<string | null>(null);
 
   const [mode, setMode] = useState<RfidMode>(initialMode);
   const modeRef = useRef<RfidMode>(initialMode);
@@ -507,6 +510,25 @@ function RfidStation() {
   useEffect(() => {
     sendRef.current = send;
   }, [send]);
+
+  const handleScanRef = useRef(handleScan);
+  useEffect(() => {
+    handleScanRef.current = handleScan;
+  }, [handleScan]);
+
+  // Jika halaman /rfid dibuka lewat forward dari Beranda (/rfid?uid=...), langsung muat kartu RFID tersebut
+  useEffect(() => {
+    if (!initialUidParam || lastForwardedUidRef.current === initialUidParam) return;
+    lastForwardedUidRef.current = initialUidParam;
+    const timer = window.setTimeout(() => {
+      void handleScanRef.current({
+        uid: initialUidParam,
+        mode: isRfidMode(initialModeParam) ? initialModeParam : null,
+        deviceId: null,
+      });
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [initialModeParam, initialUidParam]);
 
   const handleAddToolBarcode = useCallback(
     async (rawCode: string) => {
