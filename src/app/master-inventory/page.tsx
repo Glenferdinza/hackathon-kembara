@@ -391,6 +391,13 @@ export default function MasterInventoryPage() {
               </button>
               <button
                 type="button"
+                onClick={() => window.open('/api/excel/template?type=inventory', '_blank')}
+                className="flex-1 sm:flex-initial min-h-[44px] sm:min-h-[36px] px-3.5 py-1.5 text-xs font-medium text-[#1E40AF] bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Template XLSX
+              </button>
+              <button
+                type="button"
                 onClick={() => setIsImportOpen(true)}
                 className="flex-1 sm:flex-initial min-h-[44px] sm:min-h-[36px] px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
               >

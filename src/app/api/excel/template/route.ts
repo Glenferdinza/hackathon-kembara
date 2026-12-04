@@ -35,7 +35,8 @@ export async function GET(request: Request) {
           'JENIS ALAT': 'TIDAK_HABIS_PAKAI',
           'SATUAN': 'PCS',
           'HARGA SATUAN': 450000,
-          'UMUR MAKS (MENIT)': 0,
+          'UMUR MAKS (MENIT)': 1200,
+          'HARGA ASAHAN (REGRIND)': 150000,
           'TOTAL STOK': 10,
           'RUANG': 'Tool Room Utama',
           'LOKASI INDUK': '1001',
@@ -54,6 +55,7 @@ export async function GET(request: Request) {
           'SATUAN': 'LBR',
           'HARGA SATUAN': 12000,
           'UMUR MAKS (MENIT)': 0,
+          'HARGA ASAHAN (REGRIND)': 0,
           'TOTAL STOK': 50,
           'RUANG': 'Tool Room Utama',
           'LOKASI INDUK': '1002',
@@ -62,12 +64,13 @@ export async function GET(request: Request) {
         },
       ];
     } else if (type === 'employee') {
-      filename = 'Template_Data_Karyawan_PT_YPTI.xlsx';
+      filename = format === 'csv' ? 'Template_Data_Karyawan_PT_YPTI.csv' : 'Template_Data_Karyawan_PT_YPTI.xlsx';
       data = [
         {
           'NIK': '2600201',
           'NAMA LENGKAP': 'Andi Kurniawan',
           'KODE KARYAWAN': 'EMP-0201',
+          'RFID UID': '',
           'JABATAN': 'Operator CNC',
           'DEPARTEMEN': 'Machining CNC',
           'SHIFT': 'Shift 1 (Pagi)',
@@ -78,6 +81,7 @@ export async function GET(request: Request) {
           'NIK': '2600202',
           'NAMA LENGKAP': 'Rina Wulandari',
           'KODE KARYAWAN': 'EMP-0202',
+          'RFID UID': '',
           'JABATAN': 'QC Inspector',
           'DEPARTEMEN': 'QC (Quality Control)',
           'SHIFT': 'Non-Shift (Jam Kantor)',
@@ -116,7 +120,9 @@ export async function GET(request: Request) {
           'TIPE TRACKING': 'INDIVIDUAL',
           'SATUAN': 'UNIT',
           'JUMLAH STOK': 1,
-          'LOKASI': 'Lemari Maintenance-01',
+          'RUANG': 'Tool Room Utama',
+          'LOKASI INDUK': '1003',
+          'RAK / LACI': 'Laci 01',
           'KONDISI': 'BAIK',
         },
         {
@@ -129,7 +135,9 @@ export async function GET(request: Request) {
           'TIPE TRACKING': 'QUANTITATIVE',
           'SATUAN': 'UNIT',
           'JUMLAH STOK': 5,
-          'LOKASI': 'Lemari QC-02',
+          'RUANG': 'Tool Room Utama',
+          'LOKASI INDUK': '1003',
+          'RAK / LACI': 'Laci 02',
           'KONDISI': 'BAIK',
         },
       ];

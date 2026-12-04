@@ -106,6 +106,13 @@ export function ExportExcelModal({
 
   const hasActiveFilter = Boolean(filterRange && filterRange.period !== 'all');
   const selectedDesc = SCOPE_OPTIONS.find((o) => o.value === exportType)?.desc || '';
+  const templateTypeMap: Partial<Record<ExportScope, 'tool' | 'inventory' | 'employee' | 'location'>> = {
+    tools: 'tool',
+    inventories: 'inventory',
+    employees: 'employee',
+    locations: 'location',
+  };
+  const matchingTemplateType = templateTypeMap[exportType];
 
   const handleDownload = () => {
     const effectiveType: ExportScope =
@@ -209,8 +216,17 @@ export function ExportExcelModal({
           )}
         </div>
 
-        <div className="p-3 bg-slate-50 border border-slate-200 rounded text-[11px] text-slate-600 leading-relaxed">
-          {selectedDesc}
+        <div className="p-3 bg-slate-50 border border-slate-200 rounded text-[11px] text-slate-600 leading-relaxed space-y-1.5">
+          <p>{selectedDesc}</p>
+          {matchingTemplateType && (
+            <button
+              type="button"
+              onClick={() => window.open(`/api/excel/template?type=${matchingTemplateType}`, '_blank')}
+              className="inline-flex items-center font-semibold text-[#1E40AF] hover:underline cursor-pointer"
+            >
+              Unduh Template Impor (.xlsx) untuk bagian ini
+            </button>
+          )}
         </div>
       </div>
 

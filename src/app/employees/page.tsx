@@ -476,6 +476,14 @@ export default function EmployeesPage() {
             </button>
             <button
               type="button"
+              onClick={() => window.open('/api/excel/template?type=employee', '_blank')}
+              className="min-h-[42px] sm:min-h-0 px-3 py-1.5 text-xs font-semibold text-[#1E40AF] bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Template XLSX</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setIsImportOpen(true)}
               className="min-h-[42px] sm:min-h-0 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
             >

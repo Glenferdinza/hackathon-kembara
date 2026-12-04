@@ -6,6 +6,7 @@ import { getAccountLimits, isQuotaFull } from '@/lib/system-limits';
 import { isMachineDept } from '@/lib/departments';
 import { buildUserBarcode, getReservedUserBarcodeError } from '@/lib/user-barcode';
 import { applyInventoryTotalStockTx, applyToolTotalStockTx } from '@/lib/stock-ledger';
+import { normalizeRfidUid } from '@/lib/rfid';
 import bcrypt from 'bcryptjs';
 import * as XLSX from 'xlsx';
 
@@ -257,7 +258,9 @@ export async function POST(request: Request) {
 
     if (type === 'employee') {
       const [existingEmployees, existingUsers] = await Promise.all([
-        prisma.employee.findMany({ select: { nik: true, employeeCode: true, userBarcode: true } }),
+        prisma.employee.findMany({
+          select: { nik: true, employeeCode: true, userBarcode: true, rfidUid: true },
+        }),
         prisma.user.findMany({ select: { email: true } }),
       ]);
       const existingNiks = new Set(existingEmployees.map((e) => e.nik));
@@ -271,9 +274,15 @@ export async function POST(request: Request) {
           .map((e) => e.userBarcode?.toUpperCase())
           .filter((v): v is string => Boolean(v))
       );
+      const existingRfids = new Set(
+        existingEmployees
+          .map((e) => e.rfidUid?.toUpperCase())
+          .filter((v): v is string => Boolean(v))
+      );
       const existingUserEmails = new Set(existingUsers.map((u) => u.email.toUpperCase()));
       const seenNikInFile = new Set<string>();
       const seenEmpCodeInFile = new Set<string>();
+      const seenRfidInFile = new Set<string>();
 
       const parsedRows = rows.map((r, index) => {
         const rawNik = sanitizeCell(r['NIK'] || r['nik']);
@@ -294,6 +303,8 @@ export async function POST(request: Request) {
           : 'Non-Shift (Jam Kantor)';
         const phone = sanitizeCell(r['WHATSAPP'] || r['NO HP'] || r['TELEPON'] || r['phone']) || null;
         const email = sanitizeCell(r['EMAIL'] || r['email']) || null;
+        const rawRfid = sanitizeCell(r['RFID UID'] || r['UID RFID'] || r['rfidUid']);
+        const rfidUid = rawRfid ? normalizeRfidUid(rawRfid) : null;
         const userBarcode = buildUserBarcode(nik, 1);
 
         const errors: string[] = [];
@@ -318,6 +329,17 @@ export async function POST(request: Request) {
         if (userBarcode && existingBarcodes.has(userBarcode)) {
           errors.push(`Barcode ${userBarcode} sudah terpakai`);
         }
+        if (rawRfid && !rfidUid) {
+          errors.push('Format RFID UID tidak valid (contoh: A3 4F 2B 11)');
+        } else if (rfidUid) {
+          if (existingRfids.has(rfidUid)) {
+            errors.push(`RFID UID ${rfidUid} sudah terdaftar di database`);
+          }
+          if (seenRfidInFile.has(rfidUid)) {
+            errors.push(`RFID UID ${rfidUid} duplikat di dalam file`);
+          }
+          seenRfidInFile.add(rfidUid);
+        }
         if (employeeCode) {
           const reservedErr = getReservedUserBarcodeError(employeeCode, 'Kode Karyawan');
           if (reservedErr) errors.push(reservedErr);
@@ -336,6 +358,7 @@ export async function POST(request: Request) {
           nik,
           name,
           employeeCode,
+          rfidUid,
           userBarcode,
           role,
           department,
@@ -396,6 +419,7 @@ export async function POST(request: Request) {
           data: readyRows.map((row) => ({
             nik: row.nik,
             employeeCode: row.employeeCode,
+            rfidUid: row.rfidUid,
             userBarcode: buildUserBarcode(row.nik, 1),
             name: row.name,
             role: row.role,
@@ -481,6 +505,57 @@ export async function POST(request: Request) {
     const allCatByNameMap = Object.fromEntries(categories.map((c) => [c.name.trim().toUpperCase(), c.id]));
     const defaultCat = activeCategories[0];
 
+    const resolveStorageSlotIdTx = async (
+      tx: Prisma.TransactionClient,
+      room: string | null,
+      cabinet: string | null,
+      rack: string | null,
+      exclude?: { toolId?: string; inventoryId?: string }
+    ): Promise<{ storageSlotId: string | null; location?: string; rack?: string }> => {
+      if (!room || !cabinet || !rack) {
+        return { storageSlotId: null };
+      }
+      const cleanRoom = room.trim().slice(0, 100);
+      const cleanCabinet = cabinet.trim().slice(0, 100);
+      const cleanRack = rack.trim().slice(0, 120);
+      const slot = await tx.storageSlot.upsert({
+        where: {
+          room_cabinet_rack: {
+            room: cleanRoom,
+            cabinet: cleanCabinet,
+            rack: cleanRack,
+          },
+        },
+        update: {},
+        create: {
+          room: cleanRoom,
+          cabinet: cleanCabinet,
+          rack: cleanRack,
+        },
+        include: {
+          tools: {
+            where: { status: 'AKTIF', ...(exclude?.toolId ? { id: { not: exclude.toolId } } : {}) },
+            select: { id: true, code: true },
+          },
+          inventories: {
+            where: { status: 'AKTIF', ...(exclude?.inventoryId ? { id: { not: exclude.inventoryId } } : {}) },
+            select: { id: true, code: true },
+          },
+        },
+      });
+      if (slot.tools.length > 0 || slot.inventories.length > 0) {
+        const blocker = slot.tools[0]?.code || slot.inventories[0]?.code || '';
+        throw new Error(
+          `VALIDATION:Slot lokasi ${cleanRoom} > ${cleanCabinet} > ${cleanRack} sudah terisi oleh ${blocker}.`
+        );
+      }
+      return {
+        storageSlotId: slot.id,
+        location: `${cleanRoom} / ${cleanCabinet}`,
+        rack: cleanRack,
+      };
+    };
+
     if (type === 'tool') {
       const existingTools = await prisma.tool.findMany({
         select: {
@@ -517,6 +592,8 @@ export async function POST(request: Request) {
 
         const rawPrice = r['HARGA SATUAN'] ?? r['HARGA (RP)'] ?? r['HARGA'];
         const parsedPrice = parseOptionalNonNegInt(rawPrice, 'Harga satuan');
+        const rawRegrindPrice = r['HARGA ASAHAN (REGRIND)'] ?? r['REGRIND PRICE'];
+        const parsedRegrindPrice = parseOptionalNonNegInt(rawRegrindPrice, 'Harga asahan (regrind)');
 
         const rawMaxLife = r['UMUR MAKS (MENIT)'] ?? r['UMUR PAKAI'] ?? r['LIFETIME'];
         const parsedLife = parseOptionalNonNegInt(rawMaxLife, 'Umur maks (menit)');
@@ -554,6 +631,7 @@ export async function POST(request: Request) {
         }
 
         if (parsedPrice.error) errors.push(parsedPrice.error);
+        if (parsedRegrindPrice.error) errors.push(parsedRegrindPrice.error);
         if (parsedLife.error) errors.push(parsedLife.error);
 
         if (hasStockCol || action === 'CREATE') {
@@ -591,6 +669,8 @@ export async function POST(request: Request) {
           effectiveUnit: unit,
           hasPriceCol: parsedPrice.present,
           price: parsedPrice.value,
+          hasRegrindPriceCol: parsedRegrindPrice.present,
+          regrindPrice: parsedRegrindPrice.value,
           hasLifeCol: parsedLife.present,
           maxLifeMinutes: parsedLife.present ? parsedLife.value : 0,
           hasStockCol,
@@ -632,56 +712,6 @@ export async function POST(request: Request) {
       }
 
       const summaryTx = await prisma.$transaction(async (tx) => {
-        const resolveToolSlotId = async (
-          room: string | null,
-          cabinet: string | null,
-          rack: string | null,
-          excludeToolId?: string
-        ): Promise<{ storageSlotId: string | null; location?: string; rack?: string }> => {
-          if (!room || !cabinet || !rack) {
-            return { storageSlotId: null };
-          }
-          const cleanRoom = room.trim().slice(0, 100);
-          const cleanCabinet = cabinet.trim().slice(0, 100);
-          const cleanRack = rack.trim().slice(0, 120);
-          const slot = await tx.storageSlot.upsert({
-            where: {
-              room_cabinet_rack: {
-                room: cleanRoom,
-                cabinet: cleanCabinet,
-                rack: cleanRack,
-              },
-            },
-            update: {},
-            create: {
-              room: cleanRoom,
-              cabinet: cleanCabinet,
-              rack: cleanRack,
-            },
-            include: {
-              tools: {
-                where: { status: 'AKTIF', ...(excludeToolId ? { id: { not: excludeToolId } } : {}) },
-                select: { id: true, code: true },
-              },
-              inventories: {
-                where: { status: 'AKTIF' },
-                select: { id: true, code: true },
-              },
-            },
-          });
-          if (slot.tools.length > 0 || slot.inventories.length > 0) {
-            const blocker = slot.tools[0]?.code || slot.inventories[0]?.code || '';
-            throw new Error(
-              `VALIDATION:Slot lokasi ${cleanRoom} > ${cleanCabinet} > ${cleanRack} sudah terisi oleh ${blocker}.`
-            );
-          }
-          return {
-            storageSlotId: slot.id,
-            location: `${cleanRoom} / ${cleanCabinet}`,
-            rack: cleanRack,
-          };
-        };
-
         const dbExistingList = await tx.tool.findMany({
           where: { code: { in: validRows.map((v) => v.code) } },
         });
@@ -696,7 +726,7 @@ export async function POST(request: Request) {
         if (createRows.length > 0) {
           const createData = [];
           for (const row of createRows) {
-            const resolvedSlot = await resolveToolSlotId(row.room, row.cabinet, row.rack);
+            const resolvedSlot = await resolveStorageSlotIdTx(tx, row.room, row.cabinet, row.rack);
             createData.push({
               code: row.code,
               name: row.rawName,
@@ -708,6 +738,7 @@ export async function POST(request: Request) {
               isConsumable: row.isConsumable,
               unit: row.effectiveUnit,
               price: row.hasPriceCol ? row.price : 0,
+              regrindPrice: row.isConsumable ? 0 : row.hasRegrindPriceCol ? row.regrindPrice : 0,
               maxLifeMinutes: row.isConsumable ? 0 : row.maxLifeMinutes,
               totalStock: row.totalStock,
               availableStock: row.totalStock,
@@ -789,7 +820,13 @@ export async function POST(request: Request) {
 
           let slotPatch: { storageSlotId?: string | null; location?: string; rack?: string | null } = {};
           if (row.room && row.cabinet && row.rack) {
-            const resolvedSlot = await resolveToolSlotId(row.room, row.cabinet, row.rack, existingTool.id);
+            const resolvedSlot = await resolveStorageSlotIdTx(
+              tx,
+              row.room,
+              row.cabinet,
+              row.rack,
+              { toolId: existingTool.id }
+            );
             slotPatch = {
               storageSlotId: resolvedSlot.storageSlotId,
               location: resolvedSlot.location,
@@ -822,6 +859,7 @@ export async function POST(request: Request) {
               ...(row.hasConsumableCol ? { isConsumable: nextConsumable } : {}),
               ...(row.unit ? { unit: row.unit } : {}),
               ...(row.hasPriceCol ? { price: row.price } : {}),
+              ...(row.hasRegrindPriceCol ? { regrindPrice: nextConsumable ? 0 : row.regrindPrice } : {}),
               ...(row.hasLifeCol || row.hasConsumableCol ? { maxLifeMinutes: nextMaxLife } : {}),
               ...slotPatch,
               ...(row.condition ? { condition: row.condition } : {}),
@@ -892,13 +930,16 @@ export async function POST(request: Request) {
         const action: 'CREATE' | 'UPDATE' = existingInv ? 'UPDATE' : 'CREATE';
 
         const name = sanitizeCell(r['NAMA BARANG'] || r['NAMA']);
-        const catCode = sanitizeCell(r['KODE KATEGORI']).toUpperCase();
+        const catCode = sanitizeCell(r['KODE KATEGORI'] || r['KATEGORI']).toUpperCase();
         const brandRaw = r['MEREK'] ?? r['BRAND'];
-        const brand = brandRaw !== undefined ? sanitizeCell(brandRaw) : undefined;
+        const brandClean = brandRaw !== undefined ? sanitizeCell(brandRaw) : undefined;
+        const brand = brandClean === '-' ? '' : brandClean;
         const modelRaw = r['MODEL'];
-        const model = modelRaw !== undefined ? sanitizeCell(modelRaw) : undefined;
+        const modelClean = modelRaw !== undefined ? sanitizeCell(modelRaw) : undefined;
+        const model = modelClean === '-' ? '' : modelClean;
         const serialRaw = r['SERIAL NUMBER'];
-        const serialNumber = serialRaw !== undefined ? sanitizeCell(serialRaw) : undefined;
+        const serialClean = serialRaw !== undefined ? sanitizeCell(serialRaw) : undefined;
+        const serialNumber = serialClean === '-' ? '' : serialClean;
         const trackingRaw = sanitizeCell(r['TIPE TRACKING']);
         const trackingType = (
           trackingRaw || (serialNumber ? 'INDIVIDUAL' : 'QUANTITATIVE')
@@ -907,9 +948,15 @@ export async function POST(request: Request) {
         const unit = (unitRaw || 'UNIT').toUpperCase();
         const rawStock = r['TOTAL STOK'] ?? r['JUMLAH STOK'];
         const hasStockCol = rawStock !== undefined && rawStock !== null && String(rawStock).trim() !== '';
-        const location = sanitizeCell(r['LOKASI']) || (action === 'CREATE' ? 'Gudang Pusat' : '');
-        const rackRaw = r['RAK'] ?? r['RAK / LACI'];
+        const roomVal = sanitizeCell(r['RUANG']);
+        const cabinetVal = sanitizeCell(r['LOKASI INDUK'] || r['LOKASI RAK']);
+        const legacyLocation = sanitizeCell(r['LOKASI']);
+        const rackRaw = r['RAK / LACI'] ?? r['RAK'];
         const rack = rackRaw !== undefined ? sanitizeCell(rackRaw) : undefined;
+        const location =
+          roomVal && (cabinetVal || legacyLocation)
+            ? `${roomVal} / ${cabinetVal || legacyLocation}`
+            : cabinetVal || legacyLocation || (action === 'CREATE' ? 'Gudang Pusat' : '');
         const condition = (sanitizeCell(r['KONDISI']) || 'BAIK').toUpperCase();
 
         const errors: string[] = [];
@@ -937,6 +984,12 @@ export async function POST(request: Request) {
           if (parsedStock.error) {
             errors.push(parsedStock.error);
             totalStock = 0;
+          } else if (existingInv) {
+            const minAllowed = existingInv.borrowedStock + existingInv.repairStock;
+            if (parsedStock.value < minAllowed) {
+              errors.push(`Total stok (${parsedStock.value}) < unit dipinjam/servis (${minAllowed})`);
+            }
+            totalStock = parsedStock.value;
           } else {
             totalStock = parsedStock.value;
           }
@@ -960,8 +1013,11 @@ export async function POST(request: Request) {
           effectiveUnit: unit,
           hasStockCol,
           totalStock,
+          room: roomVal || null,
+          cabinet: cabinetVal || legacyLocation || null,
           location,
-          hasLocationCol: Boolean(sanitizeCell(r['LOKASI'])),
+          hasLocationCol: Boolean(roomVal || cabinetVal || legacyLocation),
+          hasRackCol: rackRaw !== undefined,
           rack,
           condition: sanitizeCell(r['KONDISI'])
             ? ['BAIK', 'PERAWATAN', 'RUSAK'].includes(condition)
@@ -1005,8 +1061,15 @@ export async function POST(request: Request) {
         let updatedCount = 0;
 
         if (createRows.length > 0) {
-          const created = await tx.inventory.createManyAndReturn({
-            data: createRows.map((row) => ({
+          const createData = [];
+          for (const row of createRows) {
+            const resolvedSlot = await resolveStorageSlotIdTx(
+              tx,
+              row.room,
+              row.cabinet,
+              row.rack || null
+            );
+            createData.push({
               code: row.code,
               name: row.rawName,
               categoryId: row.categoryId,
@@ -1020,11 +1083,16 @@ export async function POST(request: Request) {
               borrowedStock: 0,
               repairStock: 0,
               scrapStock: 0,
-              location: row.location || 'Gudang Pusat',
-              rack: row.rack ? row.rack.slice(0, 120) : null,
+              storageSlotId: resolvedSlot.storageSlotId,
+              location: resolvedSlot.location || row.location || 'Gudang Pusat',
+              rack: resolvedSlot.rack ?? (row.rack ? row.rack.slice(0, 120) : null),
               condition: row.condition || 'BAIK',
               status: 'AKTIF',
-            })),
+            });
+          }
+
+          const created = await tx.inventory.createManyAndReturn({
+            data: createData,
             select: { id: true, code: true, name: true, totalStock: true },
           });
           createdCount = created.length;
@@ -1054,6 +1122,31 @@ export async function POST(request: Request) {
         const actor = { id: session.id, name: session.name || 'Toolman', role: session.role };
         for (const row of updateRows) {
           const existingInv = liveByCode.get(row.code)!;
+          let slotPatch: { storageSlotId?: string | null; location?: string; rack?: string | null } = {};
+          if (row.room && row.cabinet && row.rack) {
+            const resolvedSlot = await resolveStorageSlotIdTx(
+              tx,
+              row.room,
+              row.cabinet,
+              row.rack,
+              { inventoryId: existingInv.id }
+            );
+            slotPatch = {
+              storageSlotId: resolvedSlot.storageSlotId,
+              location: resolvedSlot.location,
+              rack: resolvedSlot.rack,
+            };
+          } else {
+            if (row.hasLocationCol && row.location) {
+              slotPatch.location = row.location;
+              slotPatch.storageSlotId = null;
+            }
+            if (row.hasRackCol) {
+              slotPatch.rack = row.rack ? row.rack.slice(0, 120) : null;
+              slotPatch.storageSlotId = null;
+            }
+          }
+
           await tx.inventory.update({
             where: { id: existingInv.id },
             data: {
@@ -1063,8 +1156,7 @@ export async function POST(request: Request) {
               ...(row.model !== undefined ? { model: row.model } : {}),
               ...(row.serialNumber !== undefined ? { serialNumber: row.serialNumber } : {}),
               ...(row.unit ? { unit: row.unit } : {}),
-              ...(row.hasLocationCol && row.location ? { location: row.location } : {}),
-              ...(row.rack !== undefined ? { rack: row.rack ? row.rack.slice(0, 120) : null } : {}),
+              ...slotPatch,
               ...(row.condition ? { condition: row.condition } : {}),
             },
           });

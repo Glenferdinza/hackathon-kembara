@@ -235,8 +235,10 @@ export function ImportExcelModal({
             <p className="text-xs font-semibold text-slate-800">
               {selectedFile ? selectedFile.name : 'Pilih atau Tarik File Excel (.xlsx/.xls) atau CSV (.csv) ke sini'}
             </p>
-            <p className="text-[11px] text-slate-500 mt-1">
-              Maksimal 5MB. Kode yang sudah terdaftar akan diperbarui otomatis (Bulk Update stok, umur pakai, &amp; atribut).
+            <p className="text-[11px] text-slate-600 mt-1">
+              {importType === 'employee'
+                ? 'Maksimal 5MB. Khusus Data Karyawan, impor hanya menambah karyawan baru dan akun Operator (NIK/kode yang sudah ada dilewati tanpa ditimpa).'
+                : 'Maksimal 5MB. Kode baru akan ditambahkan; kode atau slot yang sudah terdaftar otomatis diperbarui tanpa mengganggu stok transaksi aktif.'}
             </p>
           </div>
 
