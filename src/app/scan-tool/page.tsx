@@ -1,18 +1,15 @@
 'use client';
 
 import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
-import { Nfc, RotateCcw, ScanBarcode } from 'lucide-react';
+import { ScanBarcode, RotateCcw } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
 import { useToast } from '@/components/ui/Toast';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ModalDialog } from '@/components/ui/ModalDialog';
 import { useBarcodeScanner } from '@/hooks/useBarcodeScanner';
-import { useRfidStation } from '@/hooks/useRfidStation';
-import { type RfidDeviceMessage } from '@/lib/rfid';
 import { formatUsageWindowLabel } from '@/lib/usage-time';
 import { invalidateDashboardSummaryCache } from '@/lib/dashboard-client';
 import { isUserBarcode } from '@/lib/user-barcode';
@@ -26,7 +23,6 @@ interface ScannedUnitDetail {
   id: string;
   unitCode: string;
   supplierCode?: string | null;
-  rfidUid?: string | null;
   maxLifeMinutes: number;
   usedLifeMinutes: number;
   remainingLifeMinutes: number;
@@ -88,36 +84,33 @@ function ScanToolContent() {
   const lastAutoCodeRef = useRef('');
 
   const lookupUnit = useCallback(
-    async (codeToFind?: string): Promise<ScannedUnitDetail | null> => {
+    async (codeToFind?: string) => {
       const clean = (codeToFind ?? queryCode).trim().toUpperCase();
-      if (!clean) return null;
+      if (!clean) return;
       const seq = ++lookupSeqRef.current;
       setQueryCode(clean);
       setLoading(true);
       try {
         const res = await fetch(`/api/tool-units?code=${encodeURIComponent(clean)}`);
         const json = await res.json();
-        if (lookupSeqRef.current !== seq) return null;
+        if (lookupSeqRef.current !== seq) return;
         if (!res.ok) {
-          showToast(json.error || `Tag RFID / unit "${clean}" tidak ditemukan.`, 'error');
+          showToast(json.error || `Unit barcode "${clean}" tidak ditemukan.`, 'error');
           setUnitDetail(null);
           if (document.activeElement === queryInputRef.current) {
             queryInputRef.current?.select();
           }
-          return null;
         } else {
-          const found = json.data as ScannedUnitDetail;
-          setUnitDetail(found);
+          setUnitDetail(json.data);
+          // Kosongkan input setelah scan sukses agar tembakan USB barcode berikutnya tidak menumpuk
           setQueryCode('');
-          return found;
         }
       } catch {
-        if (lookupSeqRef.current !== seq) return null;
-        showToast('Gagal memeriksa tag RFID atau kode unit.', 'error');
+        if (lookupSeqRef.current !== seq) return;
+        showToast('Gagal memeriksa kode barcode unit.', 'error');
         if (document.activeElement === queryInputRef.current) {
           queryInputRef.current?.select();
         }
-        return null;
       } finally {
         if (lookupSeqRef.current === seq) {
           setLoading(false);
@@ -127,38 +120,7 @@ function ScanToolContent() {
     [queryCode, showToast]
   );
 
-  const lookupUnitRef = useRef(lookupUnit);
-  useEffect(() => {
-    lookupUnitRef.current = lookupUnit;
-  }, [lookupUnit]);
-
-  const rfidStationSendRef = useRef<((msg: RfidDeviceMessage) => Promise<boolean>) | null>(null);
-
-  const rfidStation = useRfidStation((ev) => {
-    void lookupUnitRef.current(ev.uid).then((found) => {
-      if (found) {
-        void rfidStationSendRef.current?.({
-          uid: ev.uid,
-          ok: true,
-          tool: found.unitCode,
-          msg: `Umur ${found.remainingLifeMinutes}m`,
-        });
-      } else {
-        void rfidStationSendRef.current?.({
-          uid: ev.uid,
-          ok: false,
-          tool: ev.uid,
-          msg: 'Tag tdk terdaftar',
-        });
-      }
-    });
-  });
-
-  useEffect(() => {
-    rfidStationSendRef.current = rfidStation.send;
-  }, [rfidStation.send]);
-
-  // Auto-capture USB Reader / Barcode Scanner langsung di halaman tanpa perlu buka modal
+  // Auto-capture USB Barcode Scanner langsung di halaman tanpa perlu buka modal
   useBarcodeScanner({
     enabled: !isScannerOpen,
     onScan: (code) => {
@@ -166,6 +128,11 @@ function ScanToolContent() {
       void lookupUnit(code);
     },
   });
+
+  const lookupUnitRef = useRef(lookupUnit);
+  useEffect(() => {
+    lookupUnitRef.current = lookupUnit;
+  }, [lookupUnit]);
 
   useEffect(() => {
     if (!initialCodeParam || lastAutoCodeRef.current === initialCodeParam) return;
@@ -275,42 +242,27 @@ function ScanToolContent() {
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-base lg:text-lg font-semibold text-slate-900 tracking-tight">
-                Cek RFID &amp; Umur Tool
+                Cek Barcode &amp; Umur Tool
               </h1>
-              <span
-                className={`text-xs font-semibold ${
-                  rfidStation.device?.online ? 'text-[#1E40AF]' : 'text-slate-600'
-                }`}
-              >
-                {rfidStation.device?.online
-                  ? `Stasiun RFID Online (${rfidStation.device.deviceId})`
-                  : 'RFID Tap / Input UID Siap'}
+              <span className="text-xs font-semibold text-[#1E40AF]">
+                Scanner USB Otomatis Aktif
               </span>
             </div>
             <p className="text-xs text-slate-600 mt-0.5">
-              Tap tag RFID unit di alat ESP32 atau tembak pembaca USB / ketik kode unit untuk mengecek sisa umur pakai (menit), harga, dan pemegang aktif.
+              Tembakkan scanner barcode USB langsung ke stiker wadah tool untuk mengecek sisa umur pakai (menit), harga, dan pemegang aktif.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <Link
-              href="/rfid"
-              className="min-h-[44px] sm:min-h-0 px-3.5 py-2 text-xs font-semibold text-[#1E40AF] bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors inline-flex items-center justify-center gap-1.5"
-            >
-              <Nfc className="w-4 h-4" />
-              <span>Buka Stasiun RFID</span>
-            </Link>
-            <button
-              type="button"
-              onClick={() => setIsScannerOpen(true)}
-              className="min-h-[44px] sm:min-h-0 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              <ScanBarcode className="w-4 h-4" />
-              <span>Cadangan Kamera</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setIsScannerOpen(true)}
+            className="min-h-[44px] sm:min-h-0 px-3.5 py-2 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-lg transition-colors flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+          >
+            <ScanBarcode className="w-4 h-4" />
+            <span>Pindai via Kamera</span>
+          </button>
         </div>
 
-        {/* Form Input Tap RFID Cepat */}
+        {/* Form Input Scan Cepat */}
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -324,7 +276,7 @@ function ScanToolContent() {
             autoFocus
             value={queryCode}
             onChange={(e) => setQueryCode(e.target.value.toUpperCase())}
-            placeholder="Tap tag RFID (contoh A3 4F 2B 11) atau ketik kode unit (TOL-001-U01) lalu Enter..."
+            placeholder="Scan barcode unit wadah tool (contoh TOL-001-U01) lalu Enter..."
             className="flex-1 min-h-[44px] sm:min-h-[38px] bg-white border border-slate-300 rounded-md px-3.5 py-2 text-xs font-mono font-bold text-slate-900 focus:outline-none focus:border-[#1E40AF]"
           />
           <button
@@ -332,15 +284,15 @@ function ScanToolContent() {
             disabled={loading || !queryCode.trim()}
             className="min-h-[44px] sm:min-h-[38px] px-5 py-2 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-blue-800 rounded-md transition-colors disabled:opacity-50 cursor-pointer"
           >
-            {loading ? 'Memeriksa...' : 'Cek Status RFID / Unit'}
+            {loading ? 'Memeriksa...' : 'Cek Status Unit'}
           </button>
         </form>
 
         {!unitDetail ? (
           <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
             <EmptyState
-              title="Siap Membaca Tag RFID Unit Tool"
-              description="Tap tag RFID pada pembaca ESP32 (atau hubungkan via Stasiun RFID), ketik UID RFID / kode unit di atas, atau gunakan tombol Cadangan Kamera."
+              title="Siap Memindai Barcode Wadah Tool"
+              description="Tembakkan scanner barcode USB langsung ke stiker wadah tool atau tekan tombol Pindai via Kamera di atas."
             />
           </div>
         ) : (
@@ -348,15 +300,10 @@ function ScanToolContent() {
             <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 pb-3 border-b border-slate-100">
                 <div className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-center gap-2">
                     <span className="font-mono text-sm font-bold text-slate-900">
                       {unitDetail.unitCode}
                     </span>
-                    {unitDetail.rfidUid && (
-                      <span className="font-mono text-xs font-semibold text-[#1E40AF]">
-                        RFID: {unitDetail.rfidUid}
-                      </span>
-                    )}
                     <span
                       className={`text-xs font-bold uppercase ${
                         unitDetail.status === 'TERSEDIA'

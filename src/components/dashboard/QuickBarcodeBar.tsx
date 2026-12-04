@@ -188,7 +188,7 @@ export function QuickBarcodeBar() {
                 handleScan();
               }
             }}
-            placeholder="Tap RFID unit, scan kartu user (USR-), NIK, atau kode..."
+            placeholder="Scan barcode user (USR-...), NIK, unit, atau kode..."
             className="flex-1 min-w-0 bg-transparent py-1.5 sm:py-1 text-xs text-slate-900 placeholder:text-slate-500 focus:outline-none tabular-nums font-medium"
           />
           {result && (
@@ -211,10 +211,10 @@ export function QuickBarcodeBar() {
         </div>
 
         <Link
-          href="/rfid"
+          href="/scan-tool"
           className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-md transition-colors whitespace-nowrap shrink-0"
         >
-          Stasiun RFID
+          Scan Kamera
         </Link>
       </div>
 
